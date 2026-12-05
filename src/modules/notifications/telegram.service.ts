@@ -349,14 +349,11 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
         botToken: cfg.botToken,
         chatId: chatIdStr,
         html: [
-          `<b>👋 Chào mừng bạn đến với Bot Thông Báo ${escapeHtml(BRAND_CONFIG.name)}!</b>`,
-          ``,
-          `Để kích hoạt nhận thông báo đơn hàng &amp; giao dịch ví, vui lòng <b>nhắn đúng Username của bạn trên web AssignMart</b> ngay tại khung chat này.`,
-          `• Ví dụ: <code>minhkhoa98</code>`,
-          `• Nếu chưa có Username, hãy đăng nhập web đặt Username trước rồi nhắn lại vào đây nhé!`,
+          `<b>👋 AssignMart Bot</b>`,
+          `Nhập đúng <b>Username web</b> của bạn tại đây để bật thông báo đơn &amp; ví (VD: <code>minhkhoa98</code>).`,
         ].join("\n"),
         ctaLabel: "Mở AssignMart →",
-        ctaHref: `${appBase}/client`,
+        ctaHref: `${appBase}/login`,
       }).catch(() => undefined);
     }
     return { handled: true };
@@ -374,11 +371,7 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
       await sendDirectTelegramHtmlMessage({
         botToken: cfg.botToken,
         chatId: chatIdStr,
-        html: [
-          `<b>⚠️ Username không đúng định dạng</b>`,
-          `Vui lòng nhắn đúng <b>Username tiếng Anh viết liền (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)</b> mà bạn đã đặt trên web AssignMart.`,
-          `• Ví dụ hợp lệ: <code>minhkhoa98</code>`,
-        ].join("\n"),
+        html: `<b>⚠️ Sai định dạng Username</b>\nChỉ gồm 3–24 ký tự <code>a-z, 0-9</code> viết liền, không dấu (VD: <code>minhkhoa98</code>).`,
       }).catch(() => undefined);
     }
     return { handled: true };
@@ -405,12 +398,9 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
       await sendDirectTelegramHtmlMessage({
         botToken: cfg.botToken,
         chatId: chatIdStr,
-        html: [
-          `<b>❌ Không tìm thấy Username <code>@${escapeHtml(cleanedUsername)}</code> trên AssignMart</b>`,
-          `Vui lòng kiểm tra lại đúng chính tả hoặc đăng nhập web để đặt Username trước, sau đó nhắn lại Username vào đây nhé!`,
-        ].join("\n"),
-        ctaLabel: "Đặt Username trên AssignMart →",
-        ctaHref: `${appBase}/client`,
+        html: `<b>❌ Không thấy Username <code>@${escapeHtml(cleanedUsername)}</code></b>\nHãy đặt Username trên web trước rồi nhắn lại tại đây.`,
+        ctaLabel: "Đặt Username trên web →",
+        ctaHref: `${appBase}/login`,
       }).catch(() => undefined);
     }
     return { handled: true };
@@ -429,26 +419,22 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
   const webUsername = user.username || user.mentorProfile?.username || cleanedUsername;
   const roleName =
     user.role === "MENTOR"
-      ? "Chuyên gia (Mentor)"
+      ? "Mentor"
       : user.role === "ADMIN"
-        ? "Quản trị viên"
+        ? "Admin"
         : "Khách hàng";
-  const identityLabel = `@${webUsername} — ${roleName} (#${user.publicCode.replace(/^#+/, "")})`;
+  const identityLabel = `@${webUsername} · ${roleName} (#${user.publicCode.replace(/^#+/, "")})`;
 
   if (cfg.botToken) {
     await sendDirectTelegramHtmlMessage({
       botToken: cfg.botToken,
       chatId: chatIdStr,
       html: [
-        `<b>✅ ĐỒNG BỘ THÀNH CÔNG — ${escapeHtml(BRAND_CONFIG.name.toUpperCase())}</b>`,
-        `• Tài khoản Web: <b>${escapeHtml(identityLabel)}</b>`,
-        ...(tgUsername
-          ? [`• Telegram liên kết: <b>@${escapeHtml(tgUsername)}</b>`]
-          : []),
-        ``,
-        `• Từ bây giờ, mọi thông báo nạp/rút tiền, duyệt đơn, nhận đơn, nộp bài xem trước, yêu cầu sửa và giải ngân đều sẽ gửi <b>tự động tại đây</b>!`,
+        `<b>✅ ĐÃ LIÊN KẾT TELEGRAM</b>`,
+        `• Tài khoản: <b>${escapeHtml(identityLabel)}</b>`,
+        `• Trạng thái: <b>Bật thông báo đơn &amp; ví</b>`,
       ].join("\n"),
-      ctaLabel: "Quay lại AssignMart →",
+      ctaLabel: "Vào AssignMart →",
       ctaHref:
         user.role === "MENTOR" ? `${appBase}/mentor` : `${appBase}/client`,
     }).catch(() => undefined);
@@ -588,9 +574,7 @@ export async function sendUserOrderTelegramAlert(params: {
     : user.telegramChatId;
 
   const html = [
-    `<b>🔔 [${escapeHtml(params.badge)}] — ${escapeHtml(BRAND_CONFIG.name.toUpperCase())}</b>`,
-    `<b>${escapeHtml(params.heading)}</b>`,
-    ``,
+    `<b>[${escapeHtml(params.badge)}]</b> ${escapeHtml(params.heading)}`,
     ...params.lines,
   ].join("\n");
 
@@ -673,14 +657,13 @@ export async function sendOrderApprovedClientTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.clientId,
     eventType: "ORDER_APPROVED_CLIENT",
-    badge: "ĐÃ ĐĂNG LÊN SẢNH ĐƠN",
-    heading: `Đơn #${params.orderCode} đã được duyệt đăng tìm người làm`,
+    badge: "ĐƠN ĐÃ DUYỆT",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Tiền sàn đang giữ hộ: <b>${escapeHtml(formatVnd(params.orderAmount))}</b>`,
-      `• Ngay khi có chuyên gia đặt cọc nhận bài, hệ thống sẽ báo cho bạn tại đây.`,
+      `• Tạm giữ: <b>${escapeHtml(formatVnd(params.orderAmount))}</b> · Trạng thái: <b>Đang mở nhận</b>`,
     ],
-    ctaLabel: "Xem tiến độ đơn hàng →",
+    ctaLabel: "Xem đơn →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -694,18 +677,17 @@ export async function sendOrderClaimedClientTelegram(params: {
   mentorAlias: string;
   deadlineAt: Date | string;
 }) {
-  const deadlineStr = new Date(params.deadlineAt).toLocaleString("vi-VN");
   return sendUserOrderTelegramAlert({
     userId: params.clientId,
     eventType: "ORDER_CLAIMED_CLIENT",
-    badge: "ĐÃ CÓ NGƯỜI NHẬN ĐƠN",
-    heading: `Đơn #${params.orderCode} đã bắt đầu được thực hiện`,
+    badge: "ĐÃ CÓ NGƯỜI NHẬN",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Người phụ trách: <b>${escapeHtml(params.mentorAlias)}</b> (đã khóa cọc cam kết đúng hẹn)`,
-      `• Hạn bàn giao dự kiến: <b>${escapeHtml(deadlineStr)}</b>`,
+      `• Phụ trách: <b>${escapeHtml(params.mentorAlias)}</b>`,
+      `• Hạn giao: <b>${escapeHtml(formatVnDateTime(params.deadlineAt))}</b>`,
     ],
-    ctaLabel: "Mở phòng hợp tác ẩn danh →",
+    ctaLabel: "Mở phòng làm việc →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -724,25 +706,21 @@ export async function sendOrderAssignedMentorTelegram(params: {
 }) {
   const gross = toSafeVndNumber(params.orderAmount);
   const net = gross - Math.floor((gross * params.platformFeeBps) / 10000);
-  const deadlineStr = new Date(params.deadlineAt).toLocaleString("vi-VN");
   const lines = [
     `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-    `• Thù lao thực nhận dự kiến: <b>${escapeHtml(formatVnd(net))}</b>`,
-    `• Hạn bàn giao: <b>${escapeHtml(deadlineStr)}</b>`,
+    `• Thực nhận: <b>${escapeHtml(formatVnd(net))}</b> · Hạn giao: <b>${escapeHtml(formatVnDateTime(params.deadlineAt))}</b>`,
   ];
   if (params.adminNote) {
-    lines.push(`• Ghi chú điều phối: <i>${escapeHtml(params.adminNote)}</i>`);
+    lines.push(`• Ghi chú: <i>${escapeHtml(params.adminNote.slice(0, 160))}</i>`);
   }
 
   return sendUserOrderTelegramAlert({
     userId: params.mentorId,
     eventType: "ORDER_ASSIGNED_MENTOR",
-    badge: params.assignedByAdmin
-      ? "QUẢN TRỊ GIAO ĐƠN"
-      : "NHẬN ĐƠN THÀNH CÔNG",
-    heading: `Bạn đang phụ trách đơn #${params.orderCode}`,
+    badge: params.assignedByAdmin ? "ADMIN GIAO ĐƠN" : "NHẬN ĐƠN XONG",
+    heading: `#${params.orderCode}`,
     lines,
-    ctaLabel: "Vào phòng làm việc ngay →",
+    ctaLabel: "Vào phòng làm việc →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -757,13 +735,13 @@ export async function sendOrderDeliveredClientTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.clientId,
     eventType: "ORDER_DELIVERED_CLIENT",
-    badge: "ĐÃ CÓ BẢN XEM TRƯỚC",
-    heading: `Đơn #${params.orderCode} đã được nộp bài chờ bạn kiểm tra`,
+    badge: "ĐÃ NỘP BẢN XEM TRƯỚC",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Vui lòng mở Phòng làm việc xem Bản xem trước. Khi ưng ý, bấm <b>Đồng ý nhận bài</b> để mở khóa file gốc!`,
+      `• Hành động: Kiểm tra bản xem trước &amp; bấm <b>Nghiệm thu</b> (hoặc yêu cầu sửa trong 72h).`,
     ],
-    ctaLabel: "Xem bài & Nghiệm thu ngay →",
+    ctaLabel: "Xem bài & Nghiệm thu →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -780,13 +758,13 @@ export async function sendOrderRevisionMentorTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.mentorId,
     eventType: "ORDER_REVISION_MENTOR",
-    badge: `YÊU CẦU CHỈNH SỬA LẦN ${params.revisionCount}`,
-    heading: `Khách hàng vừa gửi góp ý chỉnh sửa cho đơn #${params.orderCode}`,
+    badge: `YÊU CẦU SỬA #${params.revisionCount}`,
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Nội dung cần sửa: <i>${escapeHtml(params.reason.slice(0, 220))}</i>`,
+      `• Nội dung sửa: <i>${escapeHtml(params.reason.slice(0, 220))}</i>`,
     ],
-    ctaLabel: "Vào phòng làm việc xử lý →",
+    ctaLabel: "Mở phòng xử lý →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -802,13 +780,13 @@ export async function sendOrderSettledMentorTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.mentorId,
     eventType: "ORDER_SETTLED_MENTOR",
-    badge: "ĐÃ GIẢI NGÂN THÙ LAO",
-    heading: `Khách đã nghiệm thu đơn #${params.orderCode} thành công!`,
+    badge: "ĐÃ GIẢI NGÂN",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Thù lao đã cộng vào Số dư khả dụng: <b>+${escapeHtml(formatVnd(params.netPayout))}</b> (đã hoàn trả 100% cọc cam kết đúng hẹn)`,
+      `• Cộng ví: <b>+${escapeHtml(formatVnd(params.netPayout))}</b> (+ hoàn 100% cọc cam kết)`,
     ],
-    ctaLabel: "Kiểm tra số dư ví →",
+    ctaLabel: "Xem ví →",
     ctaPath: `/settings?tab=withdraw`,
     relatedOrderId: params.orderId,
   });
@@ -823,16 +801,15 @@ export async function sendWalletDepositCreditedTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.userId,
     eventType: "WALLET_DEPOSIT_CREDITED",
-    badge: "NẠP TIỀN THÀNH CÔNG",
-    heading: `Ví AssignMart vừa nhận +${formatVnd(params.amount)}`,
+    badge: "NẠP TIỀN +",
+    heading: `+${formatVnd(params.amount)}`,
     lines: [
-      `• Số tiền vừa nạp: <b>+${escapeHtml(formatVnd(params.amount))}</b>`,
-      `• Số dư khả dụng hiện tại: <b>${escapeHtml(formatVnd(params.availableBalance))}</b>`,
+      `• Số dư khả dụng: <b>${escapeHtml(formatVnd(params.availableBalance))}</b>`,
       ...(params.referenceCode
-        ? [`• Mã giao dịch: <code>${escapeHtml(params.referenceCode)}</code>`]
+        ? [`• Mã GD: <code>${escapeHtml(params.referenceCode)}</code>`]
         : []),
     ],
-    ctaLabel: "Kiểm tra ví & giao dịch →",
+    ctaLabel: "Xem ví →",
     ctaPath: `/settings?tab=withdraw`,
   });
 }
@@ -847,14 +824,13 @@ export async function sendOrderFundedClientTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.clientId,
     eventType: "ORDER_FUNDED_CLIENT",
-    badge: "ĐÃ KHÓA TIỀN GIỮ HỘ",
-    heading: `Đơn #${params.orderCode} đã thanh toán giữ hộ & chờ Admin duyệt`,
+    badge: "ĐÃ TẠM GIỮ · CHỜ DUYỆT",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Số tiền sàn đang giữ hộ: <b>${escapeHtml(formatVnd(params.orderAmount))}</b>`,
-      `• Quản trị viên đang kiểm duyệt nội dung để đăng lên Sảnh đơn tìm chuyên gia cho bạn.`,
+      `• Tạm giữ: <b>${escapeHtml(formatVnd(params.orderAmount))}</b> · Trạng thái: <b>Chờ Admin duyệt</b>`,
     ],
-    ctaLabel: "Xem đơn hàng của tôi →",
+    ctaLabel: "Xem đơn →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -871,16 +847,16 @@ export async function sendOrderRejectedClientTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.clientId,
     eventType: "ORDER_REJECTED_CLIENT",
-    badge: "ĐƠN KHÔNG ĐƯỢC DUYỆT — ĐÃ HOÀN TIỀN",
-    heading: `Đơn #${params.orderCode} chưa đạt điều kiện đăng sàn`,
+    badge: "TỪ CHỐI ĐƠN · HOÀN TIỀN",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Số tiền đã hoàn về Ví khả dụng: <b>+${escapeHtml(formatVnd(params.refundedAmount))}</b>`,
+      `• Hoàn ví: <b>+${escapeHtml(formatVnd(params.refundedAmount))}</b>`,
       ...(params.reason
-        ? [`• Lý do từ Quản trị viên: <i>${escapeHtml(params.reason.slice(0, 240))}</i>`]
+        ? [`• Lý do: <i>${escapeHtml(params.reason.slice(0, 200))}</i>`]
         : []),
     ],
-    ctaLabel: "Xem số dư ví của tôi →",
+    ctaLabel: "Xem ví →",
     ctaPath: `/client`,
     relatedOrderId: params.orderId,
   });
@@ -896,14 +872,13 @@ export async function sendWithdrawalCreatedUserTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.userId,
     eventType: "WITHDRAWAL_CREATED_USER",
-    badge: "ĐÃ TIẾP NHẬN LỆNH RÚT TIỀN",
-    heading: `Lệnh rút ${params.withdrawalCode} (${formatVnd(params.amount)}) đang chờ chi`,
+    badge: "CHỜ CHI RÚT TIỀN",
+    heading: params.withdrawalCode,
     lines: [
-      `• Số tiền rút: <b>${escapeHtml(formatVnd(params.amount))}</b>`,
-      `• Ngân hàng nhận: <b>${escapeHtml(params.bankName)}</b> — STK <code>${escapeHtml(params.bankAccountNo)}</code>`,
-      `• Hệ thống đã gửi mã VietQR sang kênh Quản trị viên. Khi chuyển khoản xong, Bot sẽ báo ngay tại đây!`,
+      `• Số tiền: <b>${escapeHtml(formatVnd(params.amount))}</b>`,
+      `• Nhận về: <b>${escapeHtml(params.bankName)}</b> · <code>${escapeHtml(params.bankAccountNo)}</code>`,
     ],
-    ctaLabel: "Xem trạng thái lệnh rút →",
+    ctaLabel: "Xem lệnh rút →",
     ctaPath: `/settings?tab=withdraw`,
   });
 }
@@ -922,22 +897,15 @@ export async function sendWithdrawalProcessedUserTelegram(params: {
     eventType: isApproved
       ? "WITHDRAWAL_APPROVED_USER"
       : "WITHDRAWAL_REJECTED_USER",
-    badge: isApproved
-      ? "ĐÃ CHUYỂN KHOẢN RÚT TIỀN"
-      : "TỪ CHỐI RÚT TIỀN — ĐÃ HOÀN VÍ",
-    heading: isApproved
-      ? `Lệnh rút ${params.withdrawalCode} đã được chuyển khoản thành công!`
-      : `Lệnh rút ${params.withdrawalCode} bị từ chối & đã hoàn tiền về ví`,
+    badge: isApproved ? "ĐÃ CHUYỂN KHOẢN" : "TỪ CHỐI RÚT · ĐÃ HOÀN VÍ",
+    heading: params.withdrawalCode,
     lines: [
       `• Số tiền: <b>${escapeHtml(formatVnd(params.amount))}</b> (${escapeHtml(params.bankName)})`,
       ...(params.note
-        ? [`• Ghi chú Quản trị viên: <i>${escapeHtml(params.note.slice(0, 220))}</i>`]
+        ? [`• Ghi chú: <i>${escapeHtml(params.note.slice(0, 180))}</i>`]
         : []),
-      isApproved
-        ? `• Vui lòng kiểm tra tài khoản ngân hàng của bạn.`
-        : `• Toàn bộ số tiền đã được cộng trả về Số dư khả dụng trên AssignMart.`,
     ],
-    ctaLabel: "Kiểm tra ví AssignMart →",
+    ctaLabel: "Xem ví →",
     ctaPath: `/settings?tab=withdraw`,
   });
 }
@@ -952,14 +920,13 @@ export async function sendDisputeOpenedTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.userId,
     eventType: "DISPUTE_OPENED",
-    badge: "CẢNH BÁO KHIẾU NẠI ĐƠN HÀNG",
-    heading: `Đơn #${params.orderCode} vừa mở hồ sơ khiếu nại`,
+    badge: "MỞ KHIẾU NẠI",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Nội dung: <i>${escapeHtml(params.reason.slice(0, 220))}</i>`,
-      `• Quản trị viên sẽ kiểm tra chứng cứ trong phòng làm việc và phân xử công bằng.`,
+      `• Lý do: <i>${escapeHtml(params.reason.slice(0, 200))}</i>`,
     ],
-    ctaLabel: "Mở phòng làm việc ngay →",
+    ctaLabel: "Vào phòng xử lý →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });
@@ -975,13 +942,13 @@ export async function sendDisputeResolvedTelegram(params: {
   return sendUserOrderTelegramAlert({
     userId: params.userId,
     eventType: "DISPUTE_RESOLVED",
-    badge: "ĐÃ PHÂN XỬ KHIẾU NẠI",
-    heading: `Quản trị viên đã ra quyết định cho đơn #${params.orderCode}`,
+    badge: "ĐÃ PHÂN XỬ",
+    heading: `#${params.orderCode}`,
     lines: [
       `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
-      `• Kết quả phân xử: <b>${escapeHtml(params.decisionSummary.slice(0, 260))}</b>`,
+      `• Quyết định: <b>${escapeHtml(params.decisionSummary.slice(0, 220))}</b>`,
     ],
-    ctaLabel: "Xem chi tiết quyết định →",
+    ctaLabel: "Xem kết quả →",
     ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
     relatedOrderId: params.orderId,
   });

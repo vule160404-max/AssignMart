@@ -328,10 +328,13 @@ export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
   },
   {
     id: "ve-san",
-    title: "Về sàn",
+    title: "Pháp lý & Chính sách",
     links: [
-      { href: "/ve-assignmart", label: "Chuẩn mực AssignMart" },
-      { href: "/dieu-khoan", label: "Quy tắc & Điều khoản" },
+      { href: "/policies", label: "Trung tâm Chính sách" },
+      { href: "/privacy", label: "Bảo mật & Thu thập dữ liệu" },
+      { href: "/terms", label: "Điều khoản & Liêm chính" },
+      { href: "/policies#refund", label: "Chính sách hoàn tiền" },
+      { href: "/policies#disclaimer", label: "Miễn trừ trách nhiệm" },
       { href: "/hoi-dap", label: "Câu hỏi thường gặp" },
     ],
   },

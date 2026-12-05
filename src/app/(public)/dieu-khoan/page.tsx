@@ -112,11 +112,11 @@ export default function DieuKhoanPage() {
               </p>
             </div>
             <div className="subpage-footer-cta-btns">
-              <Link className="btn btn-secondary" href="/hoi-dap">
-                Mở trung tâm hỏi đáp
+              <Link className="btn btn-secondary" href="/policies">
+                Xem đầy đủ 8 Chính sách Pháp lý
               </Link>
               <Link className="btn btn-primary" href="/login">
-                Đăng nhập tài khoản
+                Đăng nhập với Google
               </Link>
             </div>
           </div>

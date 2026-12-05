@@ -1,24 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  Lock,
-  ShieldCheck,
-  ArrowRight,
-  Loader2,
-  Phone,
-  Info,
-} from "lucide-react";
-import {
-  MentorUsernameField,
-  checkMentorUsernameRules,
-} from "./MentorUsernameField";
+import { Info, ShieldCheck, CheckCircle2 } from "lucide-react";
 
 function GoogleGIcon() {
   return (
-    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+    <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
@@ -40,8 +27,6 @@ function GoogleGIcon() {
 }
 
 export function LoginForm({
-  redirectTo,
-  initialRole = "CLIENT",
   googleSetupNotice = false,
   googleError,
 }: {
@@ -50,168 +35,48 @@ export function LoginForm({
   googleSetupNotice?: boolean;
   googleError?: string;
 }) {
-  const router = useRouter();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"CLIENT" | "MENTOR">(initialRole);
-  const [phone, setPhone] = useState("");
-  const [username, setUsername] = useState("");
-  const [degreeLevel, setDegreeLevel] = useState("Thạc sĩ");
-  const [specialties, setSpecialties] = useState("Stata, Kinh tế lượng");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-
-    if (mode === "register") {
-      if (!phone.trim()) {
-        setError("Vui lòng nhập số điện thoại liên hệ.");
-        return;
-      }
-      if (role === "MENTOR" && !checkMentorUsernameRules(username).isValid) {
-        setError(
-          "Username tiếng Anh của Người làm bài chưa đúng quy tắc (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
-        );
-        return;
-      }
-    }
-
-    setLoading(true);
-    try {
-      const endpoint =
-        mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload =
-        mode === "login"
-          ? { email, password }
-          : {
-              email,
-              password,
-              role,
-              phone,
-              username: role === "MENTOR" ? username : undefined,
-              strictOnboarding: true,
-              degreeLevel,
-              specialties,
-            };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Đăng nhập thất bại.");
-        return;
-      }
-
-      const targetRole = data.user?.role;
-      const baseDest =
-        redirectTo ||
-        (targetRole === "ADMIN"
-          ? "/admin"
-          : targetRole === "MENTOR"
-            ? "/mentor"
-            : "/client");
-      const dest =
-        mode === "register" && targetRole !== "ADMIN"
-          ? `${baseDest}${baseDest.includes("?") ? "&" : "?"}welcome_tg=1`
-          : baseDest;
-
-      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-      router.push(dest);
-      router.refresh();
-    } catch {
-      setError("Lỗi kết nối máy chủ.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const aliasPrefix = role === "CLIENT" ? "#K-" : "#M-";
-
   return (
     <div className="auth-layout">
-      <div className="auth-card">
-        <div
-          className="auth-mode-tabs"
-          role="tablist"
-          aria-label="Chọn đăng nhập hoặc tạo tài khoản"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "login"}
-            className={`auth-mode-tab${mode === "login" ? " active" : ""}`}
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-          >
-            Đăng nhập
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "register"}
-            className={`auth-mode-tab${mode === "register" ? " active" : ""}`}
-            onClick={() => {
-              setMode("register");
-              setEmail("");
-              setPassword("");
-              setError(null);
-            }}
-          >
-            Tạo tài khoản giấu tên
-          </button>
+      <div className="auth-card space-y-5">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F7FE] px-3 py-1 text-[11px] font-bold text-[#1D4ED8] ring-1 ring-[#1D4ED8]/20">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          <span>XÁC THỰC GOOGLE OAUTH 2.0 DUY NHẤT</span>
         </div>
 
         <div className="auth-head">
-          <h1>
-            {mode === "login"
-              ? "Vào không gian giao dịch ẩn danh"
-              : "Tạo tài khoản nhận mã ẩn danh"}
-          </h1>
+          <h1>Đăng nhập bằng Google</h1>
           <p>
-            Chọn vai trò của bạn. Sàn tự gắn mã{" "}
-            <strong className="mono">{aliasPrefix}xxxx</strong> để giữ kín danh
-            tính trên toàn sàn.
+            AssignMart không sử dụng đăng ký mật khẩu bên ngoài. Đăng nhập
+            1-chạm bằng tài khoản Google — hệ thống tự gắn mã ẩn danh{" "}
+            <strong className="mono">#K-xxxx</strong> /{" "}
+            <strong className="mono">#M-xxxx</strong> và giữ kín email tuyệt
+            đối.
           </p>
         </div>
 
-        {/* Google OAuth Button */}
-        <div className="mt-4 space-y-2">
+        <div className="space-y-3 pt-1">
           <a
             href="/api/auth/google"
-            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#DCE5FA] bg-white px-4 py-2.5 text-sm font-bold text-[#06162D] shadow-xs transition-[background-color,border-color] duration-150 hover:border-[#2447E5] hover:bg-[#F3F7FE]"
+            className="flex min-h-[50px] w-full items-center justify-center gap-3 rounded-xl border border-[#1D4ED8]/30 bg-white px-5 py-3 text-sm font-extrabold text-[#06162D] shadow-[0_3px_0_#DCE5FA] transition-all duration-150 hover:-translate-y-px hover:border-[#2447E5] hover:bg-[#F3F7FE] active:translate-y-px"
           >
             <GoogleGIcon />
-            <span>Đăng nhập / Đăng ký bằng Google</span>
+            <span>Tiếp tục với tài khoản Google</span>
           </a>
-          <p className="text-center text-[11.5px] leading-snug text-slate-600">
-            Đăng nhập bằng Google để chắc chắn nhận được Email thông báo ngay khi
-            đơn có người nhận hoặc được Admin duyệt.
-          </p>
         </div>
 
         {googleSetupNotice && (
-          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
             <div className="flex items-start gap-2">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <div className="font-bold">
-                  Cần cấu hình khóa Google để bật đăng nhập 1-chạm
+                  Hệ thống đang chờ cấu hình khóa Google OAuth
                 </div>
                 <p className="mt-1 leading-relaxed text-amber-900">
-                  Admin hãy thêm <code className="font-mono">GOOGLE_CLIENT_ID</code> và{" "}
-                  <code className="font-mono">GOOGLE_CLIENT_SECRET</code> vào tệp{" "}
-                  <code className="font-mono">.env</code> (xem hướng dẫn trong{" "}
-                  <strong>Bảng điều khiển Admin → Kết nối &amp; Thông báo</strong>). Trong lúc
-                  chờ cấu hình, bạn có thể tạo tài khoản bằng Email hoặc chọn tài khoản
-                  dùng thử bên cạnh.
+                  Quản trị viên cần thiết lập{" "}
+                  <code className="font-mono">GOOGLE_CLIENT_ID</code> và{" "}
+                  <code className="font-mono">GOOGLE_CLIENT_SECRET</code> trên
+                  máy chủ.
                 </p>
               </div>
             </div>
@@ -219,166 +84,75 @@ export function LoginForm({
         )}
 
         {googleError && (
-          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-            Đăng nhập Google chưa hoàn tất ({googleError}). Vui lòng thử lại hoặc đăng
-            nhập bằng Email.
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+          >
+            Đăng nhập Google chưa hoàn tất ({googleError}). Vui lòng bấm nút
+            trên để thử lại.
           </div>
         )}
 
-        <div className="my-4 flex items-center gap-3 text-[11px] font-semibold text-slate-400">
-          <div className="h-px flex-1 bg-[#DCE5FA]" />
-          <span>hoặc dùng Email &amp; Mật khẩu</span>
-          <div className="h-px flex-1 bg-[#DCE5FA]" />
+        <div className="space-y-2 rounded-2xl bg-[#F7FAFF] p-4 text-xs text-slate-700 ring-1 ring-[#E2ECFC]">
+          <div className="font-bold text-[#06162D]">
+            Quy trình vào sàn chỉ mất 15 giây:
+          </div>
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>
+              <strong>Bước 1:</strong> Xác thực tài khoản Google an toàn (không
+              cần tạo hay nhớ mật khẩu).
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>
+              <strong>Bước 2:</strong> Chọn vai trò &amp; đặt{" "}
+              <strong>Username</strong> ẩn danh duy nhất trên web.
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>
+              <strong>Bước 3:</strong> Nhắn Username vào{" "}
+              <strong>Telegram Bot</strong> để nhận mọi thông báo đơn &amp; ví
+              tức thì.
+            </span>
+          </div>
         </div>
 
-        {mode === "register" && (
-          <div
-            className="auth-role-grid"
-            role="radiogroup"
-            aria-label="Chọn vai trò tham gia"
+        <p className="text-[11.5px] leading-relaxed text-slate-500">
+          Bằng việc bấm <strong>Tiếp tục với tài khoản Google</strong>, bạn xác
+          nhận đã đọc, hiểu và đồng ý toàn bộ{" "}
+          <Link
+            href="/terms"
+            className="font-semibold text-[#1D4ED8] hover:underline"
           >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={role === "CLIENT"}
-              className={`auth-role-option${role === "CLIENT" ? " active" : ""}`}
-              onClick={() => setRole("CLIENT")}
-            >
-              <span className="auth-role-title">Tôi đi thuê bài</span>
-              <span className="auth-role-code mono">#K-xxxx · Phí đăng bài 0đ</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={role === "MENTOR"}
-              className={`auth-role-option${role === "MENTOR" ? " active" : ""}`}
-              onClick={() => setRole("MENTOR")}
-            >
-              <span className="auth-role-title">Tôi nhận làm bài</span>
-              <span className="auth-role-code mono">#M-xxxx · Hoàn 100% cọc</span>
-            </button>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="auth-form">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[10px] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
-            >
-              {error}
-            </div>
-          )}
-
-          <div className="auth-field">
-            <label htmlFor="login-email">Email tài khoản</label>
-            <input
-              id="login-email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="ví dụ: minh.nguyen@sinhvien.edu.vn"
-            />
-            <p className="mt-1 text-[11.5px] text-slate-500">
-              Sàn giữ kín email tuyệt đối, không hiện cho người khác.
-            </p>
-          </div>
-
-          <div className="auth-field">
-            <label htmlFor="login-password">Mật khẩu</label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              minLength={6}
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Ít nhất 6 ký tự"
-            />
-          </div>
-
-          {mode === "register" && (
-            <>
-              <div className="auth-field">
-                <label htmlFor="login-phone">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                    Số điện thoại liên hệ (bắt buộc)
-                  </span>
-                </label>
-                <input
-                  id="login-phone"
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="VD: 0901234567"
-                />
-                <p className="mt-1 text-[11.5px] text-slate-500">
-                  Chỉ Admin dùng liên lạc khi cần, không hiển thị công khai.
-                </p>
-              </div>
-
-              {role === "MENTOR" && (
-                <>
-                  <MentorUsernameField
-                    id="login-mentor-username"
-                    value={username}
-                    onChange={setUsername}
-                    required
-                  />
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="auth-field">
-                      <label htmlFor="login-degree">Bằng cấp cao nhất</label>
-                      <select
-                        id="login-degree"
-                        value={degreeLevel}
-                        onChange={(e) => setDegreeLevel(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-[rgba(11,21,40,0.14)] bg-white px-3 text-base text-[#06162D] focus:border-[#12489B] focus:outline-none sm:text-sm"
-                      >
-                        <option value="Cử nhân">Cử nhân</option>
-                        <option value="Thạc sĩ">Thạc sĩ</option>
-                        <option value="Tiến sĩ">Tiến sĩ</option>
-                      </select>
-                    </div>
-                    <div className="auth-field">
-                      <label htmlFor="login-specialties">
-                        Chuyên môn (cách nhau dấu phẩy)
-                      </label>
-                      <input
-                        id="login-specialties"
-                        type="text"
-                        value={specialties}
-                        onChange={(e) => setSpecialties(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-            </>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="v4-btn-solid auth-submit-btn disabled:opacity-60"
+            Điều khoản sử dụng
+          </Link>
+          ,{" "}
+          <Link
+            href="/privacy"
+            className="font-semibold text-[#1D4ED8] hover:underline"
           >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Lock className="h-4 w-4" />
-            )}
-            {loading
-              ? "Đang xác thực..."
-              : mode === "login"
-                ? "Đăng nhập an toàn"
-                : "Tạo tài khoản giấu tên"}
-          </button>
-        </form>
+            Chính sách bảo mật &amp; Thu thập dữ liệu
+          </Link>
+          ,{" "}
+          <Link
+            href="/policies#refund"
+            className="font-semibold text-[#1D4ED8] hover:underline"
+          >
+            Chính sách hoàn tiền
+          </Link>{" "}
+          và{" "}
+          <Link
+            href="/policies#disclaimer"
+            className="font-semibold text-[#1D4ED8] hover:underline"
+          >
+            Tuyên bố miễn trừ trách nhiệm
+          </Link>{" "}
+          của AssignMart.
+        </p>
       </div>
 
       <aside className="auth-trust-pane" aria-label="Cam kết bảo mật danh tính">
@@ -388,38 +162,53 @@ export function LoginForm({
           <span className="serif-voice">không lộ tên thật.</span>
         </h2>
         <p className="auth-trust-lead">
-          Email và số điện thoại chỉ dùng để đăng nhập, rút tiền và nhận thông báo
-          đơn. Mọi bài đăng, phòng trao đổi chỉ hiện mã số ngẫu nhiên.
+          Tài khoản Google chỉ dùng xác thực đăng nhập 1-chạm. Mọi yêu cầu tư
+          vấn, phòng trao đổi chỉ hiển thị mã bí danh và Username của bạn.
         </p>
 
         <ul className="auth-trust-list">
           <li>
-            <span className="auth-trust-icon" aria-hidden="true">01.</span>
+            <span className="auth-trust-icon" aria-hidden="true">
+              01.
+            </span>
             <div>
-              <strong>Cấp mã bí danh tự động</strong>
-              <p>Bạn chỉ hiện là #K-xxxx hoặc #M-xxxx, không kèm tên hay email.</p>
+              <strong>Ẩn danh tuyệt đối hai chiều</strong>
+              <p>
+                Email, họ tên thật và số điện thoại không bao giờ hiển thị cho
+                đối tác.
+              </p>
             </div>
           </li>
           <li>
-            <span className="auth-trust-icon" aria-hidden="true">02.</span>
+            <span className="auth-trust-icon" aria-hidden="true">
+              02.
+            </span>
             <div>
-              <strong>Chặn gửi số điện thoại, Zalo riêng</strong>
-              <p>Tin nhắn và ảnh chứa liên hệ cá nhân bị chặn ngay trước khi tới đối phương.</p>
+              <strong>Chặn rò rỉ dữ liệu tự động (DLP)</strong>
+              <p>
+                Tin nhắn hoặc tệp chứa SĐT, Zalo, Facebook cá nhân bị chặn tự
+                động trong phòng trao đổi.
+              </p>
             </div>
           </li>
           <li>
-            <span className="auth-trust-icon" aria-hidden="true">03.</span>
+            <span className="auth-trust-icon" aria-hidden="true">
+              03.
+            </span>
             <div>
-              <strong>Tiền giữ hộ, xong bài mới trả</strong>
-              <p>Người làm đặt cọc 15%, hoàn đủ ngay khi bạn đồng ý nhận bài.</p>
+              <strong>Tạm giữ bảo vệ giao dịch minh bạch</strong>
+              <p>
+                Hạn mức dịch vụ được tạm giữ an toàn, xem trước tài liệu hướng
+                dẫn đạt yêu cầu mới giải ngân.
+              </p>
             </div>
           </li>
         </ul>
 
         <div className="auth-back-box">
-          <span>Muốn xem cách giữ tiền và bảng tính cọc trước?</span>
-          <Link href="/khoa-coc-hai-dau" className="auth-back-link">
-            Xem cách sàn giữ tiền hộ &rarr;
+          <span>Tìm hiểu đầy đủ bộ quy chế pháp lý &amp; bảo vệ người dùng?</span>
+          <Link href="/policies" className="auth-back-link">
+            Xem Trung tâm Chính sách &amp; Pháp lý &rarr;
           </Link>
         </div>
       </aside>

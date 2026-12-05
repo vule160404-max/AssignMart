@@ -464,11 +464,25 @@ describe("Google Apps Script Pay-Personal Bridge", () => {
     expect(forwarded.length).toBe(1);
     expect(JSON.parse(forwarded[0].payload).transferAmount).toBe(600000);
 
-    // Verify email.service.ts sends action: "send_email" and secret in body + X-Bridge-Secret header
+    // Verify email.service.ts is disabled by default (Telegram-only), and sends action: "send_email" when explicitly opted in
     const prevWebhookUrl = process.env.EMAIL_WEBHOOK_URL;
     const prevResend = process.env.RESEND_API_KEY;
+    const prevEnableEmail = process.env.ENABLE_EMAIL_NOTIFICATIONS;
     process.env.EMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/demo/exec";
     process.env.RESEND_API_KEY = "";
+    delete process.env.ENABLE_EMAIL_NOTIFICATIONS;
+
+    const disabledRes = await sendOrderClaimedClientEmail({
+      clientEmail: "gastest-mail@example.com",
+      orderId: "ord-gas-0",
+      orderCode: "UE-261205-0000",
+      orderTitle: "Test Disabled Email Default",
+      mentorAlias: "Chuyên gia #M-018",
+      deadlineAt: new Date(Date.now() + 86400_000),
+    });
+    expect(disabledRes).toMatchObject({ sent: false, provider: "DISABLED_TELEGRAM_ONLY" });
+
+    process.env.ENABLE_EMAIL_NOTIFICATIONS = "true";
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ ok: true, action: "send_email" }), {
@@ -501,6 +515,11 @@ describe("Google Apps Script Pay-Personal Bridge", () => {
       fetchSpy.mockRestore();
       process.env.EMAIL_WEBHOOK_URL = prevWebhookUrl;
       process.env.RESEND_API_KEY = prevResend;
+      if (prevEnableEmail === undefined) {
+        delete process.env.ENABLE_EMAIL_NOTIFICATIONS;
+      } else {
+        process.env.ENABLE_EMAIL_NOTIFICATIONS = prevEnableEmail;
+      }
     }
   });
 });
