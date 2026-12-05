@@ -9,7 +9,12 @@ import {
 } from "@/modules/ledger/escrow.service";
 import { findBank } from "@/modules/payments/banks";
 import { normalizeAccountNumber } from "@/modules/payments/vietqr";
-import { sendWithdrawalTelegramAlert } from "@/modules/notifications/telegram.service";
+import {
+  sendWithdrawalCreatedUserTelegram,
+  sendWithdrawalProcessedUserTelegram,
+  sendWithdrawalTelegramAlert,
+} from "@/modules/notifications/telegram.service";
+import { recordUserActivity } from "@/modules/activity/activity.service";
 
 export class AntiCheatBalanceError extends Error {
   public readonly statusCode: number = 409;
@@ -359,7 +364,13 @@ export async function createWithdrawalRequest(params: {
           ensureWallet(tx, params.userId),
           tx.user.findUnique({
             where: { id: params.userId },
-            select: { publicCode: true, email: true },
+            select: {
+              publicCode: true,
+              username: true,
+              role: true,
+              email: true,
+              mentorProfile: { select: { username: true } },
+            },
           }),
           tx.withdrawalRequest.count({
             where: { userId: params.userId, status: "PENDING" },
@@ -459,6 +470,8 @@ export async function createWithdrawalRequest(params: {
         return {
           req,
           userPublicCode: user?.publicCode ?? null,
+          userUsername: user?.username ?? user?.mentorProfile?.username ?? null,
+          userRole: user?.role ?? "CLIENT",
           availableBalanceAfter: toSafeVndNumber(updatedWallet.availableBalance),
         };
       })
@@ -489,19 +502,38 @@ export async function createWithdrawalRequest(params: {
     let telegramSent = false;
     let telegramError: string | null = null;
     try {
-      const tg = await sendWithdrawalTelegramAlert({
-        id: txResult.req.id,
-        withdrawalCode: txResult.req.withdrawalCode,
-        userId: txResult.req.userId,
-        userPublicCode: txResult.userPublicCode,
-        amount: txResult.req.amount,
-        bankCode: txResult.req.bankCode,
-        bankBin: txResult.req.bankBin,
-        bankName: txResult.req.bankName,
-        bankAccountNoEncrypted: txResult.req.bankAccountNoEncrypted,
-        bankAccountHolder: txResult.req.bankAccountHolder,
-        reconciledBalanceBefore: txResult.req.reconciledBalanceBefore,
-      });
+      const [tg] = await Promise.all([
+        sendWithdrawalTelegramAlert({
+          id: txResult.req.id,
+          withdrawalCode: txResult.req.withdrawalCode,
+          userId: txResult.req.userId,
+          userPublicCode: txResult.userPublicCode,
+          userUsername: txResult.userUsername,
+          userRole: txResult.userRole,
+          amount: txResult.req.amount,
+          bankCode: txResult.req.bankCode,
+          bankBin: txResult.req.bankBin,
+          bankName: txResult.req.bankName,
+          bankAccountNoEncrypted: txResult.req.bankAccountNoEncrypted,
+          bankAccountHolder: txResult.req.bankAccountHolder,
+          reconciledBalanceBefore: txResult.req.reconciledBalanceBefore,
+        }),
+        sendWithdrawalCreatedUserTelegram({
+          userId: txResult.req.userId,
+          withdrawalCode: txResult.req.withdrawalCode || txResult.req.id,
+          amount: txResult.req.amount,
+          bankName: txResult.req.bankName,
+          bankAccountNo: txResult.req.bankAccountNoEncrypted,
+        }).catch(() => undefined),
+        recordUserActivity({
+          userId: txResult.req.userId,
+          actorRole: txResult.userRole,
+          actionType: "WITHDRAWAL_REQUESTED",
+          title: `Tạo lệnh rút tiền ${txResult.req.withdrawalCode || txResult.req.id}`,
+          detail: `Rút về ${txResult.req.bankName} — STK ${txResult.req.bankAccountNoEncrypted} (${txResult.req.bankAccountHolder})`,
+          amountVnd: txResult.req.amount,
+        }),
+      ]);
       telegramSent = tg.sent;
       telegramError = tg.error ?? null;
       await prisma.withdrawalRequest.update({
@@ -578,7 +610,7 @@ export async function processWithdrawalRequest(params: {
     );
   }
 
-  return withUserWalletLock(existing.userId, async () => {
+  const processedResult = await withUserWalletLock(existing.userId, async () => {
     return prisma.$transaction(async (tx) => {
       const req = await tx.withdrawalRequest.findUnique({
         where: { id: params.requestId },
@@ -618,7 +650,10 @@ export async function processWithdrawalRequest(params: {
       if (params.action === "APPROVE") {
         return {
           id: req.id,
+          userId: req.userId,
           withdrawalCode: req.withdrawalCode,
+          bankName: req.bankName,
+          note: resolvedNote,
           status: nextStatus,
           amount: toSafeVndNumber(req.amount),
           processedAt: now.toISOString(),
@@ -651,11 +686,46 @@ export async function processWithdrawalRequest(params: {
 
       return {
         id: req.id,
+        userId: req.userId,
         withdrawalCode: req.withdrawalCode,
+        bankName: req.bankName,
+        note: resolvedNote,
         status: nextStatus,
         amount: toSafeVndNumber(req.amount),
         processedAt: now.toISOString(),
       };
     });
   });
+
+  await Promise.all([
+    recordUserActivity({
+      userId: processedResult.userId,
+      actionType:
+        params.action === "APPROVE"
+          ? "WITHDRAWAL_APPROVED"
+          : "WITHDRAWAL_REJECTED",
+      title:
+        params.action === "APPROVE"
+          ? `Admin đã chi lệnh rút ${processedResult.withdrawalCode || processedResult.id}`
+          : `Admin từ chối & hoàn ví lệnh rút ${processedResult.withdrawalCode || processedResult.id}`,
+      detail: `${processedResult.bankName} — ${processedResult.note}`,
+      amountVnd: processedResult.amount,
+    }),
+    sendWithdrawalProcessedUserTelegram({
+      userId: processedResult.userId,
+      withdrawalCode: processedResult.withdrawalCode || processedResult.id,
+      action: params.action,
+      amount: processedResult.amount,
+      bankName: processedResult.bankName,
+      note: processedResult.note,
+    }).catch(() => undefined),
+  ]);
+
+  return {
+    id: processedResult.id,
+    withdrawalCode: processedResult.withdrawalCode,
+    status: processedResult.status,
+    amount: processedResult.amount,
+    processedAt: processedResult.processedAt,
+  };
 }

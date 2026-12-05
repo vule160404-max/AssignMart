@@ -3,6 +3,8 @@ import { calculateRequiredMentorBond } from "@/config/brand";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import { recalculateMentorReputation } from "@/modules/reputation/reputation.service";
+import { recordUserActivity } from "@/modules/activity/activity.service";
+import { sendWalletDepositCreditedTelegram } from "@/modules/notifications/telegram.service";
 
 export class InsufficientBalanceError extends Error {
   public readonly statusCode = 400;
@@ -103,7 +105,28 @@ export async function depositToWalletFromWebhook(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  const result = await (tx ? execute(tx) : prisma.$transaction(execute));
+
+  if (!tx) {
+    await Promise.all([
+      recordUserActivity({
+        userId: params.userId,
+        actionType: "WALLET_DEPOSIT",
+        title: `Nạp tiền vào ví +${result.creditedAmount.toLocaleString("vi-VN")}đ`,
+        detail: `${params.note ?? "Nạp tiền tự động qua chuyển khoản ngân hàng"} (Mã GD: ${params.referenceCode})`,
+        amountVnd: result.creditedAmount,
+        relatedOrderId: params.orderId ?? null,
+      }),
+      sendWalletDepositCreditedTelegram({
+        userId: params.userId,
+        amount: result.creditedAmount,
+        availableBalance: result.availableBalance,
+        referenceCode: params.referenceCode,
+      }).catch(() => undefined),
+    ]);
+  }
+
+  return result;
 }
 
 export async function lockClientOrderEscrow(

@@ -29,13 +29,18 @@ import {
   sendOrderSettledMentorEmail,
 } from "@/modules/notifications/email.service";
 import {
+  sendDisputeOpenedTelegram,
   sendOrderApprovedClientTelegram,
   sendOrderAssignedMentorTelegram,
   sendOrderClaimedClientTelegram,
   sendOrderDeliveredClientTelegram,
+  sendOrderFundedClientTelegram,
+  sendOrderRejectedClientTelegram,
   sendOrderRevisionMentorTelegram,
   sendOrderSettledMentorTelegram,
+  sendPublicOrderHallBroadcast,
 } from "@/modules/notifications/telegram.service";
+import { recordUserActivity } from "@/modules/activity/activity.service";
 
 export class OrderDomainError extends Error {
   public readonly statusCode: number;
@@ -245,7 +250,7 @@ export async function createOrderDraft(params: {
     "TIER_2_VERIFIED"
   );
 
-  return prisma.$transaction(async (tx) => {
+  const createdOrder = await prisma.$transaction(async (tx) => {
     await ensureWallet(tx, params.clientId);
 
     const order = await tx.order.create({
@@ -293,6 +298,19 @@ export async function createOrderDraft(params: {
       createdAt: order.createdAt.toISOString(),
     };
   });
+
+  await recordUserActivity({
+    userId: params.clientId,
+    actorRole: "CLIENT",
+    actionType: "ORDER_CREATED",
+    title: `Tạo đơn bài mới #${createdOrder.orderCode}`,
+    detail: `Đề tài: ${title} (${category.name})`,
+    amountVnd: createdOrder.orderAmount,
+    relatedOrderId: createdOrder.id,
+    relatedOrderCode: createdOrder.orderCode,
+  });
+
+  return createdOrder;
 }
 
 export async function fundOrderFromWallet(params: {
@@ -300,7 +318,7 @@ export async function fundOrderFromWallet(params: {
   orderCode?: string;
   clientId: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const txOut = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     if (order.clientId !== params.clientId) {
       throw new OrderDomainError("Bạn không phải chủ sở hữu đơn hàng này.", 403);
@@ -312,9 +330,11 @@ export async function fundOrderFromWallet(params: {
       return {
         id: order.id,
         orderCode: order.orderCode,
+        title: order.title,
         status: order.status,
         orderAmount: toSafeVndNumber(order.orderAmount),
         escrowLockedAmount: toSafeVndNumber(order.escrowLockedAmount),
+        alreadyFunded: true,
       };
     }
     if (order.status !== "DRAFT_UNPAID") {
@@ -368,11 +388,43 @@ export async function fundOrderFromWallet(params: {
     return {
       id: updatedOrder.id,
       orderCode: updatedOrder.orderCode,
+      title: order.title,
       status: updatedOrder.status,
       orderAmount: toSafeVndNumber(updatedOrder.orderAmount),
       escrowLockedAmount: toSafeVndNumber(updatedOrder.escrowLockedAmount),
+      alreadyFunded: false,
     };
   });
+
+  if (!txOut.alreadyFunded) {
+    await Promise.all([
+      recordUserActivity({
+        userId: params.clientId,
+        actorRole: "CLIENT",
+        actionType: "ORDER_FUNDED",
+        title: `Khóa tiền giữ hộ 100% cho đơn #${txOut.orderCode}`,
+        detail: `Đề tài: ${txOut.title} — Đang chờ Quản trị viên duyệt đăng lên Sảnh đơn.`,
+        amountVnd: txOut.orderAmount,
+        relatedOrderId: txOut.id,
+        relatedOrderCode: txOut.orderCode,
+      }),
+      sendOrderFundedClientTelegram({
+        clientId: params.clientId,
+        orderId: txOut.id,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.title,
+        orderAmount: txOut.orderAmount,
+      }).catch(() => undefined),
+    ]);
+  }
+
+  return {
+    id: txOut.id,
+    orderCode: txOut.orderCode,
+    status: txOut.status,
+    orderAmount: txOut.orderAmount,
+    escrowLockedAmount: txOut.escrowLockedAmount,
+  };
 }
 
 export async function boostOrderBudget(params: {
@@ -486,6 +538,8 @@ export async function approveOrderForForum(params: {
       id: updated.id,
       clientId: order.clientId,
       title: order.title,
+      categoryName: category?.name ?? "Học thuật",
+      deadlineAt: order.deadlineAt,
       orderCode: updated.orderCode,
       status: updated.status,
       orderAmount: toSafeVndNumber(updated.orderAmount),
@@ -493,13 +547,33 @@ export async function approveOrderForForum(params: {
   });
 
   try {
-    await sendOrderApprovedClientTelegram({
-      clientId: txOut.clientId,
-      orderId: txOut.id,
-      orderCode: txOut.orderCode,
-      orderTitle: txOut.title,
-      orderAmount: txOut.orderAmount,
-    });
+    await Promise.all([
+      sendOrderApprovedClientTelegram({
+        clientId: txOut.clientId,
+        orderId: txOut.id,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.title,
+        orderAmount: txOut.orderAmount,
+      }),
+      sendPublicOrderHallBroadcast({
+        orderId: txOut.id,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.title,
+        categoryName: txOut.categoryName,
+        orderAmount: txOut.orderAmount,
+        deadlineAt: txOut.deadlineAt,
+      }),
+      recordUserActivity({
+        userId: txOut.clientId,
+        actorRole: "CLIENT",
+        actionType: "ORDER_APPROVED",
+        title: `Đơn #${txOut.orderCode} đã được duyệt đăng lên Sảnh đơn`,
+        detail: `Đề tài: ${txOut.title} (${txOut.categoryName})`,
+        amountVnd: txOut.orderAmount,
+        relatedOrderId: txOut.id,
+        relatedOrderCode: txOut.orderCode,
+      }),
+    ]);
   } catch {
     // Non-fatal
   }
@@ -522,7 +596,7 @@ export async function rejectOrderAndRefund(params: {
     throw new OrderDomainError("Vui lòng nêu rõ lý do từ chối duyệt đơn.");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const txOut = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     if (order.status !== "FUNDED_PENDING_APPROVAL") {
       throw new OrderDomainError(
@@ -548,11 +622,41 @@ export async function rejectOrderAndRefund(params: {
 
     return {
       id: updated.id,
+      clientId: order.clientId,
+      title: order.title,
       orderCode: updated.orderCode,
       status: updated.status,
       refundedAmount: refund.refundedAmount,
     };
   });
+
+  await Promise.all([
+    sendOrderRejectedClientTelegram({
+      clientId: txOut.clientId,
+      orderId: txOut.id,
+      orderCode: txOut.orderCode,
+      orderTitle: txOut.title,
+      refundedAmount: txOut.refundedAmount,
+      reason: params.reason.trim(),
+    }).catch(() => undefined),
+    recordUserActivity({
+      userId: txOut.clientId,
+      actorRole: "CLIENT",
+      actionType: "ORDER_REJECTED",
+      title: `Đơn #${txOut.orderCode} bị từ chối & đã hoàn 100% tiền về ví`,
+      detail: `Lý do: ${params.reason.trim()}`,
+      amountVnd: txOut.refundedAmount,
+      relatedOrderId: txOut.id,
+      relatedOrderCode: txOut.orderCode,
+    }),
+  ]);
+
+  return {
+    id: txOut.id,
+    orderCode: txOut.orderCode,
+    status: txOut.status,
+    refundedAmount: txOut.refundedAmount,
+  };
 }
 
 export async function cancelOpenOrderByClient(params: {
@@ -819,6 +923,27 @@ export async function claimOrderAsMentor(params: {
           platformFeeBps: txOut.platformFeeBps,
           deadlineAt: txOut.deadlineAt,
           assignedByAdmin: false,
+        }),
+        recordUserActivity({
+          userId: txOut.clientId,
+          actorRole: "CLIENT",
+          actionType: "ORDER_CLAIMED",
+          title: `Đơn #${txOut.orderCode} đã có chuyên gia nhận làm`,
+          detail: `Đề tài: ${txOut.orderTitle}`,
+          amountVnd: txOut.orderAmount,
+          relatedOrderId: txOut.orderId,
+          relatedOrderCode: txOut.orderCode,
+          counterpartyLabel: txOut.mentorAlias,
+        }),
+        recordUserActivity({
+          userId: txOut.mentorId,
+          actorRole: "MENTOR",
+          actionType: "ORDER_CLAIMED",
+          title: `Đặt cọc ${formatVnd(txOut.mentorBondLocked)} nhận đơn #${txOut.orderCode}`,
+          detail: `Đề tài: ${txOut.orderTitle} — Giá trị đơn ${formatVnd(txOut.orderAmount)}`,
+          amountVnd: txOut.orderAmount,
+          relatedOrderId: txOut.orderId,
+          relatedOrderCode: txOut.orderCode,
         }),
       ]);
     } catch {
@@ -1435,6 +1560,24 @@ export async function submitDeliverable(params: {
         orderCode: txResult.orderCode,
         orderTitle: txResult.orderTitle,
       }),
+      recordUserActivity({
+        userId: params.actorId,
+        actorRole: "MENTOR",
+        actionType: "ORDER_DELIVERED",
+        title: `Đã nộp bài xem trước đơn #${txResult.orderCode}`,
+        detail: `Đề tài: ${txResult.orderTitle}`,
+        relatedOrderId: txResult.orderId,
+        relatedOrderCode: txResult.orderCode,
+      }),
+      recordUserActivity({
+        userId: txResult.clientId,
+        actorRole: "CLIENT",
+        actionType: "ORDER_DELIVERED",
+        title: `Nhận bản xem trước bài làm đơn #${txResult.orderCode}`,
+        detail: `Đề tài: ${txResult.orderTitle} — Chờ nghiệm thu.`,
+        relatedOrderId: txResult.orderId,
+        relatedOrderCode: txResult.orderCode,
+      }),
     ]);
   } catch {
     // Non-fatal
@@ -1559,6 +1702,26 @@ export async function acceptDeliverable(params: {
           orderTitle: txResult.orderTitle,
           netPayout,
         }),
+        recordUserActivity({
+          userId: params.clientId,
+          actorRole: "CLIENT",
+          actionType: "ORDER_SETTLED",
+          title: `Nghiệm thu & mở khóa file gốc đơn #${txResult.orderCode}`,
+          detail: `Đề tài: ${txResult.orderTitle}`,
+          amountVnd: netPayout,
+          relatedOrderId: txResult.orderId,
+          relatedOrderCode: txResult.orderCode,
+        }),
+        recordUserActivity({
+          userId: txResult.mentorId,
+          actorRole: "MENTOR",
+          actionType: "ORDER_SETTLED",
+          title: `Được giải ngân +${formatVnd(netPayout)} đơn #${txResult.orderCode}`,
+          detail: `Đề tài: ${txResult.orderTitle} — Đã hoàn cọc cam kết đúng hẹn.`,
+          amountVnd: netPayout,
+          relatedOrderId: txResult.orderId,
+          relatedOrderCode: txResult.orderCode,
+        }),
       ]);
     } catch {
       // Non-fatal
@@ -1680,7 +1843,7 @@ export async function openDispute(params: {
     throw new OrderDomainError("Vui lòng mô tả chi tiết lý do khiếu nại (tối thiểu 10 ký tự).");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const txOut = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     const actor = await tx.user.findUnique({ where: { id: params.openedById } });
     const isParty =
@@ -1734,10 +1897,50 @@ export async function openDispute(params: {
       disputeId: dispute.id,
       orderId: order.id,
       orderCode: order.orderCode,
+      orderTitle: order.title,
+      clientId: order.clientId,
+      mentorId: order.mentorId,
       status: "DISPUTED",
       createdAt: dispute.createdAt.toISOString(),
     };
   });
+
+  await Promise.all([
+    sendDisputeOpenedTelegram({
+      userId: txOut.clientId,
+      orderId: txOut.orderId,
+      orderCode: txOut.orderCode,
+      orderTitle: txOut.orderTitle,
+      reason,
+    }).catch(() => undefined),
+    ...(txOut.mentorId
+      ? [
+          sendDisputeOpenedTelegram({
+            userId: txOut.mentorId,
+            orderId: txOut.orderId,
+            orderCode: txOut.orderCode,
+            orderTitle: txOut.orderTitle,
+            reason,
+          }).catch(() => undefined),
+        ]
+      : []),
+    recordUserActivity({
+      userId: params.openedById,
+      actionType: "DISPUTE_OPENED",
+      title: `Mở khiếu nại đơn #${txOut.orderCode}`,
+      detail: reason,
+      relatedOrderId: txOut.orderId,
+      relatedOrderCode: txOut.orderCode,
+    }),
+  ]);
+
+  return {
+    disputeId: txOut.disputeId,
+    orderId: txOut.orderId,
+    orderCode: txOut.orderCode,
+    status: txOut.status,
+    createdAt: txOut.createdAt,
+  };
 }
 
 export async function resolveDisputeByAdmin(params: {

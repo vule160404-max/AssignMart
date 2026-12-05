@@ -17,7 +17,9 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
     user.role === "MENTOR" ? "MENTOR" : "CLIENT"
   );
   const [phone, setPhone] = useState(user.phone ?? "");
-  const [username, setUsername] = useState(user.mentorUsername ?? "");
+  const [username, setUsername] = useState(
+    user.username ?? user.mentorUsername ?? ""
+  );
   const [degreeLevel, setDegreeLevel] = useState(
     user.mentorProfile?.degreeLevel || "Thạc sĩ"
   );
@@ -42,9 +44,9 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
       setError("Vui lòng nhập số điện thoại liên hệ.");
       return;
     }
-    if (role === "MENTOR" && !checkMentorUsernameRules(username).isValid) {
+    if (!checkMentorUsernameRules(username).isValid) {
       setError(
-        "Vui lòng nhập Username tiếng Anh hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
+        "Vui lòng đặt Username tiếng Anh hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng) để đồng bộ Web & Telegram."
       );
       return;
     }
@@ -57,7 +59,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
         body: JSON.stringify({
           role,
           phone,
-          username: role === "MENTOR" ? username : undefined,
+          username,
           degreeLevel: role === "MENTOR" ? degreeLevel : undefined,
           specialties: role === "MENTOR" ? specialties : undefined,
           bio: role === "MENTOR" ? bio : undefined,
@@ -165,15 +167,18 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
           </p>
         </div>
 
-        {role === "MENTOR" && (
-          <div className="space-y-4 rounded-xl bg-[#F3F7FE] p-4">
-            <MentorUsernameField
-              id="onb-mentor-username"
-              value={username}
-              onChange={setUsername}
-              required
-            />
+        <div className="space-y-4 rounded-xl bg-[#F3F7FE] p-4">
+          <MentorUsernameField
+            id="onb-username"
+            value={username}
+            onChange={setUsername}
+            required
+            label="3. Username định danh của bạn (bắt buộc cho cả Khách hàng & Người làm bài — đồng bộ Web & Telegram)"
+          />
+        </div>
 
+        {role === "MENTOR" && (
+          <div className="space-y-4 rounded-xl border border-[#DCE5FA] bg-white p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-[#06162D]">

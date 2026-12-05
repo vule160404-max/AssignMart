@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
+  AtSign,
   BellRing,
   CheckCircle2,
   ExternalLink,
@@ -13,6 +15,10 @@ import {
   X,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import {
+  MentorUsernameField,
+  checkMentorUsernameRules,
+} from "./MentorUsernameField";
 
 interface ConnectState {
   connected: boolean;
@@ -25,6 +31,15 @@ interface ConnectState {
 
 export function TelegramPromptModal({ user }: { user: SessionUser }) {
   const router = useRouter();
+  const initialUsername = user.username ?? user.mentorUsername ?? null;
+
+  const [savedUsername, setSavedUsername] = useState<string | null>(
+    initialUsername
+  );
+  const [usernameInput, setUsernameInput] = useState(initialUsername ?? "");
+  const [savingUsername, setSavingUsername] = useState(false);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+
   const [open, setOpen] = useState(false);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -34,6 +49,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
   const [hintError, setHintError] = useState<string | null>(null);
 
   const snoozeStorageKey = `am_tg_prompt_snoozed_${user.id}`;
+  const needsUsernameFirst = user.role !== "ADMIN" && !savedUsername;
 
   const fetchConnectInfo = useCallback(async () => {
     setLoadingInfo(true);
@@ -49,7 +65,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
         botUsername: json.botUsername ?? null,
         deepLinkUrl: json.deepLinkUrl ?? null,
       });
-      if (json.connected) {
+      if (json.connected && savedUsername) {
         setOpen(false);
       }
     } catch {
@@ -57,10 +73,21 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
     } finally {
       setLoadingInfo(false);
     }
-  }, []);
+  }, [savedUsername]);
 
   useEffect(() => {
-    if (user.role === "ADMIN" || user.telegramConnected) {
+    if (user.role === "ADMIN") {
+      return;
+    }
+
+    // Step 1: Mandatory Username gate — ALWAYS open and cannot be snoozed until username is set
+    if (!savedUsername) {
+      setOpen(true);
+      return;
+    }
+
+    // Step 2: Telegram Bot prompt after username exists
+    if (user.telegramConnected) {
       return;
     }
 
@@ -77,7 +104,62 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
       setOpen(true);
       void fetchConnectInfo();
     }
-  }, [user.id, user.role, user.telegramConnected, snoozeStorageKey, fetchConnectInfo]);
+  }, [
+    user.id,
+    user.role,
+    user.telegramConnected,
+    savedUsername,
+    snoozeStorageKey,
+    fetchConnectInfo,
+  ]);
+
+  async function handleSaveUsername(e: React.FormEvent) {
+    e.preventDefault();
+    setUsernameError(null);
+
+    if (!checkMentorUsernameRules(usernameInput).isValid) {
+      setUsernameError(
+        "Username phải gồm 3–24 ký tự tiếng Anh không dấu (a-z, 0-9), không khoảng trắng, không ký tự đặc biệt."
+      );
+      return;
+    }
+
+    setSavingUsername(true);
+    try {
+      const res = await fetch("/api/auth/username", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: usernameInput.trim() }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        user?: { username?: string | null };
+      };
+      if (!res.ok || !json.ok) {
+        setUsernameError(
+          json.error || "Không thể lưu Username. Vui lòng thử lại."
+        );
+        return;
+      }
+
+      const nextUsername =
+        json.user?.username || usernameInput.trim().toLowerCase();
+      setSavedUsername(nextUsername);
+      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+      router.refresh();
+
+      if (user.telegramConnected) {
+        setOpen(false);
+      } else {
+        void fetchConnectInfo();
+      }
+    } catch {
+      setUsernameError("Lỗi kết nối mạng khi lưu Username.");
+    } finally {
+      setSavingUsername(false);
+    }
+  }
 
   const checkVerification = useCallback(
     async (silent = false) => {
@@ -104,7 +186,8 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
               ? {
                   ...prev,
                   connected: true,
-                  telegramUsername: json.telegramUsername ?? prev.telegramUsername,
+                  telegramUsername:
+                    json.telegramUsername ?? prev.telegramUsername,
                 }
               : prev
           );
@@ -128,14 +211,17 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
   );
 
   useEffect(() => {
-    if (!open || !autoPolling || justLinked) return;
+    if (!open || needsUsernameFirst || !autoPolling || justLinked) return;
     const timer = setInterval(() => {
       void checkVerification(true);
     }, 3000);
     return () => clearInterval(timer);
-  }, [open, autoPolling, justLinked, checkVerification]);
+  }, [open, needsUsernameFirst, autoPolling, justLinked, checkVerification]);
 
   function handleDismiss() {
+    if (needsUsernameFirst) {
+      return;
+    }
     if (typeof window !== "undefined") {
       window.sessionStorage.setItem(snoozeStorageKey, "1");
       const url = new URL(window.location.href);
@@ -151,6 +237,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
   if (!open) return null;
 
   const isMentor = user.role === "MENTOR";
+  const roleLabel = isMentor ? "Chuyên gia (Mentor)" : "Khách hàng";
   const qrImgUrl = info?.deepLinkUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=168x168&margin=8&data=${encodeURIComponent(
         info.deepLinkUrl
@@ -168,21 +255,83 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
         {/* Top Royal Header Band */}
         <div className="flex items-center justify-between border-b border-[#E5ECF9] bg-[#F3F7FE] px-6 py-4">
           <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#1D4ED8] ring-1 ring-[#1D4ED8]/20">
-            <BellRing className="h-3.5 w-3.5" />
-            <span>KẾT NỐI BOT NHẬN THÔNG BÁO ĐƠN HÀNG</span>
+            {needsUsernameFirst ? (
+              <>
+                <AtSign className="h-3.5 w-3.5" />
+                <span>BƯỚC 1/2 — ĐẶT USERNAME BẮT BUỘC</span>
+              </>
+            ) : (
+              <>
+                <BellRing className="h-3.5 w-3.5" />
+                <span>BƯỚC 2/2 — KẾT NỐI TELEGRAM BOT ĐỒNG BỘ</span>
+              </>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Đóng cửa sổ"
-            className="cursor-pointer rounded-full p-1.5 text-slate-400 transition-colors hover:bg-white hover:text-slate-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!needsUsernameFirst && (
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Đóng cửa sổ"
+              className="cursor-pointer rounded-full p-1.5 text-slate-400 transition-colors hover:bg-white hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <div className="space-y-4 p-6">
-          {justLinked ? (
+          {needsUsernameFirst ? (
+            <form onSubmit={handleSaveUsername} className="space-y-4">
+              <div>
+                <h2
+                  id="am-tg-modal-title"
+                  className="text-xl font-extrabold tracking-tight text-[#06162D]"
+                >
+                  Đặt Username trước khi vào sàn
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                  Vui lòng đặt một <strong>Username duy nhất</strong> cho tài
+                  khoản <strong>{roleLabel}</strong> ({user.displayAlias}) để
+                  hệ thống đồng bộ chính xác thông tin của bạn giữa{" "}
+                  <strong>Website AssignMart</strong> và{" "}
+                  <strong>Telegram Bot</strong> (khi nhận thông báo đơn hàng &amp;
+                  xác minh rút tiền).
+                </p>
+              </div>
+
+              {usernameError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  {usernameError}
+                </div>
+              )}
+
+              <MentorUsernameField
+                id="modal-required-username"
+                value={usernameInput}
+                onChange={setUsernameInput}
+                required
+                label="Username định danh của bạn (bắt buộc)"
+              />
+
+              <button
+                type="submit"
+                disabled={
+                  savingUsername || !checkMentorUsernameRules(usernameInput).isValid
+                }
+                className="v4-btn-solid inline-flex w-full items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {savingUsername ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : null}
+                <span>
+                  {savingUsername
+                    ? "Đang lưu Username..."
+                    : "Lưu Username & Tiếp tục kết nối Telegram"}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </form>
+          ) : justLinked ? (
             <div className="space-y-3 py-6 text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                 <CheckCircle2 className="h-8 w-8" />
@@ -191,29 +340,37 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 id="am-tg-modal-title"
                 className="text-lg font-extrabold text-[#06162D]"
               >
-                Đã kết nối Telegram Bot thành công!
+                Đã đồng bộ @{savedUsername} với Telegram Bot!
               </h2>
               <p className="text-xs leading-relaxed text-slate-600">
-                Tài khoản <strong>{user.displayAlias}</strong>{" "}
-                {info?.telegramUsername ? `(@${info.telegramUsername}) ` : ""}đã
-                sẵn sàng nhận thông báo đơn hàng tức thì qua cả{" "}
-                <strong>Telegram</strong> và <strong>Email</strong>.
+                Tài khoản <strong>@{savedUsername}</strong> ({roleLabel} —{" "}
+                {user.displayAlias}){" "}
+                {info?.telegramUsername ? `↔ Telegram @${info.telegramUsername} ` : ""}
+                đã sẵn sàng nhận thông báo đơn hàng &amp; giao dịch tức thì qua
+                cả <strong>Telegram</strong> và <strong>Email</strong>.
               </p>
             </div>
           ) : (
             <>
               <div>
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>
+                    Username đã sẵn sàng: @{savedUsername} ({roleLabel})
+                  </span>
+                </div>
                 <h2
                   id="am-tg-modal-title"
                   className="text-xl font-extrabold tracking-tight text-[#06162D]"
                 >
-                  Đừng bỏ lỡ thông báo đơn hàng của bạn!
+                  Kết nối Telegram Bot để nhận thông báo đơn hàng tức thì!
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Kết nối tài khoản ẩn danh{" "}
-                  <strong className="text-[#06162D]">{user.displayAlias}</strong>{" "}
-                  với <strong>Telegram Bot của AssignMart</strong> để nhận tin
-                  nhắn báo ngay trên điện thoại (song song với Email):
+                  Đồng bộ tài khoản{" "}
+                  <strong className="text-[#06162D]">@{savedUsername}</strong> (
+                  {user.displayAlias}) với{" "}
+                  <strong>Telegram Bot của AssignMart</strong> để nhận tin nhắn
+                  báo ngay trên điện thoại (song song với Email):
                 </p>
               </div>
 
@@ -223,15 +380,18 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     <div className="flex items-start gap-2">
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <span>
-                        Báo ngay khi bạn <strong>nhận đơn thành công</strong> hoặc được{" "}
+                        Báo ngay khi bạn <strong>nhận đơn thành công</strong>,{" "}
+                        <strong>nạp tiền vào ví</strong> hoặc được{" "}
                         <strong>Quản trị viên duyệt giao đơn</strong>.
                       </span>
                     </div>
                     <div className="flex items-start gap-2">
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <span>
-                        Báo tức thì khi khách gửi <strong>yêu cầu chỉnh sửa</strong> hoặc{" "}
-                        <strong>bấm nghiệm thu giải ngân thù lao</strong> vào ví.
+                        Báo tức thì khi khách gửi{" "}
+                        <strong>yêu cầu chỉnh sửa</strong>,{" "}
+                        <strong>nghiệm thu giải ngân</strong> hoặc{" "}
+                        <strong>Admin duyệt chi lệnh rút tiền</strong>.
                       </span>
                     </div>
                   </>
@@ -240,14 +400,17 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     <div className="flex items-start gap-2">
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <span>
-                        Báo ngay khi đơn <strong>được duyệt đăng lên sàn</strong> và khi{" "}
-                        <strong>có chuyên gia đặt cọc nhận làm bài</strong>.
+                        Báo ngay khi <strong>nạp tiền thành công</strong>, đơn{" "}
+                        <strong>được duyệt đăng lên sàn</strong> và khi{" "}
+                        <strong>có chuyên gia đặt cọc nhận bài</strong>.
                       </span>
                     </div>
                     <div className="flex items-start gap-2">
                       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
                       <span>
-                        Báo tức thì khi người làm <strong>nộp Bản xem trước</strong> để bạn kiểm tra và mở khóa file gốc đúng hạn.
+                        Báo tức thì khi có <strong>Bản xem trước</strong>, cập
+                        nhật <strong>tranh chấp</strong> hoặc{" "}
+                        <strong>lệnh rút tiền</strong> của bạn được xử lý.
                       </span>
                     </div>
                   </>
@@ -257,7 +420,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
               {loadingInfo ? (
                 <div className="flex items-center justify-center gap-2 py-6 text-xs font-semibold text-slate-500">
                   <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
-                  <span>Đang tạo mã liên kết bảo mật...</span>
+                  <span>Đang tạo mã liên kết bảo mật cho @{savedUsername}...</span>
                 </div>
               ) : info?.deepLinkUrl ? (
                 <div className="space-y-3">
@@ -305,7 +468,8 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     <div className="flex items-center justify-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-900">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
                       <span>
-                        Đang tự động chờ bạn bấm <strong>Start</strong> trên Telegram...
+                        Đang tự động chờ bạn bấm <strong>Start</strong> trên
+                        Telegram...
                       </span>
                     </div>
                   )}

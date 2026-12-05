@@ -9,11 +9,17 @@ import {
   generateVietQRPayload,
   normalizeAccountNumber,
 } from "@/modules/payments/vietqr";
+import {
+  formatVnDateTime,
+  getRecentUserDeposits,
+  recordUserActivity,
+} from "@/modules/activity/activity.service";
 
 export interface TelegramConfig {
   botToken: string;
   chatId: string;
   botUsername: string;
+  publicChannelId: string;
 }
 
 function getAppBaseUrl(): string {
@@ -32,6 +38,7 @@ export async function getTelegramNotificationConfig(override?: {
   let savedBotToken = "";
   let savedChatId = "";
   let savedBotUsername = "";
+  let savedPublicChannelId = "";
 
   try {
     const setting = await prisma.systemSetting.findUnique({
@@ -42,11 +49,13 @@ export async function getTelegramNotificationConfig(override?: {
         telegramBotToken?: string;
         telegramWithdrawChatId?: string;
         telegramBotUsername?: string;
+        telegramPublicChannelId?: string;
       };
       savedBotToken = parsed.telegramBotToken?.trim() ?? "";
       savedChatId = parsed.telegramWithdrawChatId?.trim() ?? "";
       savedBotUsername =
         parsed.telegramBotUsername?.trim().replace(/^@+/, "") ?? "";
+      savedPublicChannelId = parsed.telegramPublicChannelId?.trim() ?? "";
     }
   } catch {
     // Ignore malformed JSON and fall back to env
@@ -64,6 +73,9 @@ export async function getTelegramNotificationConfig(override?: {
     botUsername:
       savedBotUsername ||
       (process.env.TELEGRAM_BOT_USERNAME ?? "").trim().replace(/^@+/, ""),
+    publicChannelId:
+      savedPublicChannelId ||
+      (process.env.TELEGRAM_PUBLIC_CHANNEL_ID ?? "").trim(),
   };
 }
 
@@ -345,7 +357,13 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
   if (startToken && startToken.startsWith("am_tg_")) {
     const user = await prisma.user.findUnique({
       where: { telegramLinkToken: startToken },
-      select: { id: true, publicCode: true, role: true },
+      select: {
+        id: true,
+        publicCode: true,
+        username: true,
+        role: true,
+        mentorProfile: { select: { username: true } },
+      },
     });
 
     if (user) {
@@ -358,22 +376,29 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
         },
       });
 
-      const roleLabel =
+      const webUsername = user.username || user.mentorProfile?.username || null;
+      const roleName =
         user.role === "MENTOR"
-          ? `Người nhận bài #${user.publicCode.replace(/^#+/, "")}`
+          ? "Chuyên gia (Mentor)"
           : user.role === "ADMIN"
-            ? `Quản trị #${user.publicCode.replace(/^#+/, "")}`
-            : `Khách đặt bài #${user.publicCode.replace(/^#+/, "")}`;
+            ? "Quản trị viên"
+            : "Khách hàng";
+      const identityLabel = webUsername
+        ? `@${webUsername} — ${roleName} (#${user.publicCode.replace(/^#+/, "")})`
+        : `${roleName} (#${user.publicCode.replace(/^#+/, "")})`;
 
       if (cfg.botToken) {
         await sendDirectTelegramHtmlMessage({
           botToken: cfg.botToken,
           chatId: chatIdStr,
           html: [
-            `<b>✅ KẾT NỐI THÀNH CÔNG — ${escapeHtml(BRAND_CONFIG.name.toUpperCase())}</b>`,
-            `Tài khoản ẩn danh <b>${escapeHtml(roleLabel)}</b> đã được liên kết với Telegram này.`,
+            `<b>✅ ĐỒNG BỘ THÀNH CÔNG — ${escapeHtml(BRAND_CONFIG.name.toUpperCase())}</b>`,
+            `• Tài khoản Web: <b>${escapeHtml(identityLabel)}</b>`,
+            ...(tgUsername
+              ? [`• Telegram liên kết: <b>@${escapeHtml(tgUsername)}</b>`]
+              : []),
             ``,
-            `• Từ bây giờ, mỗi khi đơn hàng có người nhận, có bài nộp xem trước, yêu cầu chỉnh sửa hoặc nghiệm thu giải ngân, Bot sẽ báo ngay tại đây (song song với Email).`,
+            `• Từ bây giờ, mọi biến động nạp/rút tiền, duyệt đơn, nhận đơn, nộp bài xem trước, yêu cầu sửa hoặc giải ngân đều sẽ báo ngay tại đây (song song với Email).`,
             `• Bạn có thể bật/tắt thông báo bất cứ lúc nào tại mục <b>Cài đặt ⚙️</b> trên web.`,
           ].join("\n"),
           ctaLabel: "Quay lại AssignMart →",
@@ -382,14 +407,22 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
         }).catch(() => undefined);
       }
 
+      await recordUserActivity({
+        userId: user.id,
+        actorRole: user.role,
+        actionType: "TELEGRAM_LINKED",
+        title: `Đã liên kết Telegram Bot${tgUsername ? ` (@${tgUsername})` : ""}`,
+        detail: `Đồng bộ tài khoản ${identityLabel} với Chat ID ${chatIdStr}.`,
+      });
+
       await prisma.notificationLog
         .create({
           data: {
             channel: "TELEGRAM",
             eventType: "TELEGRAM_USER_LINKED",
             recipient: tgUsername ? `@${tgUsername} (${chatIdStr})` : chatIdStr,
-            subject: `Liên kết Telegram ${roleLabel}`,
-            bodyPreview: `Đã liên kết nhận thông báo đơn hàng tự động cho ${roleLabel}.`,
+            subject: `Liên kết Telegram ${identityLabel}`,
+            bodyPreview: `Đã liên kết nhận thông báo đơn hàng tự động cho ${identityLabel}.`,
             status: "SENT",
             provider: "TELEGRAM_BOT",
           },
@@ -742,13 +775,253 @@ export async function sendOrderSettledMentorTelegram(params: {
   });
 }
 
+export async function sendWalletDepositCreditedTelegram(params: {
+  userId: string;
+  amount: bigint | number;
+  availableBalance: bigint | number;
+  referenceCode?: string | null;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.userId,
+    eventType: "WALLET_DEPOSIT_CREDITED",
+    badge: "NẠP TIỀN THÀNH CÔNG",
+    heading: `Ví AssignMart vừa nhận +${formatVnd(params.amount)}`,
+    lines: [
+      `• Số tiền vừa nạp: <b>+${escapeHtml(formatVnd(params.amount))}</b>`,
+      `• Số dư khả dụng hiện tại: <b>${escapeHtml(formatVnd(params.availableBalance))}</b>`,
+      ...(params.referenceCode
+        ? [`• Mã giao dịch: <code>${escapeHtml(params.referenceCode)}</code>`]
+        : []),
+    ],
+    ctaLabel: "Kiểm tra ví & giao dịch →",
+    ctaPath: `/settings?tab=withdraw`,
+  });
+}
+
+export async function sendOrderFundedClientTelegram(params: {
+  clientId: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  orderAmount: bigint | number;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.clientId,
+    eventType: "ORDER_FUNDED_CLIENT",
+    badge: "ĐÃ KHÓA TIỀN GIỮ HỘ",
+    heading: `Đơn #${params.orderCode} đã thanh toán giữ hộ & chờ Admin duyệt`,
+    lines: [
+      `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+      `• Số tiền sàn đang giữ hộ: <b>${escapeHtml(formatVnd(params.orderAmount))}</b>`,
+      `• Quản trị viên đang kiểm duyệt nội dung để đăng lên Sảnh đơn tìm chuyên gia cho bạn.`,
+    ],
+    ctaLabel: "Xem đơn hàng của tôi →",
+    ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
+    relatedOrderId: params.orderId,
+  });
+}
+
+export async function sendOrderRejectedClientTelegram(params: {
+  clientId: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  refundedAmount: bigint | number;
+  reason?: string;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.clientId,
+    eventType: "ORDER_REJECTED_CLIENT",
+    badge: "ĐƠN KHÔNG ĐƯỢC DUYỆT — ĐÃ HOÀN TIỀN",
+    heading: `Đơn #${params.orderCode} chưa đạt điều kiện đăng sàn`,
+    lines: [
+      `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+      `• Số tiền đã hoàn về Ví khả dụng: <b>+${escapeHtml(formatVnd(params.refundedAmount))}</b>`,
+      ...(params.reason
+        ? [`• Lý do từ Quản trị viên: <i>${escapeHtml(params.reason.slice(0, 240))}</i>`]
+        : []),
+    ],
+    ctaLabel: "Xem số dư ví của tôi →",
+    ctaPath: `/client`,
+    relatedOrderId: params.orderId,
+  });
+}
+
+export async function sendWithdrawalCreatedUserTelegram(params: {
+  userId: string;
+  withdrawalCode: string;
+  amount: bigint | number;
+  bankName: string;
+  bankAccountNo: string;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.userId,
+    eventType: "WITHDRAWAL_CREATED_USER",
+    badge: "ĐÃ TIẾP NHẬN LỆNH RÚT TIỀN",
+    heading: `Lệnh rút ${params.withdrawalCode} (${formatVnd(params.amount)}) đang chờ chi`,
+    lines: [
+      `• Số tiền rút: <b>${escapeHtml(formatVnd(params.amount))}</b>`,
+      `• Ngân hàng nhận: <b>${escapeHtml(params.bankName)}</b> — STK <code>${escapeHtml(params.bankAccountNo)}</code>`,
+      `• Hệ thống đã gửi mã VietQR sang kênh Quản trị viên. Khi chuyển khoản xong, Bot sẽ báo ngay tại đây!`,
+    ],
+    ctaLabel: "Xem trạng thái lệnh rút →",
+    ctaPath: `/settings?tab=withdraw`,
+  });
+}
+
+export async function sendWithdrawalProcessedUserTelegram(params: {
+  userId: string;
+  withdrawalCode: string;
+  action: "APPROVE" | "REJECT";
+  amount: bigint | number;
+  bankName: string;
+  note?: string;
+}) {
+  const isApproved = params.action === "APPROVE";
+  return sendUserOrderTelegramAlert({
+    userId: params.userId,
+    eventType: isApproved
+      ? "WITHDRAWAL_APPROVED_USER"
+      : "WITHDRAWAL_REJECTED_USER",
+    badge: isApproved
+      ? "ĐÃ CHUYỂN KHOẢN RÚT TIỀN"
+      : "TỪ CHỐI RÚT TIỀN — ĐÃ HOÀN VÍ",
+    heading: isApproved
+      ? `Lệnh rút ${params.withdrawalCode} đã được chuyển khoản thành công!`
+      : `Lệnh rút ${params.withdrawalCode} bị từ chối & đã hoàn tiền về ví`,
+    lines: [
+      `• Số tiền: <b>${escapeHtml(formatVnd(params.amount))}</b> (${escapeHtml(params.bankName)})`,
+      ...(params.note
+        ? [`• Ghi chú Quản trị viên: <i>${escapeHtml(params.note.slice(0, 220))}</i>`]
+        : []),
+      isApproved
+        ? `• Vui lòng kiểm tra tài khoản ngân hàng của bạn.`
+        : `• Toàn bộ số tiền đã được cộng trả về Số dư khả dụng trên AssignMart.`,
+    ],
+    ctaLabel: "Kiểm tra ví AssignMart →",
+    ctaPath: `/settings?tab=withdraw`,
+  });
+}
+
+export async function sendDisputeOpenedTelegram(params: {
+  userId: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  reason: string;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.userId,
+    eventType: "DISPUTE_OPENED",
+    badge: "CẢNH BÁO KHIẾU NẠI ĐƠN HÀNG",
+    heading: `Đơn #${params.orderCode} vừa mở hồ sơ khiếu nại`,
+    lines: [
+      `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+      `• Nội dung: <i>${escapeHtml(params.reason.slice(0, 220))}</i>`,
+      `• Quản trị viên sẽ kiểm tra chứng cứ trong phòng làm việc và phân xử công bằng.`,
+    ],
+    ctaLabel: "Mở phòng làm việc ngay →",
+    ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
+    relatedOrderId: params.orderId,
+  });
+}
+
+export async function sendDisputeResolvedTelegram(params: {
+  userId: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  decisionSummary: string;
+}) {
+  return sendUserOrderTelegramAlert({
+    userId: params.userId,
+    eventType: "DISPUTE_RESOLVED",
+    badge: "ĐÃ PHÂN XỬ KHIẾU NẠI",
+    heading: `Quản trị viên đã ra quyết định cho đơn #${params.orderCode}`,
+    lines: [
+      `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+      `• Kết quả phân xử: <b>${escapeHtml(params.decisionSummary.slice(0, 260))}</b>`,
+    ],
+    ctaLabel: "Xem chi tiết quyết định →",
+    ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
+    relatedOrderId: params.orderId,
+  });
+}
+
+/**
+ * Optional broadcast to Public Order Hall Telegram Channel (`TELEGRAM_PUBLIC_CHANNEL_ID`)
+ * when an order is approved for the forum — strictly anonymous (no client email/PII).
+ */
+export async function sendPublicOrderHallBroadcast(params: {
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  categoryName?: string;
+  orderAmount: bigint | number;
+  deadlineAt: Date | string;
+}): Promise<{ sent: boolean }> {
+  const cfg = await getTelegramNotificationConfig();
+  if (!cfg.botToken || !cfg.publicChannelId) {
+    return { sent: false };
+  }
+
+  const appBase = getAppBaseUrl();
+  const orderHref = `${appBase}/orders/${encodeURIComponent(params.orderCode)}`;
+  const html = [
+    `<b>🔥 KÈO MỚI LÊN SẢNH — ${escapeHtml(BRAND_CONFIG.name.toUpperCase())}</b>`,
+    `• Mã đơn: <code>#${escapeHtml(params.orderCode)}</code>`,
+    ...(params.categoryName
+      ? [`• Chuyên ngành: <b>${escapeHtml(params.categoryName)}</b>`]
+      : []),
+    `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+    `• Ngân sách đã khóa giữ hộ 100%: <b>${escapeHtml(formatVnd(params.orderAmount))}</b>`,
+    `• Hạn bàn giao: <b>${escapeHtml(formatVnDateTime(params.deadlineAt))}</b>`,
+  ].join("\n");
+
+  try {
+    const res = await sendDirectTelegramHtmlMessage({
+      botToken: cfg.botToken,
+      chatId: cfg.publicChannelId,
+      html,
+      ctaLabel: "Xem đề bài & Nhận đơn ngay →",
+      ctaHref: orderHref,
+    });
+    return { sent: res.ok };
+  } catch {
+    return { sent: false };
+  }
+}
+
 async function sendVietQrPhotoToTelegram(params: {
   botToken: string;
   chatId: string;
   qrImageUrl: string;
   captionHtml: string;
+  ctaLabel?: string;
+  ctaHref?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   let lastErr = "";
+  const canUseInlineUrl =
+    Boolean(params.ctaLabel && params.ctaHref) &&
+    Boolean(params.ctaHref?.startsWith("https://"));
+
+  const replyMarkup = canUseInlineUrl
+    ? {
+        inline_keyboard: [
+          [
+            {
+              text: params.ctaLabel!,
+              url: params.ctaHref!,
+            },
+          ],
+        ],
+      }
+    : undefined;
+
+  const captionWithOptionalLink =
+    !canUseInlineUrl && params.ctaHref
+      ? `${params.captionHtml}\n🔗 ${escapeHtml(params.ctaLabel || "Nhật ký hoạt động")}: ${escapeHtml(params.ctaHref)}`
+      : params.captionHtml;
 
   // 1. Fetch VietQR image server-side (img.vietqr.io returns SVG under .png URL and blocks Telegram's URL fetcher)
   try {
@@ -763,7 +1036,10 @@ async function sendVietQrPhotoToTelegram(params: {
       const form = new FormData();
       form.append("chat_id", params.chatId);
       form.append("parse_mode", "HTML");
-      form.append("caption", params.captionHtml);
+      form.append("caption", captionWithOptionalLink);
+      if (replyMarkup) {
+        form.append("reply_markup", JSON.stringify(replyMarkup));
+      }
       form.append(
         "photo",
         new Blob([new Uint8Array(pngBuf)], { type: "image/png" }),
@@ -791,16 +1067,21 @@ async function sendVietQrPhotoToTelegram(params: {
   }
 
   // 2. Fallback: send caption + clickable VietQR link via sendMessage
+  const msgBody: Record<string, unknown> = {
+    chat_id: params.chatId,
+    text: `${captionWithOptionalLink}\n\n🔗 <a href="${params.qrImageUrl}">Mở ảnh VietQR quét thanh toán</a>`,
+    parse_mode: "HTML",
+  };
+  if (replyMarkup) {
+    msgBody.reply_markup = replyMarkup;
+  }
+
   const msgRes = await fetch(
     `https://api.telegram.org/bot${params.botToken}/sendMessage`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: params.chatId,
-        text: `${params.captionHtml}\n\n🔗 <a href="${params.qrImageUrl}">Mở ảnh VietQR quét thanh toán</a>`,
-        parse_mode: "HTML",
-      }),
+      body: JSON.stringify(msgBody),
     }
   );
 
@@ -818,6 +1099,8 @@ export interface WithdrawalTelegramPayload {
   withdrawalCode?: string | null;
   userId: string;
   userPublicCode?: string | null;
+  userUsername?: string | null;
+  userRole?: string | null;
   amount: bigint | number;
   bankCode?: string | null;
   bankBin?: string | null;
@@ -861,20 +1144,74 @@ export async function sendWithdrawalTelegramAlert(
     addInfo,
   });
 
-  const userAlias = withdrawal.userPublicCode
-    ? `#${withdrawal.userPublicCode.replace(/^#+/, "")}`
-    : withdrawal.userId;
+  const [userRecord, recentDeposits] = await Promise.all([
+    prisma.user
+      .findUnique({
+        where: { id: withdrawal.userId },
+        select: {
+          publicCode: true,
+          username: true,
+          role: true,
+          telegramUsername: true,
+          mentorProfile: { select: { username: true } },
+        },
+      })
+      .catch(() => null),
+    getRecentUserDeposits(withdrawal.userId, 3).catch(() => []),
+  ]);
+
+  const resolvedUsername =
+    withdrawal.userUsername ||
+    userRecord?.username ||
+    userRecord?.mentorProfile?.username ||
+    null;
+  const resolvedRole = withdrawal.userRole || userRecord?.role || "CLIENT";
+  const resolvedRoleLabel =
+    resolvedRole === "MENTOR"
+      ? "Chuyên gia (MENTOR)"
+      : resolvedRole === "ADMIN"
+        ? "Quản trị viên (ADMIN)"
+        : "Khách hàng (CLIENT)";
+  const resolvedPublicCode =
+    withdrawal.userPublicCode || userRecord?.publicCode || withdrawal.userId;
+  const userAlias = `#${resolvedPublicCode.replace(/^#+/, "")}`;
+  const usernameDisplay = resolvedUsername
+    ? `@${resolvedUsername} (${userAlias})`
+    : `Chưa đặt username (${userAlias})`;
+
+  const depositLines =
+    recentDeposits.length > 0
+      ? recentDeposits.map(
+          (dep, idx) =>
+            `  ${idx + 1}. <b>+${escapeHtml(formatVnd(dep.amount))}</b> — <code>${escapeHtml(formatVnDateTime(dep.createdAt))}</code>${
+              dep.referenceCode
+                ? ` (${escapeHtml(dep.referenceCode.slice(0, 22))})`
+                : ""
+            }`
+        )
+      : [`  • <i>Chưa có lịch sử nạp tiền tự động</i>`];
+
+  const appBase = getAppBaseUrl();
+  const activityLogUrl = `${appBase}/admin/users/${encodeURIComponent(withdrawal.userId)}/activity`;
 
   const captionHtml = [
     `<b>💸 LỆNH RÚT TIỀN MỚI — ASSIGNMART</b>`,
     `• Mã lệnh: <code>${escapeHtml(wdCode)}</code>`,
-    `• Thành viên: <b>${escapeHtml(userAlias)}</b>`,
+    `• Thành viên: <b>${escapeHtml(usernameDisplay)}</b>`,
+    `• Vai trò: <b>${escapeHtml(resolvedRoleLabel)}</b>${
+      userRecord?.telegramUsername
+        ? ` | TG: @${escapeHtml(userRecord.telegramUsername)}`
+        : ""
+    }`,
     `• Số tiền rút: <b>${escapeHtml(formatVnd(amountNum))}</b>`,
     `• Ngân hàng: <b>${escapeHtml(bankShort)}</b> (BIN <code>${escapeHtml(bankBin)}</code>)`,
     `• Số tài khoản: <code>${escapeHtml(cleanAcc)}</code>`,
     `• Chủ tài khoản: <b>${escapeHtml(withdrawal.bankAccountHolder)}</b>`,
     `• Nội dung CK: <code>${escapeHtml(addInfo)}</code>`,
     `• Đối soát sổ cái: <b>✅ HỢP LỆ (HMAC + Ledger Verified)</b>`,
+    ``,
+    `<b>📥 3 lần nạp tiền gần nhất:</b>`,
+    ...depositLines,
   ].join("\n");
 
   const cfg = await getTelegramNotificationConfig();
@@ -886,7 +1223,7 @@ export async function sendWithdrawalTelegramAlert(
         eventType: "WITHDRAWAL_PAYOUT_QR",
         recipient: "TELEGRAM_UNCONFIGURED",
         subject: `Lệnh rút ${wdCode} (${formatVnd(amountNum)})`,
-        bodyPreview: `${bankShort} ${cleanAcc} - ${withdrawal.bankAccountHolder} - ${formatVnd(amountNum)}`,
+        bodyPreview: `${usernameDisplay} [${resolvedRoleLabel}] | ${bankShort} ${cleanAcc} - ${formatVnd(amountNum)} | Nạp gần nhất: ${recentDeposits.length} GD`,
         status: "LOGGED_DEV",
         provider: "LOCAL_DEV_LOG",
         relatedWithdrawalId: withdrawal.id,
@@ -907,6 +1244,8 @@ export async function sendWithdrawalTelegramAlert(
       chatId: cfg.chatId,
       qrImageUrl,
       captionHtml,
+      ctaLabel: "📋 Xem Nhật ký hoạt động đầy đủ →",
+      ctaHref: activityLogUrl,
     });
 
     const ok = sendResult.ok;

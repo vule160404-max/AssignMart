@@ -14,6 +14,7 @@ model User {
   role               String              @default("CLIENT") // CLIENT | MENTOR | ADMIN
   status             String              @default("ACTIVE") // ACTIVE | SUSPENDED | BANNED
   publicCode              String              @unique // K-xxxx | M-xxxx
+  username                String?             @unique
   phone                   String?
   googleId                String?             @unique
   emailVerified           Boolean             @default(false)
@@ -45,6 +46,7 @@ model User {
   openedDisputes     Dispute[]           @relation("OpenedDisputes")
   chatMessages       ChatMessage[]
   dlpIncidents       DlpIncident[]
+  activityLogs       UserActivityLog[]
 }
 
 model MentorProfile {
@@ -388,4 +390,24 @@ model NotificationLog {
   @@index([eventType, createdAt])
   @@index([relatedOrderId])
   @@index([relatedWithdrawalId])
+}
+
+model UserActivityLog {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorRole         String   @default("CLIENT") // CLIENT | MENTOR | ADMIN
+  actionType        String   // ACCOUNT_REGISTERED | USERNAME_SET | TELEGRAM_LINKED | WALLET_DEPOSIT | ORDER_CREATED | ORDER_FUNDED | ORDER_APPROVED | ORDER_REJECTED | ORDER_CLAIMED | ORDER_ASSIGNED | ORDER_DELIVERED | ORDER_REVISION | ORDER_SETTLED | WITHDRAWAL_REQUESTED | WITHDRAWAL_APPROVED | WITHDRAWAL_REJECTED | DISPUTE_OPENED | DISPUTE_RESOLVED
+  title             String
+  detail            String   @default("")
+  amountVnd         BigInt?
+  relatedOrderId    String?
+  relatedOrderCode  String?
+  counterpartyLabel String?
+  metadataJson      String   @default("{}")
+  createdAt         DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([actionType, createdAt])
+  @@index([relatedOrderId])
 }
