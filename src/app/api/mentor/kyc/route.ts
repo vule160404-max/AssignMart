@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
@@ -89,7 +90,11 @@ export async function POST(request: Request) {
       if (file instanceof File && file.size > 0) {
         const safeName = `${Date.now()}_${path.basename(file.name).replace(/[^A-Za-z0-9._-]/g, "_")}`;
         const rel = path.join("kyc", user.publicCode, safeName);
-        const abs = path.resolve(process.cwd(), "storage", rel);
+        const storageBase =
+          process.env.VERCEL === "1" || process.env.VERCEL === "true"
+            ? path.join(os.tmpdir(), "assignmart-storage")
+            : path.resolve(process.cwd(), "storage");
+        const abs = path.resolve(storageBase, rel);
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await fs.writeFile(abs, Buffer.from(await file.arrayBuffer()));
         privateStorageKey = rel.replace(/\\/g, "/");

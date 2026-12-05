@@ -118,3 +118,13 @@ Bạn có 2 lựa chọn miễn phí:
 2. **Đổi các chuỗi bí mật dài tối thiểu 32 ký tự:** Thay `WITHDRAWAL_HMAC_SECRET` và `PAY_PERSONAL_WEBHOOK_SECRET` bằng chuỗi ngẫu nhiên khó đoán, không đưa `.env` lên GitHub công khai.
 3. **Luôn nhìn dấu tích xanh `✓ Chống gian lận: Hợp lệ` trước khi quét QR hoàn tiền** trên Telegram hoặc trong `/admin` → tab **Duyệt Rút tiền & Khớp chuyển khoản**.
 4. **Dùng Bộ tính Mùa Assignment (`/admin` → tab `Mùa Assignment`) đầu mỗi tháng** để dự báo lượng đơn mùa giữa kỳ / cuối kỳ / khóa luận, tính thiếu hụt người làm bài và chuẩn bị quỹ dự phòng rút tiền.
+
+---
+
+## Phần 6 — Deploy lên Vercel & Gắn Database Lưu Vĩnh Viễn (Miễn phí)
+
+1. **Chạy ngay không cần cấu hình gì (Chế độ Demo / Kiểm thử nhanh):**
+   - Kịch bản `scripts/vercel-build.mjs` đã tự động chạy `prisma generate` và đóng gói sẵn database mẫu vào `/tmp` của Vercel, nên chỉ cần nối GitHub với Vercel là web lên sóng thành công 100% ngay lập tức.
+2. **Gắn Database PostgreSQL lưu dữ liệu khách thật vĩnh viễn (1 phút trên Vercel):**
+   - Vì bộ nhớ `/tmp` của Vercel sẽ tự làm mới sau một thời gian không có người truy cập, trước khi đón khách thật bạn chỉ cần vào trang quản trị dự án trên **Vercel → tab Storage → Create Database → chọn Neon Postgres (Miễn phí)** rồi bấm **Connect to Project**.
+   - Vercel sẽ tự điền biến `DATABASE_URL="postgresql://..."`. Bạn bấm **Redeploy** 1 lần: hệ thống tự nhận diện PostgreSQL (`prisma/schema.postgresql.prisma`), tự tạo toàn bộ bảng và giữ dữ liệu ví/đơn hàng vĩnh viễn 100%!

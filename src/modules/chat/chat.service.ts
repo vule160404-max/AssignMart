@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import sharp from "sharp";
@@ -14,7 +15,10 @@ import {
 } from "@/modules/dlp";
 import { submitDeliverable } from "@/modules/orders/order.service";
 
-const STORAGE_ROOT = path.resolve(process.cwd(), "storage");
+const STORAGE_ROOT =
+  process.env.VERCEL === "1" || process.env.VERCEL === "true"
+    ? path.join(os.tmpdir(), "assignmart-storage")
+    : path.resolve(process.cwd(), "storage");
 const MUTE_DURATION_MS = 15 * 60 * 1000;
 const STRIKE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STRIKE_THRESHOLD = 3;
