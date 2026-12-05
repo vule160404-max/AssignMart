@@ -88,6 +88,23 @@ export async function POST(request: Request) {
 
       const file = formData.get("file");
       if (file instanceof File && file.size > 0) {
+        if (file.size > 4 * 1024 * 1024) {
+          return NextResponse.json(
+            { ok: false, error: "Tệp xác minh hồ sơ không được vượt quá 4 MB." },
+            { status: 400 }
+          );
+        }
+        const ext = path.extname(file.name || "").toLowerCase();
+        const allowedExts = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf"]);
+        if (!allowedExts.has(ext)) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: "Chỉ chấp nhận tệp ảnh (.jpg, .png, .webp) hoặc tài liệu .pdf.",
+            },
+            { status: 400 }
+          );
+        }
         const safeName = `${Date.now()}_${path.basename(file.name).replace(/[^A-Za-z0-9._-]/g, "_")}`;
         const rel = path.join("kyc", user.publicCode, safeName);
         const storageBase =

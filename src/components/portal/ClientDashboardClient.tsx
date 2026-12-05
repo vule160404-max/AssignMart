@@ -67,6 +67,7 @@ export function ClientDashboardClient({
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [boostTarget, setBoostTarget] = useState<string | null>(null);
   const [boostAmount, setBoostAmount] = useState("100000");
+  const [confirmCancelCode, setConfirmCancelCode] = useState<string | null>(null);
   const [wdAmount, setWdAmount] = useState("100000");
   const [wdBankName, setWdBankName] = useState("Vietcombank");
   const [wdBankAcc, setWdBankAcc] = useState("");
@@ -142,6 +143,7 @@ export function ClientDashboardClient({
         setFeedback({ type: "err", text: data.error || "Không thể hủy bài." });
         return;
       }
+      setConfirmCancelCode(null);
       setFeedback({
         type: "ok",
         text: `Đã hủy đơn #${orderCode} và hoàn ${formatVndClient(data.result?.refundedAmount ?? 0)} về ví của bạn.`,
@@ -219,7 +221,7 @@ export function ClientDashboardClient({
 
       {/* Dual-Stub Inspired Escrow Wallet Overview */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="escrow-voucher lg:col-span-7">
+        <div className="escrow-voucher lg:col-span-12">
           <div className="voucher-crest">
             <div className="vc-left">
               <AmIcon name="dual-lock" cushion="none" size={14} className="text-[#12489B]" />
@@ -244,34 +246,6 @@ export function ClientDashboardClient({
                 </strong>
                 <span className="sub-hint">Chỉ trả người làm khi bạn bấm nhận bài</span>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-5">
-          <div className="subpage-card">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500">
-              <span>Tiền cọc cam kết</span>
-              <AmIcon name="shield-check" cushion="xs" tone="sapphire" size={14} />
-            </div>
-            <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#0B1528]">
-              {formatVndClient(wallet.lockedMentorBond)}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              Dành riêng cho tài khoản người nhận làm bài
-            </div>
-          </div>
-
-          <div className="subpage-card">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500">
-              <span>Khoản đang chờ xử lý</span>
-              <AmIcon name="clock-guard" cushion="xs" tone="amber" size={14} />
-            </div>
-            <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#0B1528]">
-              {formatVndClient(wallet.pendingClearance)}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              Các giao dịch đang trong thời gian chờ kiểm tra
             </div>
           </div>
         </div>
@@ -433,19 +407,40 @@ export function ClientDashboardClient({
                             )}
 
                             {canCancel && (
-                              <button
-                                type="button"
-                                disabled={busyCode === ord.orderCode}
-                                onClick={() => handleCancelOrder(ord.orderCode)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 active:scale-[0.98] disabled:opacity-50"
-                              >
-                                {busyCode === ord.orderCode ? (
-                                  <AmIcon name="spinner" cushion="none" size={12} className="animate-spin" />
-                                ) : (
-                                  <AmIcon name="x-circle" cushion="none" size={12} />
-                                )}
-                                Hủy &amp; hoàn 100%
-                              </button>
+                              confirmCancelCode === ord.orderCode ? (
+                                <div className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px]">
+                                  <button
+                                    type="button"
+                                    disabled={busyCode === ord.orderCode}
+                                    onClick={() => handleCancelOrder(ord.orderCode)}
+                                    className="cursor-pointer font-bold text-rose-700 hover:underline disabled:opacity-50"
+                                  >
+                                    Xác nhận hủy
+                                  </button>
+                                  <span className="text-slate-400">|</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmCancelCode(null)}
+                                    className="cursor-pointer font-semibold text-slate-600 hover:underline"
+                                  >
+                                    Giữ lại
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busyCode === ord.orderCode}
+                                  onClick={() => setConfirmCancelCode(ord.orderCode)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 active:scale-[0.98] disabled:opacity-50"
+                                >
+                                  {busyCode === ord.orderCode ? (
+                                    <AmIcon name="spinner" cushion="none" size={12} className="animate-spin" />
+                                  ) : (
+                                    <AmIcon name="x-circle" cushion="none" size={12} />
+                                  )}
+                                  Hủy &amp; hoàn 100%
+                                </button>
+                              )
                             )}
                           </div>
                         </td>
@@ -465,6 +460,10 @@ export function ClientDashboardClient({
                   "PUBLISHED_OPEN",
                 ].includes(ord.status);
                 const canWorkspace = ord.status !== "DRAFT_UNPAID";
+                const canBoost = [
+                  "FUNDED_PENDING_APPROVAL",
+                  "PUBLISHED_OPEN",
+                ].includes(ord.status);
 
                 return (
                   <div key={ord.id} className="space-y-3 p-4 text-xs">
@@ -501,15 +500,68 @@ export function ClientDashboardClient({
                           <span>Phòng làm việc</span>
                         </Link>
                       )}
+                      {canBoost && (
+                        boostTarget === ord.orderCode ? (
+                          <div className="flex w-full items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={20000}
+                              step={50000}
+                              value={boostAmount}
+                              onChange={(e) => setBoostAmount(e.target.value)}
+                              className="min-h-[44px] flex-1 rounded-xl border border-[#0B1528]/14 px-3 py-2 font-mono text-base sm:text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={busyCode === ord.orderCode}
+                              onClick={() => handleBoostOrder(ord.orderCode)}
+                              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-700 px-3.5 py-2 font-bold text-white"
+                            >
+                              Xác nhận
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setBoostTarget(ord.orderCode)}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#12489B]/25 bg-[#F3F7FE] px-3 py-2.5 font-semibold text-[#12489B]"
+                          >
+                            <AmIcon name="trending-up" cushion="none" size={14} /> Tăng tiền bài
+                          </button>
+                        )
+                      )}
                       {canCancel && (
-                        <button
-                          type="button"
-                          disabled={busyCode === ord.orderCode}
-                          onClick={() => handleCancelOrder(ord.orderCode)}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2.5 font-semibold text-rose-700"
-                        >
-                          <AmIcon name="x-circle" cushion="none" size={14} /> Hủy bài
-                        </button>
+                        confirmCancelCode === ord.orderCode ? (
+                          <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5">
+                            <span className="font-semibold text-rose-800">Xác nhận hủy đơn?</span>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busyCode === ord.orderCode}
+                                onClick={() => handleCancelOrder(ord.orderCode)}
+                                className="rounded-lg bg-rose-700 px-3 py-1.5 font-bold text-white"
+                              >
+                                Hủy ngay
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelCode(null)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700"
+                              >
+                                Giữ lại
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyCode === ord.orderCode}
+                            onClick={() => setConfirmCancelCode(ord.orderCode)}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2.5 font-semibold text-rose-700"
+                          >
+                            <AmIcon name="x-circle" cushion="none" size={14} /> Hủy bài
+                          </button>
+                        )
                       )}
                     </div>
                   </div>

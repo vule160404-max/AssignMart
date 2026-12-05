@@ -35,9 +35,17 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const amount = Number(body?.amount);
 
-    if (!Number.isFinite(amount) || amount < 50_000) {
+    if (
+      !Number.isFinite(amount) ||
+      !Number.isSafeInteger(amount) ||
+      amount < 50_000 ||
+      amount > 500_000_000
+    ) {
       return NextResponse.json(
-        { ok: false, error: "Số tiền nạp ví tối thiểu là 50.000đ." },
+        {
+          ok: false,
+          error: "Số tiền nạp ví phải là số nguyên từ 50.000đ đến 500.000.000đ.",
+        },
         { status: 400 }
       );
     }

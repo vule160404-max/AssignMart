@@ -14,11 +14,12 @@ export class InsufficientBalanceError extends Error {
 }
 
 export class EscrowInvariantError extends Error {
-  public readonly statusCode = 400;
+  public readonly statusCode: number;
 
-  constructor(message: string) {
+  constructor(message: string, statusCode = 400) {
     super(message);
     this.name = "EscrowInvariantError";
+    this.statusCode = statusCode;
   }
 }
 
@@ -346,7 +347,7 @@ export async function lockMentorBond(
 }
 
 export async function settleCompletedOrder(
-  params: { orderId: string },
+  params: { orderId: string; allowDisputed?: boolean },
   tx?: Prisma.TransactionClient
 ) {
   const execute = async (db: Prisma.TransactionClient) => {
@@ -383,6 +384,9 @@ export async function settleCompletedOrder(
       );
     }
 
+    const disallowedStatuses = params.allowDisputed
+      ? ["SETTLED", "CANCELLED_REFUNDED"]
+      : ["SETTLED", "DISPUTED", "CANCELLED_REFUNDED"];
     const now = new Date();
 
     // Branch 1: Admin In-House Fulfillment -> 0 bond, 0 fee, 100% In-House Revenue
@@ -401,8 +405,11 @@ export async function settleCompletedOrder(
         },
       });
 
-      await db.order.update({
-        where: { id: order.id },
+      const settledInHouse = await db.order.updateMany({
+        where: {
+          id: order.id,
+          status: { notIn: disallowedStatuses },
+        },
         data: {
           status: "SETTLED",
           escrowLockedAmount: 0n,
@@ -411,6 +418,12 @@ export async function settleCompletedOrder(
           settledAt: now,
         },
       });
+      if (settledInHouse.count !== 1) {
+        throw new EscrowInvariantError(
+          "Đơn hàng vừa chuyển trạng thái khác hoặc đã được quyết toán.",
+          409
+        );
+      }
 
       return {
         orderCode: order.orderCode,
@@ -505,8 +518,11 @@ export async function settleCompletedOrder(
       });
     }
 
-    await db.order.update({
-      where: { id: order.id },
+    const settledMentor = await db.order.updateMany({
+      where: {
+        id: order.id,
+        status: { notIn: disallowedStatuses },
+      },
       data: {
         status: "SETTLED",
         escrowLockedAmount: 0n,
@@ -515,6 +531,12 @@ export async function settleCompletedOrder(
         settledAt: now,
       },
     });
+    if (settledMentor.count !== 1) {
+      throw new EscrowInvariantError(
+        "Đơn hàng vừa chuyển trạng thái khác hoặc đã được quyết toán.",
+        409
+      );
+    }
 
     return {
       orderCode: order.orderCode,

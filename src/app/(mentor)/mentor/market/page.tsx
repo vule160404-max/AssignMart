@@ -13,13 +13,17 @@ export const dynamic = "force-dynamic";
 export default async function MentorMarketPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?redirect=/mentor/market");
-  if (user.role !== "MENTOR" && user.role !== "ADMIN") return null;
+  if (user.role !== "MENTOR" && user.role !== "ADMIN") {
+    redirect("/client");
+  }
 
   const isVerified =
     user.role === "ADMIN" ||
     user.mentorProfile?.verificationStatus === "VERIFIED";
   const tier = user.mentorProfile?.tier ?? "TIER_1_NOVICE";
-  const feeBps = getTierFeeBps(tier);
+  const customFeeBps = user.mentorProfile?.customFeeBps ?? null;
+  const customBondBps = user.mentorProfile?.customBondBps ?? null;
+  const feeBps = getTierFeeBps(tier, customFeeBps);
 
   const openOrders = await prisma.order.findMany({
     where: {
@@ -50,7 +54,7 @@ export default async function MentorMarketPage() {
       platformFeeAmount: feeAmount,
       estimatedNetPayout: amount - feeAmount,
       requiredMentorBond: toSafeVndNumber(
-        calculateRequiredMentorBond(o.orderAmount, tier)
+        calculateRequiredMentorBond(o.orderAmount, tier, customBondBps)
       ),
       deadlineAt: o.deadlineAt.toISOString(),
       isOwnOrder: o.clientId === user.id,

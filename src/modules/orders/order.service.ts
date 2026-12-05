@@ -50,7 +50,12 @@ function toFiniteBigIntAmount(val: number | bigint, label: string): bigint {
   if (typeof val === "bigint") {
     return val;
   }
-  if (typeof val !== "number" || !Number.isFinite(val)) {
+  if (
+    typeof val !== "number" ||
+    !Number.isFinite(val) ||
+    !Number.isSafeInteger(Math.round(val)) ||
+    Math.abs(val) > Number.MAX_SAFE_INTEGER
+  ) {
     throw new OrderDomainError(`${label} không phải số tiền hợp lệ.`, 400);
   }
   return BigInt(Math.round(val));
@@ -184,8 +189,14 @@ export async function createOrderDraft(params: {
     "Ngân sách đơn hàng"
   );
 
-  if (amountBig < 50_000n) {
-    throw new OrderDomainError("Ngân sách đơn hàng tối thiểu là 50.000đ.");
+  const minOrderBig = BigInt(BRAND_CONFIG.minOrderAmountVnd);
+  if (amountBig < minOrderBig) {
+    throw new OrderDomainError(
+      `Ngân sách đơn hàng tối thiểu là ${formatVnd(minOrderBig)}.`
+    );
+  }
+  if (amountBig > 500_000_000n) {
+    throw new OrderDomainError("Ngân sách đơn hàng tối đa là 500.000.000đ.");
   }
 
   const deadlineDate =
@@ -219,7 +230,15 @@ export async function createOrderDraft(params: {
     throw new OrderDomainError("Chuyên mục học thuật không tồn tại.", 400);
   }
 
-  const orderCode = generateOrderCode();
+  let orderCode = generateOrderCode();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existingCode = await prisma.order.findUnique({
+      where: { orderCode },
+      select: { id: true },
+    });
+    if (!existingCode) break;
+    orderCode = generateOrderCode();
+  }
   const paymentCode = generatePaymentCode("ORDER");
   const defaultMentorBond = calculateRequiredMentorBond(
     amountBig,
@@ -1439,6 +1458,13 @@ export async function requestRevision(params: {
         "Chỉ có thể yêu cầu chỉnh sửa khi đơn đang chờ nghiệm thu."
       );
     }
+    const MAX_REVISIONS = 3;
+    if (order.revisionCount >= MAX_REVISIONS) {
+      throw new OrderDomainError(
+        "Bạn đã dùng hết 3 lần yêu cầu chỉnh sửa miễn phí. Vui lòng bấm \"Gửi khiếu nại nhờ sàn phân xử\" để được hỗ trợ kiểm tra.",
+        400
+      );
+    }
 
     const updated = await tx.order.update({
       where: { id: order.id },
@@ -1511,12 +1537,23 @@ export async function openDispute(params: {
       },
     });
 
-    await tx.order.update({
-      where: { id: order.id },
+    const disputeUpdated = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: {
+          in: ["IN_PROGRESS", "DELIVERED_AWAITING_CLIENT", "REVISION_REQUESTED"],
+        },
+      },
       data: {
         status: "DISPUTED",
       },
     });
+    if (disputeUpdated.count !== 1) {
+      throw new OrderDomainError(
+        "Trạng thái đơn hàng vừa thay đổi, không thể mở khiếu nại lúc này.",
+        409
+      );
+    }
 
     const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
     if (room) {
@@ -1643,7 +1680,10 @@ export async function resolveDisputeByAdmin(params: {
         data: { isUnlockedForClient: true },
       });
 
-      const settlement = await settleCompletedOrder({ orderId: order.id }, tx);
+      const settlement = await settleCompletedOrder(
+        { orderId: order.id, allowDisputed: true },
+        tx
+      );
       if (order.mentorId && !order.fulfilledInHouse) {
         await recalculateMentorReputation(order.mentorId, tx);
       }
@@ -1701,7 +1741,10 @@ export async function resolveDisputeByAdmin(params: {
     let mentorNetPayout = 0n;
     let splitBondSlashed = false;
     if (remainderForMentorSide > 0n) {
-      const settlement = await settleCompletedOrder({ orderId: order.id }, tx);
+      const settlement = await settleCompletedOrder(
+        { orderId: order.id, allowDisputed: true },
+        tx
+      );
       mentorNetPayout = BigInt(settlement.mentorPayout);
       if (order.mentorId && !order.fulfilledInHouse) {
         await recalculateMentorReputation(order.mentorId, tx);
@@ -1771,10 +1814,12 @@ export async function resolveDisputeByAdmin(params: {
       }
     }
 
-    await tx.orderFile.updateMany({
-      where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
-      data: { isUnlockedForClient: true },
-    });
+    if (remainderForMentorSide > 0n) {
+      await tx.orderFile.updateMany({
+        where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
+        data: { isUnlockedForClient: true },
+      });
+    }
 
     const updatedDispute = await tx.dispute.update({
       where: { id: dispute.id },

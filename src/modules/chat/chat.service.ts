@@ -446,20 +446,26 @@ async function persistSanitizedAttachment(params: {
     let outMime = params.attachment.mimeType || "image/png";
     try {
       if (outExt === "jpg" || outExt === "jpeg") {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .jpeg({ quality: 90 })
           .toBuffer();
         outExt = "jpg";
         outMime = "image/jpeg";
       } else if (outExt === "webp") {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .webp({ quality: 90 })
           .toBuffer();
         outMime = "image/webp";
       } else {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .png()
           .toBuffer();
@@ -468,7 +474,7 @@ async function persistSanitizedAttachment(params: {
       }
     } catch {
       throw new ChatValidationError(
-        "Ảnh tải lên không hợp lệ hoặc bị hỏng định dạng.",
+        "Ảnh tải lên không hợp lệ hoặc vượt quá kích thước điểm ảnh cho phép.",
         400
       );
     }
@@ -495,7 +501,68 @@ async function persistSanitizedAttachment(params: {
       },
     });
 
-    return { primaryFile, previewFile: null };
+    let previewFile: {
+      id: string;
+      sanitizedFilename: string;
+      byteSize: number;
+    } | null = null;
+
+    if (stage === "FINAL_DELIVERABLE") {
+      try {
+        const meta = await sharp(cleanImageBuffer, {
+          limitInputPixels: 25_000_000,
+        }).metadata();
+        const w = Math.max(320, meta.width ?? 800);
+        const h = Math.max(240, meta.height ?? 600);
+        const fontSize = Math.max(18, Math.round(Math.min(w, h) / 18));
+        const svgOverlay = Buffer.from(
+          `<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+            <g transform="rotate(-28 ${Math.round(w / 2)} ${Math.round(h / 2)})" opacity="0.32">
+              <text x="10%" y="25%" font-family="sans-serif" font-size="${fontSize}" font-weight="700" fill="#0f2547">AssignMart - Ban xem truoc</text>
+              <text x="15%" y="52%" font-family="sans-serif" font-size="${fontSize}" font-weight="700" fill="#0f2547">AssignMart - Ban xem truoc (${params.order.orderCode})</text>
+              <text x="10%" y="78%" font-family="sans-serif" font-size="${fontSize}" font-weight="700" fill="#0f2547">AssignMart - Ban xem truoc</text>
+            </g>
+          </svg>`
+        );
+        const previewBuf = await sharp(cleanImageBuffer, {
+          limitInputPixels: 25_000_000,
+        })
+          .composite([{ input: svgOverlay, top: 0, left: 0 }])
+          .png()
+          .toBuffer();
+
+        const previewFilename = `${baseTag}_PREVIEW.png`;
+        const previewStorageKey = await writeOrderStorageFile(
+          params.order.orderCode,
+          previewFilename,
+          previewBuf
+        );
+        const createdPreview = await prisma.orderFile.create({
+          data: {
+            orderId: params.order.id,
+            uploadedById: params.uploaderId,
+            uploadedByRole: params.uploaderRole,
+            fileStage: "WATERMARKED_PREVIEW",
+            sanitizedFilename: previewFilename,
+            storageKey: previewStorageKey,
+            mimeType: "image/png",
+            byteSize: previewBuf.length,
+            metadataStripped: true,
+            isUnlockedForClient: true,
+            sourceDeliverableId: primaryFile.id,
+          },
+        });
+        previewFile = {
+          id: createdPreview.id,
+          sanitizedFilename: createdPreview.sanitizedFilename,
+          byteSize: createdPreview.byteSize,
+        };
+      } catch {
+        // If watermark overlay fails, keep primaryFile locked safely
+      }
+    }
+
+    return { primaryFile, previewFile };
   }
 
   // Document sanitization (fail-closed)
@@ -715,7 +782,31 @@ export async function sendOrderMessage(params: {
 
   // Layer 1 & 2 Anti-Bypass DLP scan BEFORE saving any message
   if (cleanText) {
-    const scan = scanChatMessageForLeaks(cleanText);
+    let scan = scanChatMessageForLeaks(cleanText);
+    if (scan.allowed) {
+      // Check 3-message sliding window from the same sender to block split phone numbers
+      const recentMsgs = await prisma.chatMessage.findMany({
+        where: {
+          roomId: ctx.room.id,
+          senderId: params.senderId,
+          createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 2,
+        select: { content: true },
+      });
+      const prevTexts = recentMsgs
+        .reverse()
+        .map((m) => m.content)
+        .filter((c) => !c.startsWith("[Đã gửi tệp đính kèm an toàn:"));
+      if (prevTexts.length > 0) {
+        const combined = [...prevTexts, cleanText].join(" ");
+        const combinedScan = scanChatMessageForLeaks(combined);
+        if (!combinedScan.allowed) {
+          scan = combinedScan;
+        }
+      }
+    }
     if (!scan.allowed) {
       const primaryRule: DlpRuleType = scan.violations[0] ?? "PHONE";
       const { strikeNumber, mutedUntil } = await recordDlpViolationAndMaybeMute({

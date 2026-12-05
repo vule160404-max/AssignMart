@@ -112,7 +112,7 @@ export async function GET(request: Request) {
       email: profile.email,
       name: profile.name,
       avatarUrl: profile.picture ?? null,
-      emailVerified: Boolean(profile.email_verified ?? true),
+      emailVerified: profile.email_verified === true,
     });
 
     await setSessionCookie(user.id);

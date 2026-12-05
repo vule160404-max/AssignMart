@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   hmacWebhookAdapter,
   WebhookPayloadError,
@@ -15,10 +16,29 @@ import {
 } from "@/modules/payments/webhook-processor";
 
 function getLegacyWebhookSecret(): string {
-  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+  const envSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim();
+  if (envSecret) {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    return "";
+  }
+  return "uniescrow-hmac-secret-2026";
 }
 
 export async function POST(request: Request) {
+  const rl = checkRateLimit({
+    scope: "webhook:payment",
+    key: getClientIp(request),
+    limit: process.env.NODE_ENV === "test" ? 300 : 60,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, success: false, error: "Too many webhook requests" },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
   let rawBody: string;
   try {
     rawBody = await request.text();
@@ -32,13 +52,21 @@ export async function POST(request: Request) {
   const shopCfg = await getShopPaymentConfig();
   const legacySecret = getLegacyWebhookSecret();
 
-  const isValidPrimary = verifyPayPersonalHeaders(rawBody, request.headers, {
+  if (!shopCfg.webhookSecret && !legacySecret) {
+    return NextResponse.json(
+      { ok: false, success: false, error: "Webhook secret is not configured" },
+      { status: 401 },
+    );
+  }
+
+  const isValidPrimary = Boolean(shopCfg.webhookSecret) && verifyPayPersonalHeaders(rawBody, request.headers, {
     secret: shopCfg.webhookSecret,
     apiKey: shopCfg.apiKey,
   });
 
   const isValidLegacyFallback =
     !isValidPrimary &&
+    Boolean(legacySecret) &&
     shopCfg.source === "env_default" &&
     legacySecret !== shopCfg.webhookSecret &&
     hmacWebhookAdapter.verifySignature(rawBody, request.headers, legacySecret);

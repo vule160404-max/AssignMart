@@ -22,6 +22,12 @@ export async function POST(
         typeof deliveryNoteRaw === "string" ? deliveryNoteRaw : undefined;
 
       if (file instanceof File && file.size > 0) {
+        if (file.size > 15 * 1024 * 1024) {
+          return NextResponse.json(
+            { ok: false, error: "Tệp bài làm không được vượt quá 15 MB." },
+            { status: 400 }
+          );
+        }
         const buffer = Buffer.from(await file.arrayBuffer());
         const result = await uploadOrderDeliverable({
           orderCode: cleanCode,

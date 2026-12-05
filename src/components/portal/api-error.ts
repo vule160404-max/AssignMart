@@ -70,6 +70,10 @@ export function apiErrorResponse(err: unknown) {
 
   console.error("[AssignMart API Error]", err);
   const message =
-    err instanceof Error ? err.message : "Đã xảy ra lỗi hệ thống nội bộ.";
+    process.env.NODE_ENV === "production"
+      ? "Hệ thống đang gặp sự cố tạm thời, vui lòng thử lại sau."
+      : err instanceof Error
+        ? err.message
+        : "Hệ thống đang gặp sự cố tạm thời, vui lòng thử lại sau.";
   return NextResponse.json({ ok: false, error: message }, { status: 500 });
 }

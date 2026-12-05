@@ -1,8 +1,12 @@
 import { XMLBuilder, XMLParser, XMLValidator } from "fast-xml-parser";
 import JSZip from "jszip";
 import { PDFDocument, PDFName, StandardFonts, degrees, rgb } from "pdf-lib";
+import { scanImageForQrCode } from "./qr-scanner";
 import { stripVietnameseDiacritics } from "./text-dlp";
 import { DocumentSanitizationError, type SanitizedDocumentResult } from "./types";
+
+const MAX_ZIP_ENTRIES = 500;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 30 * 1024 * 1024;
 
 type DocumentKind = "docx" | "xlsx" | "pptx" | "pdf" | "txt" | "csv" | "md" | "r" | "py" | "do" | "sav" | "zip";
 
@@ -163,6 +167,30 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   }
 
   const entryNames = Object.keys(zip.files);
+  if (entryNames.length > MAX_ZIP_ENTRIES) {
+    throw new DocumentSanitizationError(
+      `Tệp nén chứa quá nhiều mục (${entryNames.length} > ${MAX_ZIP_ENTRIES}); đã từ chối để đảm bảo an toàn.`,
+      "ZIP_BOMB_ENTRIES"
+    );
+  }
+
+  let declaredUncompressedTotal = 0;
+  for (const name of entryNames) {
+    const fileObj = zip.files[name] as unknown as {
+      _data?: { uncompressedSize?: number };
+    };
+    const size = fileObj?._data?.uncompressedSize;
+    if (typeof size === "number" && Number.isFinite(size) && size > 0) {
+      declaredUncompressedTotal += size;
+      if (declaredUncompressedTotal > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw new DocumentSanitizationError(
+          "Dung lượng giải nén vượt quá giới hạn an toàn 30 MB; đã từ chối.",
+          "ZIP_BOMB_SIZE"
+        );
+      }
+    }
+  }
+
   const expectedPrefix = kind === "docx" ? "word/" : kind === "xlsx" ? "xl/" : "ppt/";
   const looksValidOoxml =
     entryNames.includes("[Content_Types].xml") ||
@@ -175,10 +203,23 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
     );
   }
 
+  let actualDecompressedBytes = 0;
+  const readSafeString = async (entry: JSZip.JSZipObject): Promise<string> => {
+    const buf = await entry.async("nodebuffer");
+    actualDecompressedBytes += buf.length;
+    if (actualDecompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new DocumentSanitizationError(
+        "Dung lượng giải nén vượt quá giới hạn an toàn 30 MB; đã từ chối.",
+        "ZIP_BOMB_SIZE"
+      );
+    }
+    return buf.toString("utf8");
+  };
+
   // Validate existing docProps/core.xml is readable if present, then replace with clean metadata
   const coreEntry = zip.file("docProps/core.xml");
   if (coreEntry) {
-    const rawCore = await coreEntry.async("string");
+    const rawCore = await readSafeString(coreEntry);
     const validation = XMLValidator.validate(rawCore);
     if (validation !== true) {
       throw new DocumentSanitizationError(
@@ -193,7 +234,7 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   // Strip personal hints from docProps/app.xml if present
   const appEntry = zip.file("docProps/app.xml");
   if (appEntry) {
-    const rawApp = await appEntry.async("string");
+    const rawApp = await readSafeString(appEntry);
     const cleanApp = sanitizeAppXml(rawApp);
     zip.file("docProps/app.xml", cleanApp);
   }
@@ -207,9 +248,35 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   for (const xmlPath of ["word/comments.xml", "word/document.xml"]) {
     const entry = zip.file(xmlPath);
     if (entry) {
-      const content = await entry.async("string");
+      const content = await readSafeString(entry);
       if (content.includes("w:author=")) {
         zip.file(xmlPath, content.replace(/w:author="[^"]*"/g, 'w:author="AssignMart"'));
+      }
+    }
+  }
+
+  // Scan embedded media images (e.g., word/media/*) for hidden QR codes
+  const mediaImages = entryNames
+    .filter((name) => /^(?:word|xl|ppt)\/media\/.+\.(?:png|jpe?g|webp)$/i.test(name))
+    .slice(0, 8);
+  for (const mediaPath of mediaImages) {
+    const mediaEntry = zip.file(mediaPath);
+    if (!mediaEntry) continue;
+    const mediaBuf = await mediaEntry.async("nodebuffer");
+    actualDecompressedBytes += mediaBuf.length;
+    if (actualDecompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new DocumentSanitizationError(
+        "Dung lượng giải nén vượt quá giới hạn an toàn 30 MB; đã từ chối.",
+        "ZIP_BOMB_SIZE"
+      );
+    }
+    if (mediaBuf.length > 0 && mediaBuf.length <= 10 * 1024 * 1024) {
+      const qrCheck = await scanImageForQrCode(mediaBuf);
+      if (qrCheck.hasQr) {
+        throw new DocumentSanitizationError(
+          "Phát hiện mã QR ẩn bên trong ảnh nhúng của tài liệu.",
+          "EMBEDDED_QR_DETECTED"
+        );
       }
     }
   }

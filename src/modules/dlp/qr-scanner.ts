@@ -21,7 +21,7 @@ async function decodeBufferAtScale(
 ): Promise<QrScanResult> {
   const decodeQr = resolveJsQr();
 
-  let pipeline = sharp(imageBuffer, { failOn: "error" });
+  let pipeline = sharp(imageBuffer, { failOn: "error", limitInputPixels: 25_000_000 });
   if (maxDimension) {
     pipeline = pipeline.resize({
       width: maxDimension,
@@ -72,7 +72,10 @@ export async function scanImageForQrCode(imageBuffer: Buffer): Promise<QrScanRes
     }
 
     // Fallback pass for very large high-resolution screenshots where downscaling improves QR finder detection
-    const meta = await sharp(imageBuffer, { failOn: "error" }).metadata();
+    const meta = await sharp(imageBuffer, {
+      failOn: "error",
+      limitInputPixels: 25_000_000,
+    }).metadata();
     if ((meta.width ?? 0) > 1200 || (meta.height ?? 0) > 1200) {
       return await decodeBufferAtScale(imageBuffer, 1000);
     }

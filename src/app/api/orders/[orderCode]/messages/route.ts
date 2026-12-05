@@ -53,6 +53,12 @@ export async function POST(
           : "CHAT_ATTACHMENT";
 
       if (file instanceof File && file.size > 0) {
+        if (file.size > 15 * 1024 * 1024) {
+          return NextResponse.json(
+            { ok: false, error: "Tệp đính kèm không được vượt quá 15 MB." },
+            { status: 400 }
+          );
+        }
         attachment = {
           buffer: Buffer.from(await file.arrayBuffer()),
           filename: file.name || "attachment.bin",

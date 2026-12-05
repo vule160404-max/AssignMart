@@ -4,6 +4,9 @@ import { AmIcon } from "@/components/icons/AmIcon";
 import { MegaNavbar } from "@/components/MegaNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { getCurrentUser } from "@/lib/auth";
+import { BRAND_CONFIG } from "@/config/brand";
+import { prisma } from "@/lib/db";
+import { autoAcceptExpiredDeliverables } from "@/modules/orders/order.service";
 import { getMaskedWorkspaceOrder } from "@/modules/orders/dto-mapper";
 import { getOrderChatMessages } from "@/modules/chat/chat.service";
 import { WorkspaceClient } from "@/components/portal/WorkspaceClient";
@@ -21,6 +24,23 @@ export default async function OrderWorkspacePage({
 
   if (!user) {
     redirect(`/login?redirect=/workspace/${cleanCode}`);
+  }
+
+  try {
+    const maybeExpired = await prisma.order.findUnique({
+      where: { orderCode: cleanCode },
+      select: { status: true, deliveredAt: true },
+    });
+    if (
+      maybeExpired?.status === "DELIVERED_AWAITING_CLIENT" &&
+      maybeExpired.deliveredAt &&
+      Date.now() - maybeExpired.deliveredAt.getTime() >
+        BRAND_CONFIG.autoAcceptHours * 60 * 60 * 1000
+    ) {
+      await autoAcceptExpiredDeliverables();
+    }
+  } catch {
+    // Non-blocking lazy settlement fallback
   }
 
   const order = await getMaskedWorkspaceOrder(cleanCode, {

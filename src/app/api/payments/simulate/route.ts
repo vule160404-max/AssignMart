@@ -10,10 +10,32 @@ import {
 import { processInboundPaymentSignal } from "@/modules/payments/webhook-processor";
 
 function getWebhookSecret(): string {
-  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+  const envSecret = process.env.PAYMENT_WEBHOOK_SECRET?.trim();
+  if (envSecret) {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    return "";
+  }
+  return "uniescrow-hmac-secret-2026";
 }
 
 export async function POST(request: Request) {
+  const isProd = process.env.NODE_ENV === "production";
+  const simulatorAllowed = isProd
+    ? process.env.ALLOW_PAYMENT_SIMULATOR === "true"
+    : process.env.ALLOW_PAYMENT_SIMULATOR !== "false";
+
+  if (!simulatorAllowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Tính năng giả lập thanh toán đang tắt trên môi trường vận hành.",
+      },
+      { status: 403 },
+    );
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
@@ -141,6 +163,15 @@ export async function POST(request: Request) {
   });
 
   const secret = getWebhookSecret();
+  if (!secret) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hệ thống chưa cấu hình khóa xác thực thanh toán.",
+      },
+      { status: 403 },
+    );
+  }
   const signature = computeHmacSha256Signature(rawBody, secret);
   const headers = new Headers({
     "content-type": "application/json",

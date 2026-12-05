@@ -90,9 +90,15 @@ export async function withUserWalletLock<T>(
 }
 
 function getWithdrawalHmacSecret(): string {
+  const envSecret = process.env.WITHDRAWAL_HMAC_SECRET?.trim();
+  if (envSecret) {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Thiếu cấu hình khóa bảo mật rút tiền (WITHDRAWAL_HMAC_SECRET).");
+  }
   return (
-    process.env.WITHDRAWAL_HMAC_SECRET ||
-    process.env.PAYMENT_WEBHOOK_SECRET ||
+    process.env.PAYMENT_WEBHOOK_SECRET?.trim() ||
     "assignmart-withdrawal-hmac-secret-2026"
   );
 }
@@ -135,18 +141,23 @@ export function verifyWithdrawalIntegrity(req: {
   integrityHmac?: string | null;
 }): boolean {
   if (!req.integrityHmac) {
-    return true;
+    return false;
   }
   const bank = findBank(req.bankCode || req.bankName);
-  const expected = computeWithdrawalIntegrityHmac({
-    withdrawalCode: req.withdrawalCode || req.id,
-    userId: req.userId,
-    amount: req.amount,
-    bankCode: req.bankCode || bank?.code || "",
-    bankBin: req.bankBin || bank?.bin || "",
-    bankAccountNo: req.bankAccountNoEncrypted,
-    bankAccountHolder: req.bankAccountHolder,
-  });
+  let expected: string;
+  try {
+    expected = computeWithdrawalIntegrityHmac({
+      withdrawalCode: req.withdrawalCode || req.id,
+      userId: req.userId,
+      amount: req.amount,
+      bankCode: req.bankCode || bank?.code || "",
+      bankBin: req.bankBin || bank?.bin || "",
+      bankAccountNo: req.bankAccountNoEncrypted,
+      bankAccountHolder: req.bankAccountHolder,
+    });
+  } catch {
+    return false;
+  }
 
   const actualBuf = Buffer.from(req.integrityHmac, "utf8");
   const expectedBuf = Buffer.from(expected, "utf8");

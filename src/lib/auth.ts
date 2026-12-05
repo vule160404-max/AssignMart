@@ -36,6 +36,8 @@ export interface SessionUser {
     username?: string | null;
     verificationStatus: string;
     tier: string;
+    customFeeBps?: number | null;
+    customBondBps?: number | null;
     degreeLevel: string;
     verifiedBadgeLabel: string;
     specialties: string[];
@@ -151,38 +153,90 @@ export function validateMentorEnglishUsername(raw: string): {
   };
 }
 
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const revokedSessionJtis = new Map<string, number>();
+let ephemeralProdSessionSecret: string | null = null;
+
+function pruneRevokedSessions(now: number): void {
+  if (revokedSessionJtis.size < 1000) return;
+  for (const [jti, exp] of revokedSessionJtis.entries()) {
+    if (exp <= now) {
+      revokedSessionJtis.delete(jti);
+    }
+  }
+}
+
 function getSessionSecret(): string {
-  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret) {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    if (!ephemeralProdSessionSecret) {
+      ephemeralProdSessionSecret = crypto.randomBytes(32).toString("hex");
+      console.warn(
+        "[AssignMart Security] SESSION_SECRET is missing in production; using ephemeral per-process CSPRNG secret."
+      );
+    }
+    return ephemeralProdSessionSecret;
+  }
+  return process.env.PAYMENT_WEBHOOK_SECRET?.trim() || "uniescrow-hmac-secret-2026";
 }
 
 export function createSignedSessionToken(userId: string): string {
+  const exp = Date.now() + SESSION_TTL_MS;
+  const jti = crypto.randomBytes(12).toString("hex");
+  const payload = `${userId}.${exp}.${jti}`;
   const sig = crypto
     .createHmac("sha256", getSessionSecret())
-    .update(userId)
+    .update(payload)
     .digest("hex");
-  return `${userId}.${sig}`;
+  return `${payload}.${sig}`;
 }
 
 export function verifySignedSessionToken(token: string | undefined | null): string | null {
   if (!token || !token.includes(".")) {
     return null;
   }
-  const lastDot = token.lastIndexOf(".");
-  const userId = token.slice(0, lastDot);
-  const sig = token.slice(lastDot + 1);
-  if (!userId || !sig) {
+  const parts = token.split(".");
+  if (parts.length !== 4) {
     return null;
   }
+  const [userId, expStr, jti, sig] = parts;
+  if (!userId || !expStr || !jti || !sig) {
+    return null;
+  }
+  const expMs = Number(expStr);
+  if (!Number.isFinite(expMs) || Date.now() > expMs) {
+    return null;
+  }
+  const payload = `${userId}.${expStr}.${jti}`;
   const expected = crypto
     .createHmac("sha256", getSessionSecret())
-    .update(userId)
+    .update(payload)
     .digest("hex");
   const sigBuf = Buffer.from(sig, "utf8");
   const expBuf = Buffer.from(expected, "utf8");
-  if (sigBuf.length !== expBuf.length) {
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return null;
   }
-  return crypto.timingSafeEqual(sigBuf, expBuf) ? userId : null;
+  pruneRevokedSessions(Date.now());
+  if (revokedSessionJtis.has(jti)) {
+    return null;
+  }
+  return userId;
+}
+
+export function revokeSessionToken(token: string | undefined | null): void {
+  if (!token) return;
+  const parts = token.split(".");
+  if (parts.length !== 4) return;
+  const [, expStr, jti] = parts;
+  const expMs = Number(expStr);
+  if (jti && Number.isFinite(expMs)) {
+    pruneRevokedSessions(Date.now());
+    revokedSessionJtis.set(jti, expMs);
+  }
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -196,17 +250,21 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function setSessionCookie(userId: string): Promise<void> {
   const cookieStore = await cookies();
   const signed = createSignedSessionToken(userId);
+  const isSecureCookie =
+    process.env.VERCEL === "1" || process.env.COOKIE_SECURE === "true";
   cookieStore.set(SESSION_COOKIE_NAME, signed, {
     httpOnly: true,
     sameSite: "lax",
-    secure: false,
+    secure: isSecureCookie,
     path: "/",
-    maxAge: 60 * 60 * 24 * 14,
+    maxAge: 60 * 60 * 24 * 7,
   });
 }
 
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  revokeSessionToken(rawToken);
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
@@ -272,6 +330,8 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
           username: user.mentorProfile.username ?? null,
           verificationStatus: user.mentorProfile.verificationStatus,
           tier: user.mentorProfile.tier,
+          customFeeBps: user.mentorProfile.customFeeBps ?? null,
+          customBondBps: user.mentorProfile.customBondBps ?? null,
           degreeLevel: user.mentorProfile.degreeLevel,
           verifiedBadgeLabel: user.mentorProfile.verifiedBadgeLabel,
           specialties: parseSpecialtiesJson(user.mentorProfile.specialties),
@@ -459,6 +519,12 @@ export async function authenticateOrCreateGoogleUser(params: {
   if (!cleanGoogleId || !normalizedEmail || !normalizedEmail.includes("@")) {
     throw new AuthError("Thông tin tài khoản Google không hợp lệ.", 400);
   }
+  if (params.emailVerified !== true) {
+    throw new AuthError(
+      "Tài khoản Google chưa xác minh địa chỉ email nên không thể đăng nhập.",
+      403
+    );
+  }
 
   let existing = await prisma.user.findUnique({
     where: { googleId: cleanGoogleId },
@@ -582,6 +648,16 @@ export async function completeUserOnboarding(params: {
   }
 
   const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
+  if (
+    user.onboardingCompleted &&
+    user.role !== "ADMIN" &&
+    targetRole !== user.role
+  ) {
+    throw new AuthError(
+      "Tài khoản đã hoàn tất chọn vai trò, không thể chuyển đổi qua lại giữa Khách hàng và Chuyên gia.",
+      403
+    );
+  }
   let cleanUsername: string | null = null;
 
   if (targetRole === "MENTOR") {
@@ -738,8 +814,18 @@ export async function updateUserProfileAndBankSettings(params: {
 }
 
 export async function switchDemoPersonaByEmail(email: string): Promise<SessionUser> {
-  if (process.env.DISABLE_DEMO_SWITCH === "true") {
-    throw new AuthError("Chức năng chuyển đổi nhanh tài khoản dùng thử đã tắt.", 403);
+  const isProd = process.env.NODE_ENV === "production";
+  const demoAllowedInProd =
+    process.env.ENABLE_DEMO_SWITCH === "true" &&
+    process.env.DISABLE_DEMO_SWITCH !== "true";
+  if (
+    process.env.DISABLE_DEMO_SWITCH === "true" ||
+    (isProd && !demoAllowedInProd)
+  ) {
+    throw new AuthError(
+      "Chức năng chuyển nhanh tài khoản dùng thử đang tắt trên hệ thống.",
+      403
+    );
   }
   const normalizedEmail = (email ?? "").trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.endsWith("@uniescrow.local")) {

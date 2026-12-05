@@ -111,7 +111,9 @@ export async function GET(request: Request) {
         user.role === "ADMIN" ||
         user.mentorProfile?.verificationStatus === "VERIFIED";
       const tier = user.mentorProfile?.tier ?? "TIER_1_NOVICE";
-      const feeBps = getTierFeeBps(tier);
+      const customFeeBps = user.mentorProfile?.customFeeBps ?? null;
+      const customBondBps = user.mentorProfile?.customBondBps ?? null;
+      const feeBps = getTierFeeBps(tier, customFeeBps);
 
       const orders = await prisma.order.findMany({
         where: {
@@ -132,7 +134,7 @@ export async function GET(request: Request) {
         orders: orders.map((o) => {
           const amount = toSafeVndNumber(o.orderAmount);
           const requiredBond = toSafeVndNumber(
-            calculateRequiredMentorBond(o.orderAmount, tier)
+            calculateRequiredMentorBond(o.orderAmount, tier, customBondBps)
           );
           const feeAmount = Math.floor((amount * feeBps) / 10000);
           return {

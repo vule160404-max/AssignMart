@@ -17,17 +17,21 @@ export default async function LoginPage({
     redirect?: string;
     "vai-tro"?: string;
     "muc-gia"?: string;
+    "ma-don"?: string;
     google_setup?: string;
     google_error?: string;
   }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const initialRole = resolveInitialRole(params["vai-tro"]);
+  const maDon = params["ma-don"]?.trim().toUpperCase();
   const computedRedirect =
     params.redirect ||
-    (params["muc-gia"]
-      ? `/client/orders/new?muc-gia=${encodeURIComponent(params["muc-gia"])}`
-      : undefined);
+    (maDon
+      ? `/workspace/${encodeURIComponent(maDon)}`
+      : params["muc-gia"]
+        ? `/client/orders/new?muc-gia=${encodeURIComponent(params["muc-gia"])}`
+        : undefined);
 
   return (
     <div className="site-shell auth-page-shell flex min-h-screen flex-col bg-[#FAFBFD]">

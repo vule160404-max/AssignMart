@@ -1,10 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AmIcon } from "@/components/icons/AmIcon";
+import { BRAND_CONFIG } from "@/config/brand";
 import { formatVndClient } from "./formatters";
 import { PortalPage } from "./PortalHero";
+
+const ORDER_DRAFT_STORAGE_KEY = "assignmart_create_order_draft_v1";
+
+function toLocalDatetimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export interface CategoryOption {
   id: string;
@@ -20,9 +28,12 @@ export function CreateOrderForm({
   initialAmount?: number | null;
 }) {
   const router = useRouter();
-  const defaultDeadline = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 16);
+  const defaultDeadline = toLocalDatetimeInput(
+    new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+  );
+  const minDeadline = toLocalDatetimeInput(
+    new Date(Date.now() + 30 * 60 * 1000)
+  );
 
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
   const [academicLevel, setAcademicLevel] = useState("MASTER");
@@ -33,6 +44,60 @@ export function CreateOrderForm({
   const [deadlineAt, setDeadlineAt] = useState(defaultDeadline);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(ORDER_DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed.categoryId && categories.some((c) => c.id === parsed.categoryId)) {
+          setCategoryId(parsed.categoryId);
+        }
+        if (parsed.academicLevel) setAcademicLevel(parsed.academicLevel);
+        if (parsed.title) setTitle(parsed.title);
+        if (parsed.publicSummary) setPublicSummary(parsed.publicSummary);
+        if (parsed.privateInstructions) setPrivateInstructions(parsed.privateInstructions);
+        if (!initialAmount && parsed.orderAmount) setOrderAmount(parsed.orderAmount);
+        if (parsed.deadlineAt && parsed.deadlineAt > minDeadline) {
+          setDeadlineAt(parsed.deadlineAt);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setDraftHydrated(true);
+    }
+  }, [categories, initialAmount, minDeadline]);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    try {
+      sessionStorage.setItem(
+        ORDER_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          categoryId,
+          academicLevel,
+          title,
+          publicSummary,
+          privateInstructions,
+          orderAmount,
+          deadlineAt,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [
+    draftHydrated,
+    categoryId,
+    academicLevel,
+    title,
+    publicSummary,
+    privateInstructions,
+    orderAmount,
+    deadlineAt,
+  ]);
 
   const numericAmount = Number(orderAmount) || 0;
   const estMentorBond = Math.max(50000, Math.floor((numericAmount * 1500) / 10000));
@@ -59,6 +124,11 @@ export function CreateOrderForm({
       if (!res.ok) {
         setError(data.error || "Không thể tạo bài đăng.");
         return;
+      }
+      try {
+        sessionStorage.removeItem(ORDER_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore
       }
       router.push(`/client/orders/${data.order.orderCode}/pay`);
     } catch {
@@ -198,7 +268,8 @@ export function CreateOrderForm({
           <input
             type="number"
             required
-            min={50000}
+            min={BRAND_CONFIG.minOrderAmountVnd}
+            max={500000000}
             step={10000}
             value={orderAmount}
             onChange={(e) => setOrderAmount(e.target.value)}
@@ -225,12 +296,13 @@ export function CreateOrderForm({
           <input
             type="datetime-local"
             required
+            min={minDeadline}
             value={deadlineAt}
             onChange={(e) => setDeadlineAt(e.target.value)}
             className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 px-3.5 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
           />
           <div className="mt-2 text-[11px] text-slate-500">
-            Người làm bài sẽ phải báo tiến độ giữa giờ để bảo đảm đúng hẹn.
+            Tính theo giờ Việt Nam (GMT+7). Người làm bài sẽ phải báo tiến độ giữa giờ để bảo đảm đúng hẹn.
           </div>
         </div>
       </div>

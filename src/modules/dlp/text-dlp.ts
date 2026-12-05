@@ -2,6 +2,43 @@ import type { DlpRuleType, DlpScanResult } from "./types";
 
 const ZERO_WIDTH_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
 
+const HOMOGLYPH_MAP: Record<string, string> = {
+  // Cyrillic lookalikes
+  "а": "a", "А": "A",
+  "в": "b", "В": "B",
+  "е": "e", "Е": "E",
+  "і": "i", "І": "I",
+  "к": "k", "К": "K",
+  "м": "m", "М": "M",
+  "н": "h", "Н": "H",
+  "о": "o", "О": "O",
+  "р": "p", "Р": "P",
+  "с": "c", "С": "C",
+  "т": "t", "Т": "T",
+  "у": "y", "У": "Y",
+  "х": "x", "Х": "X",
+  "з": "3", "З": "3",
+  // Greek lookalikes
+  "α": "a", "Α": "A",
+  "ε": "e", "Ε": "E",
+  "ι": "i", "Ι": "I",
+  "κ": "k", "Κ": "K",
+  "ν": "v", "Ν": "N",
+  "ο": "o", "Ο": "O",
+  "ρ": "p", "Ρ": "P",
+  "τ": "t", "Τ": "T",
+  "υ": "y", "Υ": "Y",
+  "χ": "x", "Χ": "X",
+};
+
+function normalizeHomoglyphs(input: string): string {
+  let out = "";
+  for (const ch of input) {
+    out += HOMOGLYPH_MAP[ch] ?? ch;
+  }
+  return out;
+}
+
 /**
  * Exact lowercased Vietnamese (accented or plain ASCII) and English digit words.
  * Intentionally excludes accented non-digit Vietnamese homographs such as
@@ -224,8 +261,10 @@ export function normalizeObfuscatedText(input: string): string {
     return "";
   }
 
-  // Strip zero-width chars and normalize fullwidth/compatibility forms
-  const cleaned = input.replace(ZERO_WIDTH_REGEX, "").normalize("NFKC");
+  // Strip zero-width chars, normalize fullwidth/compatibility forms, and fold homoglyphs
+  const cleaned = normalizeHomoglyphs(
+    input.replace(ZERO_WIDTH_REGEX, "").normalize("NFKC")
+  );
 
   // Tokenize into word/number chunks (including optional leading + before digits) and separator chunks
   const rawTokens = cleaned.match(/\+?[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+|[^0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+/g);

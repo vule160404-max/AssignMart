@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AmIcon } from "@/components/icons/AmIcon";
 import { formatDateTimeVi } from "./formatters";
@@ -46,12 +46,44 @@ export function MentorKycClient({
   const [bio, setBio] = useState(initialBio);
   const [docType, setDocType] = useState("DEGREE");
   const [note, setNote] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
+
+  function handleFileChange(selected: File | null) {
+    if (!selected) {
+      setFile(null);
+      return;
+    }
+    const lowerName = selected.name.toLowerCase();
+    const allowed = [".jpg", ".jpeg", ".png", ".webp", ".pdf"].some((ext) =>
+      lowerName.endsWith(ext)
+    );
+    if (!allowed) {
+      setFeedback({
+        type: "err",
+        text: "Chỉ chấp nhận tệp ảnh (.jpg, .png, .webp) hoặc tài liệu .pdf.",
+      });
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (selected.size > 4 * 1024 * 1024) {
+      setFeedback({
+        type: "err",
+        text: "Tệp xác minh hồ sơ không được vượt quá 4 MB.",
+      });
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    setFeedback(null);
+    setFile(selected);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -81,6 +113,7 @@ export function MentorKycClient({
       setStatus(data.verificationStatus);
       setNote("");
       setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setFeedback({
         type: "ok",
         text: "Đã gửi hồ sơ bằng cấp tới Quản trị viên kiểm tra! Sau khi được duyệt, bạn có thể nhận làm bài ngay.",
@@ -231,9 +264,11 @@ export function MentorKycClient({
               Chọn ảnh / file bằng cấp (tùy chọn khi dùng thử)
             </label>
             <input
+              ref={fileInputRef}
               type="file"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="mt-1.5 block w-full rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-2 text-xs"
+              accept=".jpg,.jpeg,.png,.webp,.pdf"
+              onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+              className="mt-1.5 block w-full rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-2 text-base sm:text-xs"
             />
           </div>
         </div>

@@ -1014,13 +1014,17 @@ export function WorkspaceClient({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={(order.revisionCount ?? 0) >= 3}
                     onClick={() => {
                       setShowRevisionBox((p) => !p);
                       setShowDisputeBox(false);
                     }}
-                    className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-[11px] font-bold text-amber-900 transition-transform duration-150 hover:bg-amber-50 active:scale-[0.98]"
+                    className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-[11px] font-bold text-amber-900 transition-transform duration-150 hover:bg-amber-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <AmIcon name="rotate-ccw" cushion="none" size={14} /> Nhờ chỉnh sửa thêm
+                    <AmIcon name="rotate-ccw" cushion="none" size={14} />{" "}
+                    {(order.revisionCount ?? 0) >= 3
+                      ? "Đã hết 3 lần sửa"
+                      : `Nhờ chỉnh sửa thêm (${order.revisionCount ?? 0}/3)`}
                   </button>
                   <button
                     type="button"
@@ -1242,14 +1246,30 @@ export function WorkspaceClient({
                   <span>Nộp bài làm cho khách xem trước</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-600">
-                  File Word / PDF gửi lên sẽ tự động xóa tên thật ẩn bên trong và tạo bản xem trước có chữ mờ bảo vệ cho khách kiểm tra trước khi mở khóa file gốc.
+                  File Word, Excel, PDF hoặc ảnh gửi lên sẽ tự động xóa tên thật ẩn bên trong và tạo bản xem trước có chữ mờ bảo vệ cho khách kiểm tra trước khi mở khóa file gốc. Nếu là Word hoặc Excel, bản xem trước sẽ hiển thị phần nội dung trích xuất có đóng dấu bảo vệ.
                 </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+                  <span>
+                    Nếu mở trong Zalo hoặc Messenger không tải được tệp, hãy mở liên kết bằng Safari hoặc Chrome.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== "undefined" && navigator.clipboard) {
+                        void navigator.clipboard.writeText(window.location.href);
+                      }
+                    }}
+                    className="shrink-0 cursor-pointer font-bold text-[#12489B] underline"
+                  >
+                    Sao chép liên kết
+                  </button>
+                </div>
                 <input
                   type="file"
                   required
-                  accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.r,.py,.do,.sav,.zip"
+                  accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.r,.py,.do,.sav,.zip,.jpg,.jpeg,.png,.webp"
                   onChange={(e) => setDeliverFile(e.target.files?.[0] ?? null)}
-                  className="block w-full rounded-xl border border-[#0B1528]/14 bg-[#F3F7FE] p-2 text-xs text-slate-700"
+                  className="block w-full rounded-xl border border-[#0B1528]/14 bg-[#F3F7FE] p-2 text-base text-slate-700 sm:text-xs"
                 />
                 <textarea
                   rows={2}
