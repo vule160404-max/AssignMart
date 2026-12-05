@@ -109,13 +109,17 @@ export function LoginForm({
       }
 
       const targetRole = data.user?.role;
-      const dest =
+      const baseDest =
         redirectTo ||
         (targetRole === "ADMIN"
           ? "/admin"
           : targetRole === "MENTOR"
             ? "/mentor"
             : "/client");
+      const dest =
+        mode === "register" && targetRole !== "ADMIN"
+          ? `${baseDest}${baseDest.includes("?") ? "&" : "?"}welcome_tg=1`
+          : baseDest;
 
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       router.push(dest);

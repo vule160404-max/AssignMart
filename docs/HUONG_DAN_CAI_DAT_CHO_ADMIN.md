@@ -75,15 +75,22 @@ Trên trang [Google Cloud Console](https://console.cloud.google.com/) bạn đan
 
 ---
 
-## Bước 5 — Tạo Bot & Kênh Telegram Nhận Đơn Rút Tiền Kèm Ảnh QR Hoàn Tiền (4 phút)
+## Bước 5 — Tạo Bot Telegram Dùng Chung Cho Cả Báo Đơn Khách Hàng & Kênh QR Rút Tiền (4 phút)
 
-1. Mở Telegram tìm **`@BotFather`** (tích xanh) → nhắn `/newbot` → đặt tên `AssignMart Rut Tien` và username đuôi `bot` (ví dụ `assignmart_payout_bot`) → copy mã **Bot Token** (`123456:ABC...`).
+**Chỉ cần 1 con Bot Telegram duy nhất** là làm trọn gói cả 2 việc:
+- **Việc A (Tự động cho Khách đặt bài & Người nhận bài):** Ngay sau khi người dùng đăng ký xong vào trang, một cửa sổ Modal tự hiện ra mời bấm **1 nút mở Telegram & nhấn Start**. Từ lúc đó, mỗi khi đơn được duyệt đăng, có người nhận, nộp bài xem trước, yêu cầu chỉnh sửa hoặc nghiệm thu giải ngân, Bot tự bắn tin nhắn kèm nút bấm cho họ **song song với Email**.
+- **Việc B (Cho riêng Admin):** Gửi đơn rút tiền kèm **ảnh Mã QR VietQR hoàn tiền** vào Kênh riêng tư của Admin.
+
+### Các bước cài:
+1. Mở Telegram tìm **`@BotFather`** (tích xanh) → nhắn `/newbot` → đặt tên `AssignMart Bot` và username đuôi `bot` (ví dụ `assignmart_notify_bot`) → copy mã **Bot Token** (`123456:ABC...`).
 2. Tạo 1 **Kênh riêng tư (Private Channel)** trên Telegram tên `AssignMart - Đơn Rút Tiền` → vào **Cài đặt Kênh → Quản trị viên (Administrators)** → thêm con Bot vừa tạo làm Admin với quyền **Đăng tin nhắn (Post Messages)**.
 3. Nhắn chữ `test` vào kênh đó → **Chuyển tiếp (Forward)** tin nhắn đó sang **`@userinfobot`** hoặc **`@JsonDumpBot`** → copy dãy số âm bắt đầu bằng **`-100...`** (đó là **Channel ID**).
-4. Đăng nhập tài khoản Admin tại **`https://assignmart.forum/login`** (`admin@uniescrow.local` / `demo123456` — nhớ đổi mật khẩu hoặc đăng nhập Google bằng email Admin), sau đó mở **`https://assignmart.forum/admin`** → tab **`Kết nối & Thông báo`**:
+4. Đăng nhập tài khoản Google **`vule160404@gmail.com`** tại **`https://assignmart.forum/login`** để vào thẳng **`https://assignmart.forum/admin`** → mở tab **`Kết nối & Thông báo`**:
    - Dán **Telegram Bot Token** và **Telegram Channel ID (`-100...`)**.
-   - Chọn **Ngân hàng nhận tiền giữ hộ của sàn** (42 ngân hàng NAPAS), nhập **Số tài khoản**, **Tên chủ tài khoản IN HOA KHÔNG DẤU**, và nhập đúng chuỗi **`PAY_PERSONAL_WEBHOOK_SECRET`** bạn đã đặt ở Bước 3.
-   - Bấm **Lưu cấu hình kết nối** → bấm nút **"Gửi thử QR lên Telegram"**. Kênh Telegram nổ ngay ảnh QR VietQR là xong!
+   - Chọn **Ngân hàng nhận tiền giữ hộ của sàn** (42 ngân hàng NAPAS), nhập **Số tài khoản**, **Tên chủ tài khoản IN HOA KHÔNG DẤU**, và nhập đúng chuỗi **`PAY_PERSONAL_WEBHOOK_SECRET`** bạn đã đặt ở Bước 3 *(máy chủ lưu kín một chiều, không hiển thị lại khóa bí mật trên trình duyệt)*.
+   - Bấm **Lưu cấu hình kết nối** → bấm **2 nút kiểm tra**:
+     1. **"Kích hoạt Bot khách hàng"** *(tự động gắn Webhook HTTPS để khi khách/người làm bấm Start trên Telegram là liên kết ngay lập tức)*.
+     2. **"Gửi thử QR Rút tiền"** *(Kênh riêng tư của Admin nổ ngay ảnh QR VietQR là xong 100%)*.
 
 ---
 

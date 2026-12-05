@@ -21,6 +21,9 @@ export interface SessionUser {
   emailVerified?: boolean;
   avatarUrl?: string | null;
   notifyEmail?: boolean;
+  notifyTelegram?: boolean;
+  telegramConnected?: boolean;
+  telegramUsername?: string | null;
   onboardingCompleted?: boolean;
   savedBankCode?: string | null;
   savedBankBin?: string | null;
@@ -256,6 +259,9 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
     emailVerified: user.emailVerified,
     avatarUrl: user.avatarUrl ?? null,
     notifyEmail: user.notifyEmail,
+    notifyTelegram: user.notifyTelegram,
+    telegramConnected: Boolean(user.telegramChatId),
+    telegramUsername: user.telegramUsername ?? null,
     onboardingCompleted: user.onboardingCompleted,
     savedBankCode: user.savedBankCode ?? null,
     savedBankBin: user.savedBankBin ?? null,
@@ -755,6 +761,8 @@ export async function updateUserProfileAndBankSettings(params: {
   userId: string;
   phone?: string;
   notifyEmail?: boolean;
+  notifyTelegram?: boolean;
+  disconnectTelegram?: boolean;
   username?: string;
   bankCode?: string;
   bankAccountNo?: string;
@@ -808,6 +816,12 @@ export async function updateUserProfileAndBankSettings(params: {
         ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
         ...(typeof params.notifyEmail === "boolean"
           ? { notifyEmail: params.notifyEmail }
+          : {}),
+        ...(typeof params.notifyTelegram === "boolean"
+          ? { notifyTelegram: params.notifyTelegram }
+          : {}),
+        ...(params.disconnectTelegram
+          ? { telegramChatId: null, telegramUsername: null }
           : {}),
         ...(bankData ?? {}),
       },

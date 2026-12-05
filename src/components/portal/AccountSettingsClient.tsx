@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Wallet,
@@ -108,7 +108,107 @@ export function AccountSettingsClient({
   const [notifyEmail, setNotifyEmail] = useState(
     initialUser.notifyEmail ?? true
   );
+  const [notifyTelegram, setNotifyTelegram] = useState(
+    initialUser.notifyTelegram ?? true
+  );
+  const [tgInfo, setTgInfo] = useState<{
+    connected: boolean;
+    telegramUsername: string | null;
+    botConfigured: boolean;
+    botUsername: string | null;
+    deepLinkUrl: string | null;
+  }>({
+    connected: Boolean(initialUser.telegramConnected),
+    telegramUsername: initialUser.telegramUsername ?? null,
+    botConfigured: false,
+    botUsername: null,
+    deepLinkUrl: null,
+  });
+  const [tgBusy, setTgBusy] = useState<null | "verify" | "test" | "disconnect">(
+    null
+  );
   const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadTelegramConnect = useCallback(async () => {
+    try {
+      const res = await fetch("/api/telegram/connect", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      setTgInfo({
+        connected: Boolean(json.connected),
+        telegramUsername: json.telegramUsername ?? null,
+        botConfigured: Boolean(json.botConfigured),
+        botUsername: json.botUsername ?? null,
+        deepLinkUrl: json.deepLinkUrl ?? null,
+      });
+      if (typeof json.notifyTelegram === "boolean") {
+        setNotifyTelegram(json.notifyTelegram);
+      }
+    } catch {
+      // Ignore network hiccup
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "bank") {
+      void loadTelegramConnect();
+    }
+  }, [activeTab, loadTelegramConnect]);
+
+  async function handleTelegramAction(
+    action: "verify" | "test_me" | "disconnect"
+  ) {
+    setFeedback(null);
+    setTgBusy(action === "test_me" ? "test" : action);
+    try {
+      const res = await fetch("/api/telegram/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Thao tác với Telegram Bot chưa thành công.",
+        });
+        return;
+      }
+
+      if (action === "disconnect") {
+        setTgInfo((prev) => ({
+          ...prev,
+          connected: false,
+          telegramUsername: null,
+        }));
+        setFeedback({
+          type: "ok",
+          text: "Đã ngắt liên kết Telegram khỏi tài khoản này.",
+        });
+      } else if (action === "test_me") {
+        setFeedback({
+          type: "ok",
+          text: "Đã gửi tin nhắn kiểm tra tới Telegram của bạn!",
+        });
+      } else {
+        await loadTelegramConnect();
+        setFeedback(
+          data.connected
+            ? {
+                type: "ok",
+                text: `Đã kết nối Telegram ${data.telegramUsername ? `@${data.telegramUsername} ` : ""}thành công!`,
+              }
+            : {
+                type: "err",
+                text: "Chưa nhận được tín hiệu Start từ Telegram. Vui lòng bấm Mở Telegram và nhấn Start trước nhé!",
+              }
+        );
+      }
+      await refreshSettingsState();
+    } finally {
+      setTgBusy(null);
+    }
+  }
 
   const isMentor = user.role === "MENTOR" || Boolean(user.mentorProfile);
 
@@ -279,6 +379,7 @@ export function AccountSettingsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           notifyEmail,
+          notifyTelegram,
           ...(defaultAccNo.trim() || defaultAccHolder.trim()
             ? {
                 bankCode: defaultBankCode,
@@ -895,6 +996,107 @@ export function AccountSettingsClient({
                 className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm uppercase text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
               />
             </div>
+          </div>
+
+          {/* Telegram Order Notification Bot Card */}
+          <div className="space-y-3 rounded-2xl border border-[#1D4ED8]/25 bg-[#EEF2FC]/55 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-[#06162D]">
+                <Send className="h-4 w-4 text-[#1D4ED8]" />
+                <span>Telegram Bot nhận thông báo đơn hàng tức thì</span>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                  tgInfo.connected
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {tgInfo.connected
+                  ? `✓ Đã kết nối${tgInfo.telegramUsername ? ` (@${tgInfo.telegramUsername})` : ""}`
+                  : "Chưa kết nối"}
+              </span>
+            </div>
+
+            <p className="leading-relaxed text-slate-600">
+              Nhận tin nhắn báo ngay trên điện thoại khi đơn có người nhận, có
+              Bản xem trước, yêu cầu chỉnh sửa hoặc nghiệm thu giải ngân — hoạt
+              động song song với Email.
+            </p>
+
+            {tgInfo.connected ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={tgBusy !== null}
+                  onClick={() => handleTelegramAction("test_me")}
+                  className="v4-btn-solid v4-btn-sm disabled:opacity-50"
+                >
+                  {tgBusy === "test" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  <span>Gửi thử thông báo về Telegram của tôi</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={tgBusy !== null}
+                  onClick={() => handleTelegramAction("disconnect")}
+                  className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  Ngắt kết nối
+                </button>
+              </div>
+            ) : tgInfo.deepLinkUrl ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={tgInfo.deepLinkUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="v4-btn-solid v4-btn-sm"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>
+                    Mở Telegram {tgInfo.botUsername ? `(@${tgInfo.botUsername})` : ""} &amp; Bấm Start
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  disabled={tgBusy !== null}
+                  onClick={() => handleTelegramAction("verify")}
+                  className="v4-btn-outline v4-btn-sm disabled:opacity-50"
+                >
+                  {tgBusy === "verify" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>Tôi đã bấm Start — Kiểm tra kết nối</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-white px-3 py-2 text-[11px] text-slate-500">
+                Bot Telegram đang được Quản trị viên kích hoạt. Bạn vẫn nhận đầy đủ thông báo qua Email.
+              </div>
+            )}
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white p-3">
+              <input
+                type="checkbox"
+                checked={notifyTelegram}
+                onChange={(e) => setNotifyTelegram(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded accent-[#1D4ED8]"
+              />
+              <div>
+                <div className="font-bold text-[#06162D]">
+                  Bật nhận thông báo diễn biến đơn hàng qua Telegram
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  Có thể tắt/bật bất cứ lúc nào mà không lộ tài khoản Telegram cho người bên kia.
+                </div>
+              </div>
+            </label>
           </div>
 
           <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">

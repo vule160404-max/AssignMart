@@ -25,7 +25,17 @@ import { scanChatMessageForLeaks, stripVietnameseDiacritics } from "@/modules/dl
 import {
   sendOrderAssignedMentorEmail,
   sendOrderClaimedClientEmail,
+  sendOrderDeliveredClientEmail,
+  sendOrderSettledMentorEmail,
 } from "@/modules/notifications/email.service";
+import {
+  sendOrderApprovedClientTelegram,
+  sendOrderAssignedMentorTelegram,
+  sendOrderClaimedClientTelegram,
+  sendOrderDeliveredClientTelegram,
+  sendOrderRevisionMentorTelegram,
+  sendOrderSettledMentorTelegram,
+} from "@/modules/notifications/telegram.service";
 
 export class OrderDomainError extends Error {
   public readonly statusCode: number;
@@ -219,8 +229,17 @@ export async function createOrderDraft(params: {
     throw new OrderDomainError("Chuyên mục học thuật không tồn tại.", 400);
   }
 
-  const orderCode = generateOrderCode();
-  const paymentCode = generatePaymentCode("ORDER");
+  let orderCode = generateOrderCode();
+  let paymentCode = generatePaymentCode("ORDER");
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const collision = await prisma.order.findFirst({
+      where: { OR: [{ orderCode }, { paymentCode }] },
+      select: { id: true },
+    });
+    if (!collision) break;
+    orderCode = generateOrderCode();
+    paymentCode = generatePaymentCode("ORDER");
+  }
   const defaultMentorBond = calculateRequiredMentorBond(
     amountBig,
     "TIER_2_VERIFIED"
@@ -428,7 +447,7 @@ export async function approveOrderForForum(params: {
   adminId?: string;
   approvalNote?: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const txOut = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
 
     if (
@@ -465,11 +484,32 @@ export async function approveOrderForForum(params: {
 
     return {
       id: updated.id,
+      clientId: order.clientId,
+      title: order.title,
       orderCode: updated.orderCode,
       status: updated.status,
       orderAmount: toSafeVndNumber(updated.orderAmount),
     };
   });
+
+  try {
+    await sendOrderApprovedClientTelegram({
+      clientId: txOut.clientId,
+      orderId: txOut.id,
+      orderCode: txOut.orderCode,
+      orderTitle: txOut.title,
+      orderAmount: txOut.orderAmount,
+    });
+  } catch {
+    // Non-fatal
+  }
+
+  return {
+    id: txOut.id,
+    orderCode: txOut.orderCode,
+    status: txOut.status,
+    orderAmount: txOut.orderAmount,
+  };
 }
 
 export async function rejectOrderAndRefund(params: {
@@ -725,8 +765,10 @@ export async function claimOrderAsMentor(params: {
         orderTitle: order.title,
         orderAmount: order.orderAmount,
         deadlineAt: order.deadlineAt,
+        clientId: order.clientId,
         clientEmail: client.email,
         clientNotifyEmail: client.notifyEmail,
+        mentorId: mentor.id,
         mentorEmail: mentor.email,
         mentorNotifyEmail: mentor.notifyEmail,
         mentorAlias,
@@ -749,9 +791,27 @@ export async function claimOrderAsMentor(params: {
           mentorAlias: txOut.mentorAlias,
           deadlineAt: txOut.deadlineAt,
         }),
+        sendOrderClaimedClientTelegram({
+          clientId: txOut.clientId,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
         sendOrderAssignedMentorEmail({
           mentorEmail: txOut.mentorEmail,
           notifyEmail: txOut.mentorNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          orderAmount: txOut.orderAmount,
+          platformFeeBps: txOut.platformFeeBps,
+          deadlineAt: txOut.deadlineAt,
+          assignedByAdmin: false,
+        }),
+        sendOrderAssignedMentorTelegram({
+          mentorId: txOut.mentorId,
           orderId: txOut.orderId,
           orderCode: txOut.orderCode,
           orderTitle: txOut.orderTitle,
@@ -914,6 +974,7 @@ export async function claimOrderInHouseByAdmin(params: {
         orderCode: order.orderCode,
         orderTitle: order.title,
         deadlineAt: order.deadlineAt,
+        clientId: order.clientId,
         clientEmail: client.email,
         clientNotifyEmail: client.notifyEmail,
         mentorAlias,
@@ -923,15 +984,25 @@ export async function claimOrderInHouseByAdmin(params: {
     });
 
     try {
-      await sendOrderClaimedClientEmail({
-        clientEmail: txOut.clientEmail,
-        notifyEmail: txOut.clientNotifyEmail,
-        orderId: txOut.orderId,
-        orderCode: txOut.orderCode,
-        orderTitle: txOut.orderTitle,
-        mentorAlias: txOut.mentorAlias,
-        deadlineAt: txOut.deadlineAt,
-      });
+      await Promise.all([
+        sendOrderClaimedClientEmail({
+          clientEmail: txOut.clientEmail,
+          notifyEmail: txOut.clientNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
+        sendOrderClaimedClientTelegram({
+          clientId: txOut.clientId,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
+      ]);
     } catch {
       // Non-fatal: email failure never rolls back an In-House claim
     }
@@ -1137,8 +1208,10 @@ export async function assignOrderToMentorByAdmin(params: {
         platformFeeBps: feeBps,
         mentorBondLocked: lockedBondNum,
         mentorAlias,
+        clientId: order.clientId,
         clientEmail: client.email,
         clientNotifyEmail: client.notifyEmail,
+        mentorId: mentor.id,
         mentorEmail: mentor.email,
         mentorNotifyEmail: mentor.notifyEmail,
       };
@@ -1155,9 +1228,28 @@ export async function assignOrderToMentorByAdmin(params: {
           mentorAlias: txOut.mentorAlias,
           deadlineAt: txOut.deadlineAt,
         }),
+        sendOrderClaimedClientTelegram({
+          clientId: txOut.clientId,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
         sendOrderAssignedMentorEmail({
           mentorEmail: txOut.mentorEmail,
           notifyEmail: txOut.mentorNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          orderAmount: txOut.orderAmount,
+          platformFeeBps: txOut.platformFeeBps,
+          deadlineAt: txOut.deadlineAt,
+          assignedByAdmin: true,
+          adminNote: params.note,
+        }),
+        sendOrderAssignedMentorTelegram({
+          mentorId: txOut.mentorId,
           orderId: txOut.orderId,
           orderCode: txOut.orderCode,
           orderTitle: txOut.orderTitle,
@@ -1251,7 +1343,7 @@ export async function submitDeliverable(params: {
   actorId: string;
   deliveryNote?: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const txResult = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     const actor = await tx.user.findUnique({ where: { id: params.actorId } });
     const isAuthorized =
@@ -1310,13 +1402,50 @@ export async function submitDeliverable(params: {
       });
     }
 
+    const client = await tx.user.findUnique({ where: { id: order.clientId } });
+
     return {
       orderId: updated.id,
       orderCode: updated.orderCode,
+      orderTitle: order.title,
+      clientId: order.clientId,
+      clientEmail: client?.email ?? "",
+      clientNotifyEmail: client?.notifyEmail ?? true,
       status: updated.status,
       deliveredAt: now.toISOString(),
     };
   });
+
+  try {
+    await Promise.all([
+      ...(txResult.clientEmail
+        ? [
+            sendOrderDeliveredClientEmail({
+              clientEmail: txResult.clientEmail,
+              notifyEmail: txResult.clientNotifyEmail,
+              orderId: txResult.orderId,
+              orderCode: txResult.orderCode,
+              orderTitle: txResult.orderTitle,
+            }),
+          ]
+        : []),
+      sendOrderDeliveredClientTelegram({
+        clientId: txResult.clientId,
+        orderId: txResult.orderId,
+        orderCode: txResult.orderCode,
+        orderTitle: txResult.orderTitle,
+      }),
+    ]);
+  } catch {
+    // Non-fatal
+  }
+
+  return {
+    orderId: txResult.orderId,
+    orderCode: txResult.orderCode,
+    status: txResult.status,
+    deliveredAt: txResult.deliveredAt,
+  };
 }
 
 export async function acceptDeliverable(params: {
@@ -1324,7 +1453,7 @@ export async function acceptDeliverable(params: {
   orderCode?: string;
   clientId: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const txResult = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     const actor = await tx.user.findUnique({ where: { id: params.clientId } });
 
@@ -1388,15 +1517,62 @@ export async function acceptDeliverable(params: {
       },
     });
 
+    const mentor =
+      order.mentorId && !order.fulfilledInHouse
+        ? await tx.user.findUnique({ where: { id: order.mentorId } })
+        : null;
+
     return {
       orderId: order.id,
       orderCode: order.orderCode,
+      orderTitle: order.title,
+      mentorId: mentor?.id ?? null,
+      mentorEmail: mentor?.email ?? "",
+      mentorNotifyEmail: mentor?.notifyEmail ?? true,
       status: "SETTLED",
       acceptedAt: now.toISOString(),
       warrantyEndsAt: warrantyEndsAt.toISOString(),
       settlement,
     };
   });
+
+  if (txResult.mentorId) {
+    try {
+      const netPayout = txResult.settlement.mentorPayout ?? 0;
+      await Promise.all([
+        ...(txResult.mentorEmail
+          ? [
+              sendOrderSettledMentorEmail({
+                mentorEmail: txResult.mentorEmail,
+                notifyEmail: txResult.mentorNotifyEmail,
+                orderId: txResult.orderId,
+                orderCode: txResult.orderCode,
+                orderTitle: txResult.orderTitle,
+                netPayout,
+              }),
+            ]
+          : []),
+        sendOrderSettledMentorTelegram({
+          mentorId: txResult.mentorId,
+          orderId: txResult.orderId,
+          orderCode: txResult.orderCode,
+          orderTitle: txResult.orderTitle,
+          netPayout,
+        }),
+      ]);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return {
+    orderId: txResult.orderId,
+    orderCode: txResult.orderCode,
+    status: txResult.status,
+    acceptedAt: txResult.acceptedAt,
+    warrantyEndsAt: txResult.warrantyEndsAt,
+    settlement: txResult.settlement,
+  };
 }
 
 export async function autoAcceptExpiredDeliverables(referenceNow: Date = new Date()) {
@@ -1429,7 +1605,7 @@ export async function requestRevision(params: {
     throw new OrderDomainError("Vui lòng mô tả nội dung cần chỉnh sửa.");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const txResult = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
     if (order.clientId !== params.clientId) {
       throw new OrderDomainError("Bạn không phải Khách hàng của đơn này.", 403);
@@ -1463,10 +1639,34 @@ export async function requestRevision(params: {
     return {
       orderId: updated.id,
       orderCode: updated.orderCode,
+      orderTitle: order.title,
+      mentorId: order.fulfilledInHouse ? null : order.mentorId,
       status: updated.status,
       revisionCount: updated.revisionCount,
     };
   });
+
+  if (txResult.mentorId) {
+    try {
+      await sendOrderRevisionMentorTelegram({
+        mentorId: txResult.mentorId,
+        orderId: txResult.orderId,
+        orderCode: txResult.orderCode,
+        orderTitle: txResult.orderTitle,
+        revisionCount: txResult.revisionCount,
+        reason,
+      });
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return {
+    orderId: txResult.orderId,
+    orderCode: txResult.orderCode,
+    status: txResult.status,
+    revisionCount: txResult.revisionCount,
+  };
 }
 
 export async function openDispute(params: {

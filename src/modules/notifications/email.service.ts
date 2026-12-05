@@ -345,3 +345,75 @@ export async function sendOrderAssignedMentorEmail(params: {
     relatedOrderId: params.orderId,
   });
 }
+
+export async function sendOrderDeliveredClientEmail(params: {
+  clientEmail: string;
+  notifyEmail?: boolean;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+}) {
+  if (params.notifyEmail === false) {
+    return { skipped: true };
+  }
+  const cfg = await getEmailProviderConfig();
+  const subject = `[${BRAND_CONFIG.name}] Đơn #${params.orderCode} đã có Bản xem trước chờ bạn kiểm tra`;
+  const preview = `Người làm đã nộp bài đơn #${params.orderCode}. Mở phòng làm việc kiểm tra và bấm Đồng ý nhận bài để tải file gốc.`;
+  const html = renderAssignMartEmailShell({
+    badge: "ĐÃ NỘP BẢN XEM TRƯỚC",
+    heading: `Bài #${params.orderCode} đã hoàn thành chờ bạn nghiệm thu`,
+    bodyHtml: `
+      <p>Xin chào bạn,</p>
+      <p>Đơn bài <strong>${escapeHtml(params.orderTitle)}</strong> (<code>#${escapeHtml(params.orderCode)}</code>) đã có Bản xem trước (đã xóa tên thật ẩn trong file).</p>
+      <p>• Vui lòng mở Phòng làm việc kiểm tra nội dung. Khi ưng ý, bấm <strong>Đồng ý nhận bài</strong> để mở khóa tải file gốc!</p>
+    `,
+    ctaLabel: "Xem bài & Nghiệm thu ngay →",
+    ctaHref: `${cfg.appBaseUrl}/workspace/${encodeURIComponent(params.orderCode)}`,
+  });
+
+  return dispatchEmailAndLog({
+    to: params.clientEmail,
+    subject,
+    html,
+    preview,
+    eventType: "ORDER_DELIVERED_CLIENT",
+    relatedOrderId: params.orderId,
+  });
+}
+
+export async function sendOrderSettledMentorEmail(params: {
+  mentorEmail: string;
+  notifyEmail?: boolean;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  netPayout: bigint | number;
+}) {
+  if (params.notifyEmail === false) {
+    return { skipped: true };
+  }
+  const cfg = await getEmailProviderConfig();
+  const payoutStr = formatVnd(params.netPayout);
+  const subject = `[${BRAND_CONFIG.name}] Đã giải ngân +${payoutStr} đơn #${params.orderCode} vào ví của bạn`;
+  const preview = `Khách đã nghiệm thu đơn #${params.orderCode}. Thù lao ${payoutStr} và tiền cọc cam kết đã hoàn vào Số dư khả dụng.`;
+  const html = renderAssignMartEmailShell({
+    badge: "ĐÃ GIẢI NGÂN THÙ LAO",
+    heading: `Đơn #${params.orderCode} hoàn tất — Đã cộng +${payoutStr}`,
+    bodyHtml: `
+      <p>Xin chào Chuyên gia,</p>
+      <p>Khách hàng đã đồng ý nghiệm thu đơn <strong>${escapeHtml(params.orderTitle)}</strong> (<code>#${escapeHtml(params.orderCode)}</code>).</p>
+      <p>• Thù lao thực nhận <strong>+${escapeHtml(payoutStr)}</strong> (cùng 100% cọc cam kết đúng hẹn) đã được mở khóa sang <strong>Số dư khả dụng</strong> trong ví của bạn.</p>
+    `,
+    ctaLabel: "Kiểm tra số dư & Rút tiền →",
+    ctaHref: `${cfg.appBaseUrl}/settings?tab=withdraw`,
+  });
+
+  return dispatchEmailAndLog({
+    to: params.mentorEmail,
+    subject,
+    html,
+    preview,
+    eventType: "ORDER_SETTLED_MENTOR",
+    relatedOrderId: params.orderId,
+  });
+}

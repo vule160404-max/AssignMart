@@ -268,6 +268,8 @@ export function AdminCommandClient() {
   const [payPersonalWebhookSecret, setPayPersonalWebhookSecret] = useState("");
   const [telegramBotToken, setTelegramBotToken] = useState("");
   const [telegramChatId, setTelegramChatId] = useState("");
+  const [telegramBotUsername, setTelegramBotUsername] = useState("");
+  const [activatingWebhook, setActivatingWebhook] = useState(false);
   const [resendApiKey, setResendApiKey] = useState("");
   const [emailFrom, setEmailFrom] = useState("");
   const [emailWebhookUrl, setEmailWebhookUrl] = useState("");
@@ -317,6 +319,7 @@ export function AdminCommandClient() {
       }
       if (json.notificationConfig) {
         setTelegramChatId(json.notificationConfig.telegramWithdrawChatId || "");
+        setTelegramBotUsername(json.notificationConfig.telegramBotUsername || "");
         setEmailFrom(json.notificationConfig.emailFrom || "");
         setEmailWebhookUrl(json.notificationConfig.emailWebhookUrl || "");
         setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
@@ -332,6 +335,7 @@ export function AdminCommandClient() {
       if (json.notificationConfig) {
         setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
         setHasResendApiKey(Boolean(json.notificationConfig.hasResendApiKey));
+        setTelegramBotUsername(json.notificationConfig.telegramBotUsername || "");
       }
       // Clear write-only secret inputs from browser state immediately after save
       setPayPersonalWebhookSecret("");
@@ -405,6 +409,7 @@ export function AdminCommandClient() {
       if (json.notificationConfig) {
         setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
         setHasResendApiKey(Boolean(json.notificationConfig.hasResendApiKey));
+        setTelegramBotUsername(json.notificationConfig.telegramBotUsername || "");
       }
       // Clear write-only secret inputs from browser state immediately after save
       setPayPersonalWebhookSecret("");
@@ -436,6 +441,37 @@ export function AdminCommandClient() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleActivateTelegramWebhook() {
+    setFeedback(null);
+    setActivatingWebhook(true);
+    try {
+      const res = await fetch("/api/admin/integrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "register_telegram_webhook" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        setFeedback({
+          type: "err",
+          text: json.result?.message || "Không thể kích hoạt Webhook Bot.",
+        });
+        return;
+      }
+      if (json.result?.botUsername) {
+        setTelegramBotUsername(json.result.botUsername);
+      }
+      setFeedback({
+        type: "ok",
+        text:
+          json.result?.message ||
+          "Đã kích hoạt Bot nhận kết nối tự động cho Khách & Người làm bài!",
+      });
+    } finally {
+      setActivatingWebhook(false);
+    }
   }
 
   async function handleTestTelegram() {
@@ -2445,22 +2481,42 @@ export function AdminCommandClient() {
 
               <div className="space-y-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-[#06162D]">
-                    Telegram Bot báo đơn rút tiền + ảnh VietQR
-                  </span>
-                  <button
-                    type="button"
-                    disabled={testingTg}
-                    onClick={handleTestTelegram}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1532B5] disabled:opacity-50"
-                  >
-                    {testingTg ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Send className="h-3 w-3" />
+                  <div>
+                    <span className="font-bold text-[#06162D]">
+                      Telegram Bot (Báo đơn cho Khách/Người làm &amp; Gửi QR Rút tiền)
+                    </span>
+                    {telegramBotUsername && (
+                      <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-800">
+                        @{telegramBotUsername}
+                      </span>
                     )}
-                    Gửi thử QR lên Telegram
-                  </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activatingWebhook}
+                      onClick={handleActivateTelegramWebhook}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#1D4ED8]/30 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#EEF2FC] disabled:opacity-50"
+                    >
+                      {activatingWebhook ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : null}
+                      <span>Kích hoạt Bot khách hàng</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testingTg}
+                      onClick={handleTestTelegram}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1532B5] disabled:opacity-50"
+                    >
+                      {testingTg ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Send className="h-3 w-3" />
+                      )}
+                      Gửi thử QR Rút tiền
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>

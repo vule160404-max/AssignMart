@@ -1,0 +1,220 @@
+import crypto from "node:crypto";
+import { afterAll, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/db";
+import {
+  computeTelegramWebhookSecret,
+  ensureUserTelegramLinkToken,
+  handleInboundTelegramUpdate,
+  verifyTelegramWebhookSecretHeader,
+} from "@/modules/notifications/telegram.service";
+import { POST as telegramWebhookPost } from "@/app/api/webhooks/telegram/route";
+import {
+  acceptDeliverable,
+  approveOrderForForum,
+  claimOrderAsMentor,
+  createOrderDraft,
+  fundOrderFromWallet,
+  submitDeliverable,
+} from "@/modules/orders/order.service";
+
+describe("Telegram Customer & Mentor Order Notification Bot", () => {
+  const cleanupUserIds: string[] = [];
+  const cleanupOrderIds: string[] = [];
+
+  afterAll(async () => {
+    if (cleanupOrderIds.length > 0) {
+      await prisma.notificationLog.deleteMany({
+        where: { relatedOrderId: { in: cleanupOrderIds } },
+      });
+      await prisma.ledgerEntry.deleteMany({
+        where: { orderId: { in: cleanupOrderIds } },
+      });
+      await prisma.chatMessage.deleteMany({
+        where: { room: { orderId: { in: cleanupOrderIds } } },
+      });
+      await prisma.chatRoom.deleteMany({
+        where: { orderId: { in: cleanupOrderIds } },
+      });
+      await prisma.publicActivityEvent.deleteMany({
+        where: { orderCode: { startsWith: "UE-" } },
+      });
+      await prisma.order.deleteMany({
+        where: { id: { in: cleanupOrderIds } },
+      });
+    }
+    if (cleanupUserIds.length > 0) {
+      await prisma.ledgerEntry.deleteMany({
+        where: { wallet: { userId: { in: cleanupUserIds } } },
+      });
+      await prisma.mentorProfile.deleteMany({
+        where: { userId: { in: cleanupUserIds } },
+      });
+      await prisma.wallet.deleteMany({
+        where: { userId: { in: cleanupUserIds } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: cleanupUserIds } },
+      });
+    }
+  });
+
+  it("links User.telegramChatId on /start am_tg_<token> and verifies HMAC webhook header", async () => {
+    const tag = crypto.randomBytes(3).toString("hex");
+    const user = await prisma.user.create({
+      data: {
+        email: `tg-client-${tag}@example.edu.vn`,
+        passwordHash: "hash",
+        role: "CLIENT",
+        publicCode: `K-TG${tag.toUpperCase()}`,
+        wallet: { create: { availableBalance: 0n } },
+      },
+    });
+    cleanupUserIds.push(user.id);
+
+    const token = await ensureUserTelegramLinkToken(user.id);
+    expect(token.startsWith("am_tg_")).toBe(true);
+
+    const fakeBotToken = "123456789:AAFakeBotTokenForHmacVerificationTest";
+    const validSecret = computeTelegramWebhookSecret(fakeBotToken);
+    expect(verifyTelegramWebhookSecretHeader(fakeBotToken, validSecret)).toBe(
+      true
+    );
+    expect(verifyTelegramWebhookSecretHeader(fakeBotToken, "tampered")).toBe(
+      false
+    );
+
+    // Rejects unauthorized webhook POST when bot token configured in setting
+    await prisma.systemSetting.upsert({
+      where: { key: "NOTIFICATION_CONFIG" },
+      update: {
+        value: JSON.stringify({ telegramBotToken: fakeBotToken }),
+      },
+      create: {
+        key: "NOTIFICATION_CONFIG",
+        value: JSON.stringify({ telegramBotToken: fakeBotToken }),
+      },
+    });
+
+    const badRes = await telegramWebhookPost(
+      new Request("http://localhost/api/webhooks/telegram", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "wrong-secret",
+        },
+        body: JSON.stringify({}),
+      })
+    );
+    expect(badRes.status).toBe(401);
+
+    // Clear test setting so outbound notifications log deterministically as LOGGED_DEV
+    await prisma.systemSetting.deleteMany({
+      where: { key: "NOTIFICATION_CONFIG" },
+    });
+
+    const inbound = await handleInboundTelegramUpdate({
+      update_id: 991001,
+      message: {
+        chat: { id: 8877665544, type: "private" },
+        from: { username: "sinhvien_bk" },
+        text: `/start ${token}`,
+      },
+    });
+    expect(inbound.handled).toBe(true);
+    expect(inbound.linkedUserId).toBe(user.id);
+
+    const refreshed = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+    });
+    expect(refreshed.telegramChatId).toBe("8877665544");
+    expect(refreshed.telegramUsername).toBe("sinhvien_bk");
+    expect(refreshed.notifyTelegram).toBe(true);
+  });
+
+  it("dispatches both EMAIL and TELEGRAM alerts to Client & Mentor across order lifecycle", async () => {
+    const tag = crypto.randomBytes(3).toString("hex");
+    const cat = await prisma.category.upsert({
+      where: { slug: "thong-ke-kinh-te-luong" },
+      update: {},
+      create: {
+        slug: "thong-ke-kinh-te-luong",
+        name: "Thống kê & Kinh tế lượng",
+        sortOrder: 1,
+      },
+    });
+
+    const client = await prisma.user.create({
+      data: {
+        email: `tg-ord-client-${tag}@example.edu.vn`,
+        passwordHash: "hash",
+        role: "CLIENT",
+        publicCode: `K-C${tag.toUpperCase()}`,
+        telegramChatId: "111222333",
+        telegramUsername: "khach_dat_bai",
+        notifyEmail: true,
+        notifyTelegram: true,
+        wallet: { create: { availableBalance: 2_000_000n } },
+      },
+    });
+    const mentor = await prisma.user.create({
+      data: {
+        email: `tg-ord-mentor-${tag}@example.edu.vn`,
+        passwordHash: "hash",
+        role: "MENTOR",
+        publicCode: `M-M${tag.toUpperCase()}`,
+        telegramChatId: "444555666",
+        telegramUsername: "chuyen_gia_stata",
+        notifyEmail: true,
+        notifyTelegram: true,
+        wallet: { create: { availableBalance: 1_000_000n } },
+        mentorProfile: {
+          create: {
+            username: `mentor${tag}`,
+            verificationStatus: "VERIFIED",
+            tier: "TIER_2_VERIFIED",
+            degreeLevel: "Thạc sĩ",
+          },
+        },
+      },
+    });
+    cleanupUserIds.push(client.id, mentor.id);
+
+    const draft = await createOrderDraft({
+      clientId: client.id,
+      categoryId: cat.id,
+      title: "Kiểm thử thông báo đơn hàng song song Email và Telegram",
+      publicSummary: "Tóm tắt công khai kiểm thử bot Telegram.",
+      privateInstructions: "Hướng dẫn chi tiết nội bộ.",
+      orderAmount: 500_000,
+      deadlineAt: new Date(Date.now() + 72 * 3600 * 1000),
+    });
+    cleanupOrderIds.push(draft.id);
+
+    await fundOrderFromWallet({ orderId: draft.id, clientId: client.id });
+    await approveOrderForForum({ orderId: draft.id });
+    await claimOrderAsMentor({ orderId: draft.id, mentorId: mentor.id });
+    await submitDeliverable({
+      orderId: draft.id,
+      actorId: mentor.id,
+      deliveryNote: "Nộp bản thảo hoàn chỉnh",
+    });
+    await acceptDeliverable({ orderId: draft.id, clientId: client.id });
+
+    const logs = await prisma.notificationLog.findMany({
+      where: { relatedOrderId: draft.id },
+    });
+
+    const hasLog = (channel: string, eventType: string) =>
+      logs.some((l) => l.channel === channel && l.eventType === eventType);
+
+    expect(hasLog("TELEGRAM", "ORDER_APPROVED_CLIENT")).toBe(true);
+    expect(hasLog("EMAIL", "ORDER_CLAIMED_CLIENT")).toBe(true);
+    expect(hasLog("TELEGRAM", "ORDER_CLAIMED_CLIENT")).toBe(true);
+    expect(hasLog("EMAIL", "ORDER_ASSIGNED_MENTOR")).toBe(true);
+    expect(hasLog("TELEGRAM", "ORDER_ASSIGNED_MENTOR")).toBe(true);
+    expect(hasLog("EMAIL", "ORDER_DELIVERED_CLIENT")).toBe(true);
+    expect(hasLog("TELEGRAM", "ORDER_DELIVERED_CLIENT")).toBe(true);
+    expect(hasLog("EMAIL", "ORDER_SETTLED_MENTOR")).toBe(true);
+    expect(hasLog("TELEGRAM", "ORDER_SETTLED_MENTOR")).toBe(true);
+  });
+});

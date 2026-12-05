@@ -19,6 +19,10 @@ model User {
   emailVerified           Boolean             @default(false)
   avatarUrl               String?
   notifyEmail             Boolean             @default(true)
+  notifyTelegram          Boolean             @default(true)
+  telegramChatId          String?
+  telegramUsername        String?
+  telegramLinkToken       String?             @unique
   savedBankCode           String?
   savedBankBin            String?
   savedBankName           String?

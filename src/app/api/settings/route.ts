@@ -44,6 +44,11 @@ export async function PUT(request: Request) {
       phone: typeof body.phone === "string" ? body.phone : undefined,
       notifyEmail:
         typeof body.notifyEmail === "boolean" ? body.notifyEmail : undefined,
+      notifyTelegram:
+        typeof body.notifyTelegram === "boolean"
+          ? body.notifyTelegram
+          : undefined,
+      disconnectTelegram: body.disconnectTelegram === true,
       username: typeof body.username === "string" ? body.username : undefined,
       bankCode: typeof body.bankCode === "string" ? body.bankCode : undefined,
       bankAccountNo:

@@ -73,7 +73,10 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
       }
 
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-      router.push(data.redirectTo || (role === "MENTOR" ? "/mentor/kyc" : "/client"));
+      const baseDest =
+        data.redirectTo || (role === "MENTOR" ? "/mentor/kyc" : "/client");
+      const finalDest = `${baseDest}${baseDest.includes("?") ? "&" : "?"}welcome_tg=1`;
+      router.push(finalDest);
       router.refresh();
     } finally {
       setBusy(false);

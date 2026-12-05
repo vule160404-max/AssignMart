@@ -10,6 +10,8 @@ import {
 import { normalizeAccountNumber } from "@/modules/payments/vietqr";
 import {
   getTelegramNotificationConfig,
+  registerTelegramBotWebhook,
+  resolveTelegramBotUsername,
   sendTelegramTestAlert,
 } from "@/modules/notifications/telegram.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
@@ -36,10 +38,14 @@ async function readSavedJsonSetting(
 
 async function readNotificationSettingsServerOnly() {
   const saved = await readSavedJsonSetting("NOTIFICATION_CONFIG");
-  const tg = await getTelegramNotificationConfig();
+  const [tg, botUsername] = await Promise.all([
+    getTelegramNotificationConfig(),
+    resolveTelegramBotUsername(),
+  ]);
   return {
     telegramBotToken: saved.telegramBotToken ?? tg.botToken ?? "",
     telegramWithdrawChatId: saved.telegramWithdrawChatId ?? tg.chatId ?? "",
+    telegramBotUsername: botUsername ?? "",
     resendApiKey:
       saved.resendApiKey ?? (process.env.RESEND_API_KEY ?? "").trim(),
     emailFrom: saved.emailFrom ?? (process.env.EMAIL_FROM ?? "").trim(),
@@ -77,6 +83,7 @@ function sanitizeNotificationsForClient(
 ) {
   return {
     telegramWithdrawChatId: nc.telegramWithdrawChatId,
+    telegramBotUsername: nc.telegramBotUsername,
     emailFrom: nc.emailFrom,
     emailWebhookUrl: nc.emailWebhookUrl,
     hasTelegramBotToken: Boolean(
@@ -213,13 +220,16 @@ export async function PUT(request: Request) {
       const incomingResendKey =
         typeof nc.resendApiKey === "string" ? nc.resendApiKey.trim() : "";
 
+      const effectiveTgToken =
+        incomingTgToken || existingNotif.telegramBotToken || "";
+
       const payload = {
-        telegramBotToken:
-          incomingTgToken || existingNotif.telegramBotToken || "",
+        telegramBotToken: effectiveTgToken,
         telegramWithdrawChatId:
           typeof nc.telegramWithdrawChatId === "string"
             ? nc.telegramWithdrawChatId.trim()
             : existingNotif.telegramWithdrawChatId || "",
+        telegramBotUsername: existingNotif.telegramBotUsername || "",
         resendApiKey: incomingResendKey || existingNotif.resendApiKey || "",
         emailFrom:
           typeof nc.emailFrom === "string"
@@ -243,6 +253,17 @@ export async function PUT(request: Request) {
           description: "Cấu hình Telegram Bot rút tiền & Email thông báo đơn",
         },
       });
+
+      // Automatically resolve bot username & register customer webhook on HTTPS
+      if (effectiveTgToken) {
+        const origin =
+          (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "") ||
+          new URL(request.url).origin;
+        await registerTelegramBotWebhook({
+          appBaseUrl: origin,
+          botToken: effectiveTgToken,
+        }).catch(() => undefined);
+      }
     }
 
     const [payPersonalConfig, notificationConfig] = await Promise.all([
@@ -294,6 +315,17 @@ export async function POST(request: Request) {
           ...n,
           createdAt: n.createdAt.toISOString(),
         })),
+      });
+    }
+
+    if (body?.action === "register_telegram_webhook") {
+      const origin =
+        (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "") ||
+        new URL(request.url).origin;
+      const result = await registerTelegramBotWebhook({ appBaseUrl: origin });
+      return NextResponse.json({
+        ok: result.ok,
+        result,
       });
     }
 
