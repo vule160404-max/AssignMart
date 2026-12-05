@@ -258,11 +258,11 @@ export function AdminCommandClient() {
   const [assignMentorByOrder, setAssignMentorByOrder] = useState<Record<string, string>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Integrations & Notification settings
+  // Integrations & Notification settings (secrets are write-only, NEVER stored in frontend state from server)
   const [integrationsLoaded, setIntegrationsLoaded] = useState(false);
   const [shopBankCode, setShopBankCode] = useState("MB");
-  const [shopAccountNo, setShopAccountNo] = useState("0901234567");
-  const [shopAccountHolder, setShopAccountHolder] = useState("ASSIGNMART ESCROW");
+  const [shopAccountNo, setShopAccountNo] = useState("");
+  const [shopAccountHolder, setShopAccountHolder] = useState("ASSIGNMART");
   const [payPersonalBaseUrl, setPayPersonalBaseUrl] = useState("");
   const [payPersonalApiKey, setPayPersonalApiKey] = useState("");
   const [payPersonalWebhookSecret, setPayPersonalWebhookSecret] = useState("");
@@ -271,6 +271,10 @@ export function AdminCommandClient() {
   const [resendApiKey, setResendApiKey] = useState("");
   const [emailFrom, setEmailFrom] = useState("");
   const [emailWebhookUrl, setEmailWebhookUrl] = useState("");
+  const [hasWebhookSecret, setHasWebhookSecret] = useState(false);
+  const [hasApiKey, setHasApiKey] = useState(false);
+  const [hasTelegramBotToken, setHasTelegramBotToken] = useState(false);
+  const [hasResendApiKey, setHasResendApiKey] = useState(false);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
   const [gasBridgeScript, setGasBridgeScript] = useState("");
   const [showGasCode, setShowGasCode] = useState(false);
@@ -301,22 +305,39 @@ export function AdminCommandClient() {
       const json = await res.json();
       if (json.payPersonalConfig) {
         setShopBankCode(json.payPersonalConfig.bankCode || "MB");
-        setShopAccountNo(json.payPersonalConfig.accountNumber || "0901234567");
+        setShopAccountNo(json.payPersonalConfig.accountNumber || "");
         setShopAccountHolder(
-          json.payPersonalConfig.accountHolder || "ASSIGNMART ESCROW"
+          json.payPersonalConfig.accountHolder || "ASSIGNMART"
         );
         setPayPersonalBaseUrl(json.payPersonalConfig.baseUrl || "");
-        setPayPersonalApiKey(json.payPersonalConfig.apiKey || "");
-        setPayPersonalWebhookSecret(json.payPersonalConfig.webhookSecret || "");
+        setHasApiKey(Boolean(json.payPersonalConfig.hasApiKey));
+        setHasWebhookSecret(Boolean(json.payPersonalConfig.hasWebhookSecret));
+        setPayPersonalApiKey("");
+        setPayPersonalWebhookSecret("");
       }
       if (json.notificationConfig) {
-        setTelegramBotToken(json.notificationConfig.telegramBotToken || "");
         setTelegramChatId(json.notificationConfig.telegramWithdrawChatId || "");
-        setResendApiKey(json.notificationConfig.resendApiKey || "");
         setEmailFrom(json.notificationConfig.emailFrom || "");
         setEmailWebhookUrl(json.notificationConfig.emailWebhookUrl || "");
+        setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
+        setHasResendApiKey(Boolean(json.notificationConfig.hasResendApiKey));
+        setTelegramBotToken("");
+        setResendApiKey("");
       }
       setGoogleOAuthConfigured(Boolean(json.googleOAuthConfigured));
+      if (json.payPersonalConfig) {
+        setHasApiKey(Boolean(json.payPersonalConfig.hasApiKey));
+        setHasWebhookSecret(Boolean(json.payPersonalConfig.hasWebhookSecret));
+      }
+      if (json.notificationConfig) {
+        setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
+        setHasResendApiKey(Boolean(json.notificationConfig.hasResendApiKey));
+      }
+      // Clear write-only secret inputs from browser state immediately after save
+      setPayPersonalWebhookSecret("");
+      setPayPersonalApiKey("");
+      setTelegramBotToken("");
+      setResendApiKey("");
       if (typeof json.gasBridgeScript === "string") {
         setGasBridgeScript(json.gasBridgeScript);
       }
@@ -377,6 +398,19 @@ export function AdminCommandClient() {
         });
         return;
       }
+      if (json.payPersonalConfig) {
+        setHasApiKey(Boolean(json.payPersonalConfig.hasApiKey));
+        setHasWebhookSecret(Boolean(json.payPersonalConfig.hasWebhookSecret));
+      }
+      if (json.notificationConfig) {
+        setHasTelegramBotToken(Boolean(json.notificationConfig.hasTelegramBotToken));
+        setHasResendApiKey(Boolean(json.notificationConfig.hasResendApiKey));
+      }
+      // Clear write-only secret inputs from browser state immediately after save
+      setPayPersonalWebhookSecret("");
+      setPayPersonalApiKey("");
+      setTelegramBotToken("");
+      setResendApiKey("");
       if (typeof json.gasBridgeScript === "string") {
         setGasBridgeScript(json.gasBridgeScript);
       }
@@ -2240,13 +2274,28 @@ export function AdminCommandClient() {
 
               <div className="space-y-2.5 rounded-xl bg-[#F3F7FE] p-4 text-xs">
                 <div>
-                  <label className="block font-bold text-[#06162D]">
-                    Khóa bí mật chữ ký HMAC (webhookSecret)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block font-bold text-[#06162D]">
+                      Khóa bí mật chữ ký HMAC (webhookSecret)
+                    </label>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        hasWebhookSecret
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-amber-50 text-amber-800"
+                      }`}
+                    >
+                      {hasWebhookSecret
+                        ? "✓ Đã lưu kín trên máy chủ"
+                        : "Đang dùng từ biến môi trường Vercel"}
+                    </span>
+                  </div>
                   <input
-                    type="text"
+                    type="password"
+                    autoComplete="new-password"
                     value={payPersonalWebhookSecret}
                     onChange={(e) => setPayPersonalWebhookSecret(e.target.value)}
+                    placeholder="Để trống để giữ nguyên khóa hiện tại (không hiển thị lại trên trình duyệt)"
                     className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                   />
                 </div>
@@ -2334,7 +2383,8 @@ export function AdminCommandClient() {
                     >
                       script.google.com
                     </a>{" "}
-                    (dùng Gmail nhận thông báo ngân hàng) → tạo dự án mới và dán toàn bộ mã vào.
+                    → dán mã vào <code className="font-mono">Code.gs</code> và thay dòng{" "}
+                    <code className="font-mono">WEBHOOK_SECRET</code> ở đầu file bằng mật khẩu của bạn (khóa bí mật không bao giờ gửi qua trình duyệt).
                   </li>
                   <li>
                     <strong>(3)</strong> Chọn hàm <code className="font-mono font-bold">installOneMinuteTrigger</code> rồi bấm <strong>Run</strong> (tự quét email biến động số dư ngân hàng mỗi 1 phút).
@@ -2371,13 +2421,14 @@ export function AdminCommandClient() {
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600">
-                      Pay-Personal API Key
+                      Pay-Personal API Key {hasApiKey ? "(✓ Đã lưu kín)" : ""}
                     </label>
                     <input
-                      type="text"
+                      type="password"
+                      autoComplete="new-password"
                       value={payPersonalApiKey}
                       onChange={(e) => setPayPersonalApiKey(e.target.value)}
-                      placeholder="Apikey / Bearer..."
+                      placeholder="Chỉ nhập khi muốn đặt mới / thay đổi..."
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
@@ -2414,13 +2465,19 @@ export function AdminCommandClient() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-semibold text-slate-600">
-                      Telegram Bot Token
+                      Telegram Bot Token{" "}
+                      {hasTelegramBotToken ? "(✓ Đã lưu kín)" : ""}
                     </label>
                     <input
-                      type="text"
+                      type="password"
+                      autoComplete="new-password"
                       value={telegramBotToken}
                       onChange={(e) => setTelegramBotToken(e.target.value)}
-                      placeholder="123456:ABC-DEF..."
+                      placeholder={
+                        hasTelegramBotToken
+                          ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
+                          : "123456:ABC-DEF..."
+                      }
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
@@ -2446,13 +2503,18 @@ export function AdminCommandClient() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-semibold text-slate-600">
-                      Resend API Key
+                      Resend API Key {hasResendApiKey ? "(✓ Đã lưu kín)" : ""}
                     </label>
                     <input
-                      type="text"
+                      type="password"
+                      autoComplete="new-password"
                       value={resendApiKey}
                       onChange={(e) => setResendApiKey(e.target.value)}
-                      placeholder="re_..."
+                      placeholder={
+                        hasResendApiKey
+                          ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
+                          : "re_..."
+                      }
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>

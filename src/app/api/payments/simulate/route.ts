@@ -14,6 +14,19 @@ function getWebhookSecret(): string {
 }
 
 export async function POST(request: Request) {
+  if (
+    process.env.NODE_ENV !== "test" &&
+    process.env.ALLOW_PAYMENT_SIMULATOR !== "true"
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Tính năng mô phỏng thanh toán đã bị tắt trên hệ thống chính thức.",
+      },
+      { status: 403 },
+    );
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(

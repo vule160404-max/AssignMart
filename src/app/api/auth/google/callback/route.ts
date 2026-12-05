@@ -117,7 +117,8 @@ export async function GET(request: Request) {
 
     await setSessionCookie(user.id);
 
-    const needsOnboarding = !user.onboardingCompleted || !user.phone;
+    const needsOnboarding =
+      user.role !== "ADMIN" && (!user.onboardingCompleted || !user.phone);
     const dest = needsOnboarding
       ? "/onboarding"
       : user.role === "ADMIN"

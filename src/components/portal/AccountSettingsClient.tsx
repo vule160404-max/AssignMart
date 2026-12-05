@@ -110,8 +110,6 @@ export function AccountSettingsClient({
   );
   const [savingSettings, setSavingSettings] = useState(false);
 
-  const isDemoOrAdmin =
-    user.role === "ADMIN" || user.email.endsWith("@uniescrow.local");
   const isMentor = user.role === "MENTOR" || Boolean(user.mentorProfile);
 
   function copyValue(key: string, val: string) {
@@ -784,25 +782,6 @@ export function AccountSettingsClient({
                     </div>
                   </div>
                 </div>
-
-                {isDemoOrAdmin && (
-                  <div className="voucher-stubs">
-                    <button
-                      type="button"
-                      disabled={topupBusy !== null}
-                      onClick={handleSimulateTopup}
-                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-                    >
-                      {topupBusy === "sim" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Zap className="h-4 w-4" />
-                      )}
-                      Mô phỏng nhận tiền Webhook (Demo): +
-                      {formatVndClient(topupQr.amount)}
-                    </button>
-                  </div>
-                )}
               </div>
             ) : (
               <div className="subpage-card flex h-full items-center justify-center p-10 text-center text-sm text-slate-500">

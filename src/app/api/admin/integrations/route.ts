@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { findBank } from "@/modules/payments/banks";
-import { getShopPaymentConfig } from "@/modules/payments/pay-personal-client";
 import { generateGoogleAppsScriptBridgeCode } from "@/modules/payments/gas-bridge-template";
+import {
+  getShopPaymentConfig,
+  type ShopPaymentConfig,
+} from "@/modules/payments/pay-personal-client";
 import { normalizeAccountNumber } from "@/modules/payments/vietqr";
 import {
   getTelegramNotificationConfig,
@@ -11,22 +14,28 @@ import {
 } from "@/modules/notifications/telegram.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
-async function readNotificationSettings() {
-  let saved: Record<string, string> = {};
+const GAS_SECRET_PLACEHOLDER =
+  "DIEN_PAY_PERSONAL_WEBHOOK_SECRET_TREN_VERCEL_VAO_DAY";
+
+async function readSavedJsonSetting(
+  key: string
+): Promise<Record<string, string>> {
   try {
-    const row = await prisma.systemSetting.findUnique({
-      where: { key: "NOTIFICATION_CONFIG" },
-    });
+    const row = await prisma.systemSetting.findUnique({ where: { key } });
     if (row?.value) {
       const parsed = JSON.parse(row.value);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        saved = parsed as Record<string, string>;
+        return parsed as Record<string, string>;
       }
     }
   } catch {
-    saved = {};
+    // Ignore malformed JSON
   }
+  return {};
+}
 
+async function readNotificationSettingsServerOnly() {
+  const saved = await readSavedJsonSetting("NOTIFICATION_CONFIG");
   const tg = await getTelegramNotificationConfig();
   return {
     telegramBotToken: saved.telegramBotToken ?? tg.botToken ?? "",
@@ -39,13 +48,67 @@ async function readNotificationSettings() {
   };
 }
 
+/**
+ * NEVER return secret keys (`webhookSecret`, `apiKey`, `telegramBotToken`, `resendApiKey`)
+ * to the browser/frontend. Return only public fields + boolean presence indicators.
+ */
+function sanitizePayPersonalForClient(cfg: ShopPaymentConfig) {
+  const hasCustomSecret = Boolean(
+    cfg.webhookSecret &&
+      cfg.webhookSecret.trim() !== "" &&
+      cfg.webhookSecret !== "uniescrow-hmac-secret-2026"
+  );
+  return {
+    baseUrl: cfg.baseUrl,
+    bankCode: cfg.bankCode,
+    bankBin: cfg.bankBin,
+    bankName: cfg.bankName,
+    bankLogo: cfg.bankLogo,
+    accountNumber: cfg.accountNumber,
+    accountHolder: cfg.accountHolder,
+    source: cfg.source,
+    hasApiKey: Boolean(cfg.apiKey && cfg.apiKey.trim() !== ""),
+    hasWebhookSecret: hasCustomSecret,
+  };
+}
+
+function sanitizeNotificationsForClient(
+  nc: Awaited<ReturnType<typeof readNotificationSettingsServerOnly>>
+) {
+  return {
+    telegramWithdrawChatId: nc.telegramWithdrawChatId,
+    emailFrom: nc.emailFrom,
+    emailWebhookUrl: nc.emailWebhookUrl,
+    hasTelegramBotToken: Boolean(
+      nc.telegramBotToken && nc.telegramBotToken.trim() !== ""
+    ),
+    hasResendApiKey: Boolean(nc.resendApiKey && nc.resendApiKey.trim() !== ""),
+  };
+}
+
+function buildSafeClientGasScript(
+  request: Request,
+  payPersonalConfig: ShopPaymentConfig
+): string {
+  const origin =
+    (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "") ||
+    new URL(request.url).origin;
+  return generateGoogleAppsScriptBridgeCode({
+    assignMartBaseUrl: origin,
+    webhookSecret: GAS_SECRET_PLACEHOLDER,
+    shopBankCode: payPersonalConfig.bankCode,
+    shopAccountNumber: payPersonalConfig.accountNumber,
+    shopAccountHolder: payPersonalConfig.accountHolder,
+  });
+}
+
 export async function GET(request: Request) {
   try {
     await requireRole(["ADMIN"]);
     const [payPersonalConfig, notificationConfig, recentNotifications] =
       await Promise.all([
         getShopPaymentConfig(),
-        readNotificationSettings(),
+        readNotificationSettingsServerOnly(),
         prisma.notificationLog.findMany({
           orderBy: { createdAt: "desc" },
           take: 30,
@@ -57,24 +120,12 @@ export async function GET(request: Request) {
         process.env.GOOGLE_CLIENT_SECRET?.trim()
     );
 
-    const origin =
-      (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "") ||
-      new URL(request.url).origin;
-
-    const gasBridgeScript = generateGoogleAppsScriptBridgeCode({
-      assignMartBaseUrl: origin,
-      webhookSecret: payPersonalConfig.webhookSecret,
-      shopBankCode: payPersonalConfig.bankCode,
-      shopAccountNumber: payPersonalConfig.accountNumber,
-      shopAccountHolder: payPersonalConfig.accountHolder,
-    });
-
     return NextResponse.json({
       ok: true,
-      payPersonalConfig,
-      notificationConfig,
+      payPersonalConfig: sanitizePayPersonalForClient(payPersonalConfig),
+      notificationConfig: sanitizeNotificationsForClient(notificationConfig),
       googleOAuthConfigured,
-      gasBridgeScript,
+      gasBridgeScript: buildSafeClientGasScript(request, payPersonalConfig),
       recentNotifications: recentNotifications.map((n) => ({
         ...n,
         createdAt: n.createdAt.toISOString(),
@@ -98,28 +149,36 @@ export async function PUT(request: Request) {
 
     if (body.payPersonalConfig && typeof body.payPersonalConfig === "object") {
       const pc = body.payPersonalConfig as Record<string, unknown>;
-      const bankInput = String(pc.bankCode || "MB").trim();
+      const existingPay = await readSavedJsonSetting("PAY_PERSONAL_CONFIG");
+      const bankInput = String(pc.bankCode || existingPay.bankCode || "MB").trim();
       const bank = findBank(bankInput);
       if (!bank) {
         return NextResponse.json(
           {
             ok: false,
-            error: "Mã ngân hàng nhận tiền của sàn không thuộc 42 ngân hàng NAPAS.",
+            error:
+              "Mã ngân hàng nhận tiền của sàn không thuộc 42 ngân hàng NAPAS.",
           },
           { status: 400 }
         );
       }
 
+      const incomingApiKey =
+        typeof pc.apiKey === "string" ? pc.apiKey.trim() : "";
+      const incomingSecret =
+        typeof pc.webhookSecret === "string" ? pc.webhookSecret.trim() : "";
+
       const payload = {
         baseUrl: typeof pc.baseUrl === "string" ? pc.baseUrl.trim() : "",
-        apiKey: typeof pc.apiKey === "string" ? pc.apiKey.trim() : "",
-        webhookSecret:
-          typeof pc.webhookSecret === "string" ? pc.webhookSecret.trim() : "",
+        apiKey: incomingApiKey || existingPay.apiKey || "",
+        webhookSecret: incomingSecret || existingPay.webhookSecret || "",
         bankCode: bank.code,
         accountNumber: normalizeAccountNumber(
-          String(pc.accountNumber || "0901234567")
+          String(pc.accountNumber || existingPay.accountNumber || "")
         ),
-        accountHolder: String(pc.accountHolder || "ASSIGNMART ESCROW")
+        accountHolder: String(
+          pc.accountHolder || existingPay.accountHolder || "ASSIGNMART"
+        )
           .trim()
           .toUpperCase(),
       };
@@ -128,12 +187,14 @@ export async function PUT(request: Request) {
         where: { key: "PAY_PERSONAL_CONFIG" },
         update: {
           value: JSON.stringify(payload),
-          description: "Cấu hình Pay-Personal & Tài khoản ngân hàng nhận tiền sàn",
+          description:
+            "Cấu hình cầu nối thanh toán & Tài khoản ngân hàng nhận tiền sàn",
         },
         create: {
           key: "PAY_PERSONAL_CONFIG",
           value: JSON.stringify(payload),
-          description: "Cấu hình Pay-Personal & Tài khoản ngân hàng nhận tiền sàn",
+          description:
+            "Cấu hình cầu nối thanh toán & Tài khoản ngân hàng nhận tiền sàn",
         },
       });
     }
@@ -143,23 +204,31 @@ export async function PUT(request: Request) {
       typeof body.notificationConfig === "object"
     ) {
       const nc = body.notificationConfig as Record<string, unknown>;
+      const existingNotif = await readSavedJsonSetting("NOTIFICATION_CONFIG");
+
+      const incomingTgToken =
+        typeof nc.telegramBotToken === "string"
+          ? nc.telegramBotToken.trim()
+          : "";
+      const incomingResendKey =
+        typeof nc.resendApiKey === "string" ? nc.resendApiKey.trim() : "";
+
       const payload = {
         telegramBotToken:
-          typeof nc.telegramBotToken === "string"
-            ? nc.telegramBotToken.trim()
-            : "",
+          incomingTgToken || existingNotif.telegramBotToken || "",
         telegramWithdrawChatId:
           typeof nc.telegramWithdrawChatId === "string"
             ? nc.telegramWithdrawChatId.trim()
-            : "",
-        resendApiKey:
-          typeof nc.resendApiKey === "string" ? nc.resendApiKey.trim() : "",
+            : existingNotif.telegramWithdrawChatId || "",
+        resendApiKey: incomingResendKey || existingNotif.resendApiKey || "",
         emailFrom:
-          typeof nc.emailFrom === "string" ? nc.emailFrom.trim() : "",
+          typeof nc.emailFrom === "string"
+            ? nc.emailFrom.trim()
+            : existingNotif.emailFrom || "",
         emailWebhookUrl:
           typeof nc.emailWebhookUrl === "string"
             ? nc.emailWebhookUrl.trim()
-            : "",
+            : existingNotif.emailWebhookUrl || "",
       };
 
       await prisma.systemSetting.upsert({
@@ -178,26 +247,14 @@ export async function PUT(request: Request) {
 
     const [payPersonalConfig, notificationConfig] = await Promise.all([
       getShopPaymentConfig(),
-      readNotificationSettings(),
+      readNotificationSettingsServerOnly(),
     ]);
-
-    const origin =
-      (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "") ||
-      new URL(request.url).origin;
-
-    const gasBridgeScript = generateGoogleAppsScriptBridgeCode({
-      assignMartBaseUrl: origin,
-      webhookSecret: payPersonalConfig.webhookSecret,
-      shopBankCode: payPersonalConfig.bankCode,
-      shopAccountNumber: payPersonalConfig.accountNumber,
-      shopAccountHolder: payPersonalConfig.accountHolder,
-    });
 
     return NextResponse.json({
       ok: true,
-      payPersonalConfig,
-      notificationConfig,
-      gasBridgeScript,
+      payPersonalConfig: sanitizePayPersonalForClient(payPersonalConfig),
+      notificationConfig: sanitizeNotificationsForClient(notificationConfig),
+      gasBridgeScript: buildSafeClientGasScript(request, payPersonalConfig),
     });
   } catch (err) {
     return apiErrorResponse(err);
@@ -209,15 +266,20 @@ export async function POST(request: Request) {
     await requireRole(["ADMIN"]);
     const body = await request.json().catch(() => null);
     if (body?.action === "test_telegram") {
+      const overrideToken =
+        typeof body.telegramBotToken === "string" &&
+        body.telegramBotToken.trim() !== ""
+          ? body.telegramBotToken.trim()
+          : undefined;
+      const overrideChatId =
+        typeof body.telegramWithdrawChatId === "string" &&
+        body.telegramWithdrawChatId.trim() !== ""
+          ? body.telegramWithdrawChatId.trim()
+          : undefined;
+
       const result = await sendTelegramTestAlert({
-        botToken:
-          typeof body.telegramBotToken === "string"
-            ? body.telegramBotToken
-            : undefined,
-        chatId:
-          typeof body.telegramWithdrawChatId === "string"
-            ? body.telegramWithdrawChatId
-            : undefined,
+        botToken: overrideToken,
+        chatId: overrideChatId,
       });
 
       const recentNotifications = await prisma.notificationLog.findMany({

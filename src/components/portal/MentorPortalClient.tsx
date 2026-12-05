@@ -317,19 +317,6 @@ export function MentorPortalClient({
                 amount={topupIntent.expectedAmount}
                 title={`Chuyển khoản nạp ví (${topupIntent.paymentCode})`}
               />
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={handleSimulateTopupWebhook}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98]"
-              >
-                {busy === "sim" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Zap className="h-4 w-4" />
-                )}
-                Dùng thử nhanh: Xác nhận ngân hàng đã nhận tiền ({topupIntent.paymentCode})
-              </button>
             </div>
           )}
         </div>

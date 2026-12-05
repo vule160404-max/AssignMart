@@ -16,37 +16,6 @@ import {
   checkMentorUsernameRules,
 } from "./MentorUsernameField";
 
-const DEMO_ACCOUNTS = [
-  {
-    email: "client1@uniescrow.local",
-    label: "Khách gửi bài (#K-1024)",
-    role: "Khách hàng",
-    desc: "Có sẵn 5.000.000đ trong ví • Đăng bài & Xem bài hoàn thành",
-    redirect: "/client",
-  },
-  {
-    email: "mentor1@uniescrow.local",
-    label: "Người nhận bài uy tín (#M-018)",
-    role: "Đã duyệt bằng cấp (@minhkhoa98)",
-    desc: "Tiến sĩ Kinh tế lượng • Có sẵn 3.000.000đ đặt cọc nhận bài",
-    redirect: "/mentor",
-  },
-  {
-    email: "mentor3@uniescrow.local",
-    label: "Người mới chờ duyệt (#M-099)",
-    role: "Chờ duyệt bằng cấp (@tuancode99)",
-    desc: "Vừa nộp bằng cấp, đang chờ Quản trị viên kiểm tra",
-    redirect: "/mentor/kyc",
-  },
-  {
-    email: "admin@uniescrow.local",
-    label: "Quản trị viên (#M-001)",
-    role: "Quản trị sàn",
-    desc: "Duyệt bài, duyệt rút VietQR, phân xử & tính mùa vụ",
-    redirect: "/admin",
-  },
-];
-
 function GoogleGIcon() {
   return (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -83,8 +52,8 @@ export function LoginForm({
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("client1@uniescrow.local");
-  const [password, setPassword] = useState("password123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [role, setRole] = useState<"CLIENT" | "MENTOR">(initialRole);
   const [phone, setPhone] = useState("");
   const [username, setUsername] = useState("");
@@ -150,30 +119,6 @@ export function LoginForm({
 
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       router.push(dest);
-      router.refresh();
-    } catch {
-      setError("Lỗi kết nối máy chủ.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleDemoLogin(acc: (typeof DEMO_ACCOUNTS)[number]) {
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/demo-switch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: acc.email }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Không thể chuyển tài khoản.");
-        return;
-      }
-      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-      router.push(redirectTo || acc.redirect);
       router.refresh();
     } catch {
       setError("Lỗi kết nối máy chủ.");
@@ -432,7 +377,7 @@ export function LoginForm({
         </form>
       </div>
 
-      <aside className="auth-trust-pane" aria-label="Cam kết bảo mật và tài khoản dùng thử">
+      <aside className="auth-trust-pane" aria-label="Cam kết bảo mật danh tính">
         <p className="sec-eyebrow">Bảo vệ danh tính hai chiều</p>
         <h2>
           Vào sàn bằng bí danh,{" "}
@@ -442,39 +387,6 @@ export function LoginForm({
           Email và số điện thoại chỉ dùng để đăng nhập, rút tiền và nhận thông báo
           đơn. Mọi bài đăng, phòng trao đổi chỉ hiện mã số ngẫu nhiên.
         </p>
-
-        <div className="mt-5 flex items-center gap-2 text-sm font-bold text-[#06162D]">
-          <ShieldCheck className="h-4 w-4 text-[#059669]" />
-          Dùng thử nhanh các vai trò{" "}
-          <span className="font-medium text-slate-500">(mật khẩu: password123)</span>
-        </div>
-        <div className="mt-3 grid grid-cols-1 gap-2.5">
-          {DEMO_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.email}
-              type="button"
-              disabled={loading}
-              onClick={() => handleDemoLogin(acc)}
-              className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[rgba(11,21,40,0.08)] bg-[#F7FAFF] px-4 py-3 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[rgba(18,72,155,0.3)] hover:bg-[#EEF2FC] active:scale-[0.99] disabled:opacity-50"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#06162D]">
-                  <span>{acc.label}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#12489B] ring-1 ring-[rgba(18,72,155,0.18)]">
-                    {acc.role}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[12px] leading-snug text-slate-600">
-                  {acc.desc}
-                </div>
-                <div className="mono mt-0.5 text-[10.5px] text-slate-400">
-                  {acc.email}
-                </div>
-              </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#12489B] transition-transform duration-150 group-hover:translate-x-0.5" />
-            </button>
-          ))}
-        </div>
 
         <ul className="auth-trust-list">
           <li>

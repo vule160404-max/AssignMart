@@ -345,61 +345,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                   : "Thanh toán bằng Số dư Ví"}
               </button>
             </div>
-
-            {/* Collapsible Demo Helper Drawer */}
-            <div className="overflow-hidden rounded-2xl border border-amber-200/90 bg-amber-50/70">
-              <button
-                type="button"
-                onClick={() => setSimOpen((p) => !p)}
-                className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100/50"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Zap className="h-4 w-4 text-amber-600" />
-                  <span>Dùng thử nhanh: Giả lập ngân hàng báo đã nhận tiền</span>
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 text-amber-800 transition-transform duration-200 ${
-                    simOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {simOpen && (
-                <div className="border-t border-amber-200/80 p-4 pt-3">
-                  <p className="text-[11px] leading-relaxed text-amber-900">
-                    Bấm nút dưới đây để mô phỏng ngân hàng vừa báo nhận chuyển khoản có ghi mã{" "}
-                    <strong className="font-mono">{state.paymentCode}</strong>:
-                  </p>
-                  <div className="mt-3">
-                    <label className="block text-[11px] font-bold text-amber-950">
-                      Số tiền chuyển vào (VNĐ)
-                    </label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      value={simAmount}
-                      onChange={(e) => setSimAmount(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] sm:text-xs"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={handleSimulateWebhook}
-                    className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {busy === "webhook" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Zap className="h-4 w-4" />
-                    )}
-                    {busy === "webhook"
-                      ? "Đang xác nhận tiền..."
-                      : "Xác nhận ngân hàng đã nhận tiền"}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       )}

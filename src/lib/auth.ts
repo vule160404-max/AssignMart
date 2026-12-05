@@ -312,11 +312,30 @@ export async function requireRole(
   return user;
 }
 
+export function isConfiguredAdminEmail(email: string): boolean {
+  const normalized = (email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  const rawList = process.env.ADMIN_EMAILS || "vule160404@gmail.com";
+  const adminSet = new Set(
+    rawList
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return adminSet.has(normalized);
+}
+
 export async function authenticateWithPassword(
   email: string,
   password: string
 ): Promise<SessionUser> {
   const normalizedEmail = email.trim().toLowerCase();
+  if (isConfiguredAdminEmail(normalizedEmail)) {
+    throw new AuthError(
+      "Tài khoản Quản trị viên chỉ cho phép đăng nhập xác thực qua Google.",
+      403
+    );
+  }
   const user = await prisma.user.findUnique({
     where: { email: normalizedEmail },
   });
@@ -361,6 +380,12 @@ export async function registerUserAccount(params: {
   const normalizedEmail = params.email.trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.includes("@")) {
     throw new AuthError("Email không hợp lệ.", 400);
+  }
+  if (isConfiguredAdminEmail(normalizedEmail)) {
+    throw new AuthError(
+      "Email Quản trị viên đã được bảo vệ, vui lòng bấm Đăng nhập bằng Google.",
+      403
+    );
   }
   if (!params.password || params.password.length < 6) {
     throw new AuthError("Mật khẩu phải có ít nhất 6 ký tự.", 400);
@@ -460,6 +485,8 @@ export async function authenticateOrCreateGoogleUser(params: {
     throw new AuthError("Thông tin tài khoản Google không hợp lệ.", 400);
   }
 
+  const isAdminGoogle = isConfiguredAdminEmail(normalizedEmail);
+
   let existing = await prisma.user.findUnique({
     where: { googleId: cleanGoogleId },
   });
@@ -470,16 +497,58 @@ export async function authenticateOrCreateGoogleUser(params: {
   }
 
   if (existing) {
-    if (existing.status === "BANNED") {
+    if (existing.status === "BANNED" && !isAdminGoogle) {
       throw new AuthError("Tài khoản đã bị khóa do vi phạm quy định.", 403);
     }
-    await prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        googleId: existing.googleId || cleanGoogleId,
-        emailVerified: Boolean(params.emailVerified ?? true) || existing.emailVerified,
-        avatarUrl: params.avatarUrl ?? existing.avatarUrl,
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: existing.id },
+        data: {
+          googleId: existing.googleId || cleanGoogleId,
+          emailVerified: Boolean(params.emailVerified ?? true) || existing.emailVerified,
+          avatarUrl: params.avatarUrl ?? existing.avatarUrl,
+          ...(isAdminGoogle
+            ? {
+                role: "ADMIN",
+                status: "ACTIVE",
+                onboardingCompleted: true,
+              }
+            : {}),
+        },
+      });
+
+      if (isAdminGoogle) {
+        await tx.wallet.upsert({
+          where: { userId: existing.id },
+          update: {},
+          create: {
+            userId: existing.id,
+            availableBalance: 0n,
+            lockedClientEscrow: 0n,
+            lockedMentorBond: 0n,
+            pendingClearance: 0n,
+          },
+        });
+        await tx.mentorProfile.upsert({
+          where: { userId: existing.id },
+          update: {
+            tier: "IN_HOUSE_ADMIN",
+            verificationStatus: "VERIFIED",
+            isInHouse: true,
+          },
+          create: {
+            userId: existing.id,
+            username: "assignmartadmin",
+            verificationStatus: "VERIFIED",
+            tier: "IN_HOUSE_ADMIN",
+            degreeLevel: "Ban Chuyên Môn",
+            verifiedBadgeLabel: "Ban Chuyên Môn Sàn",
+            bio: "Đội ngũ chuyên môn trực tiếp kiểm định và thực hiện đơn trên AssignMart.",
+            specialties: JSON.stringify(["Kinh tế lượng", "Luận văn", "Khoa học dữ liệu"]),
+            isInHouse: true,
+          },
+        });
+      }
     });
     const sessionUser = await getSessionUserById(existing.id);
     if (!sessionUser) {
@@ -488,21 +557,27 @@ export async function authenticateOrCreateGoogleUser(params: {
     return sessionUser;
   }
 
-  const randomPasswordHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
-  const publicCode = await generateUniquePublicCode("CLIENT");
+  const randomPasswordHash = await hashPassword(crypto.randomBytes(32).toString("hex"));
+  let publicCode: string;
+  if (isAdminGoogle) {
+    const m001Taken = await prisma.user.findUnique({ where: { publicCode: "M-001" } });
+    publicCode = m001Taken ? await generateUniquePublicCode("MENTOR") : "M-001";
+  } else {
+    publicCode = await generateUniquePublicCode("CLIENT");
+  }
 
   const created = await prisma.$transaction(async (tx) => {
     return tx.user.create({
       data: {
         email: normalizedEmail,
         passwordHash: randomPasswordHash,
-        role: "CLIENT",
+        role: isAdminGoogle ? "ADMIN" : "CLIENT",
         status: "ACTIVE",
         publicCode,
         googleId: cleanGoogleId,
         emailVerified: Boolean(params.emailVerified ?? true),
         avatarUrl: params.avatarUrl ?? null,
-        onboardingCompleted: false,
+        onboardingCompleted: isAdminGoogle ? true : false,
         wallet: {
           create: {
             availableBalance: 0n,
@@ -511,6 +586,22 @@ export async function authenticateOrCreateGoogleUser(params: {
             pendingClearance: 0n,
           },
         },
+        ...(isAdminGoogle
+          ? {
+              mentorProfile: {
+                create: {
+                  username: "assignmartadmin",
+                  verificationStatus: "VERIFIED",
+                  tier: "IN_HOUSE_ADMIN",
+                  degreeLevel: "Ban Chuyên Môn",
+                  verifiedBadgeLabel: "Ban Chuyên Môn Sàn",
+                  bio: "Đội ngũ chuyên môn trực tiếp kiểm định và thực hiện đơn trên AssignMart.",
+                  specialties: JSON.stringify(["Kinh tế lượng", "Luận văn", "Khoa học dữ liệu"]),
+                  isInHouse: true,
+                },
+              },
+            }
+          : {}),
       },
     });
   });
@@ -738,8 +829,11 @@ export async function updateUserProfileAndBankSettings(params: {
 }
 
 export async function switchDemoPersonaByEmail(email: string): Promise<SessionUser> {
-  if (process.env.DISABLE_DEMO_SWITCH === "true") {
-    throw new AuthError("Chức năng chuyển đổi nhanh tài khoản dùng thử đã tắt.", 403);
+  if (
+    process.env.NODE_ENV !== "test" ||
+    process.env.DISABLE_DEMO_SWITCH === "true"
+  ) {
+    throw new AuthError("Chức năng tài khoản dùng thử đã bị vô hiệu hóa hoàn toàn.", 403);
   }
   const normalizedEmail = (email ?? "").trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.endsWith("@uniescrow.local")) {

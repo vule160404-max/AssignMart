@@ -26,45 +26,6 @@ import type { SessionUser } from "@/lib/auth";
 const MEGA_CLOSE_DELAY_MS = 150;
 const PROTECTED_PREFIXES = ["/admin", "/client", "/mentor", "/workspace"];
 
-interface DemoPersonaOption {
-  email: string;
-  label: string;
-  roleTag: string;
-  description: string;
-  redirectTo: string;
-}
-
-const DEMO_PERSONAS: readonly DemoPersonaOption[] = [
-  {
-    email: "client1@uniescrow.local",
-    label: "Khách đặt bài (#K-1024)",
-    roleTag: "Khách đặt bài",
-    description: "Đăng bài mới, gửi tiền giữ hộ & xem bài làm",
-    redirectTo: "/client",
-  },
-  {
-    email: "mentor1@uniescrow.local",
-    label: "Chuyên gia (#M-018)",
-    roleTag: "Đã duyệt bằng",
-    description: "TS. Kinh tế lượng • Nhận đơn & đặt cọc cam kết",
-    redirectTo: "/mentor",
-  },
-  {
-    email: "mentor3@uniescrow.local",
-    label: "Người mới (#M-099)",
-    roleTag: "Chờ duyệt hồ sơ",
-    description: "Hồ sơ bằng Thạc sĩ đang chờ duyệt",
-    redirectTo: "/mentor",
-  },
-  {
-    email: "admin@uniescrow.local",
-    label: "Quản trị viên (#M-001)",
-    roleTag: "Quản trị",
-    description: "Duyệt bài, duyệt bằng cấp & đối soát",
-    redirectTo: "/admin",
-  },
-];
-
 function formatVndClient(val: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(Math.trunc(val))}đ`;
 }
@@ -98,8 +59,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
   const [mobileGroup, setMobileGroup] = useState<MegaMenuKey | null>(
     "tinh-nang"
   );
-  const [switchingEmail, setSwitchingEmail] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const navShellRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -245,35 +205,8 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
     };
   }, [activeMega, mobileOpen, sessionMenuOpen, closeMegaImmediate, closeAllMenus]);
 
-  async function handleDemoSwitch(persona: DemoPersonaOption) {
-    setSwitchError(null);
-    setSwitchingEmail(persona.email);
-    try {
-      const res = await fetch("/api/auth/demo-switch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: persona.email }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setSwitchError(data.error || "Không thể chuyển đổi tài khoản dùng thử.");
-        return;
-      }
-      if (data.user) {
-        setCurrentUser(data.user);
-      }
-      closeAllMenus();
-      window.location.assign(persona.redirectTo);
-    } catch {
-      setSwitchError("Lỗi kết nối tới máy chủ.");
-    } finally {
-      setSwitchingEmail(null);
-    }
-  }
-
   async function handleLogout() {
-    setSwitchError(null);
-    setSwitchingEmail("LOGOUT");
+    setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       setCurrentUser(null);
@@ -284,7 +217,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
         window.location.reload();
       }
     } finally {
-      setSwitchingEmail(null);
+      setLoggingOut(false);
     }
   }
 
@@ -498,22 +431,6 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                   </>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      aria-expanded={sessionMenuOpen}
-                      aria-haspopup="menu"
-                      onMouseEnter={closeMegaImmediate}
-                      onClick={() => setSessionMenuOpen((prev) => !prev)}
-                      className="inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0B2559] transition-[background-color,border-color] duration-150 hover:border-[#12489B]/35 hover:bg-[#F3F7FE]"
-                    >
-                      <span>Dùng thử</span>
-                      <ChevronDown
-                        className={`h-3 w-3 shrink-0 text-slate-500 transition-transform duration-150 ${
-                          sessionMenuOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
                     <Link
                       href={NAV_CTA_LINKS.login.href}
                       className="am-btn-ghost-blue"
@@ -538,17 +455,17 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                   </>
                 )}
 
-                {/* V4 Session & Demo Switcher Popover */}
-                {sessionMenuOpen && (
+                {/* V4 Logged-in Session Popover */}
+                {sessionMenuOpen && currentUser && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full z-50 mt-2.5 w-[336px] origin-top-right overflow-hidden rounded-2xl border border-[#0B1528]/14 bg-white text-[#0B1528] shadow-[0_18px_42px_-12px_rgba(11,37,89,0.2)]"
+                    className="absolute right-0 top-full z-50 mt-2.5 w-[312px] origin-top-right overflow-hidden rounded-2xl border border-[#0B1528]/14 bg-white text-[#0B1528] shadow-[0_18px_42px_-12px_rgba(11,37,89,0.2)]"
                   >
                     <div className="border-b border-slate-100 bg-[#FAFBFD] px-4 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0 flex items-center gap-1.5">
                           <span className="truncate text-xs font-bold text-[#0B2559]">
-                            {currentUser ? currentUser.displayAlias : "Dùng thử vai trò nhanh"}
+                            {currentUser.displayAlias}
                           </span>
                           {mentorUsername && (
                             <span className="shrink-0 rounded-full border border-[#12489B]/15 bg-[#F3F7FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
@@ -556,12 +473,10 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             </span>
                           )}
                         </div>
-                        {currentUser && (
-                          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
-                            <Wallet className="h-3.5 w-3.5" />
-                            {formatVndClient(currentUser.availableBalance)}
-                          </span>
-                        )}
+                        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
+                          <Wallet className="h-3.5 w-3.5" />
+                          {formatVndClient(currentUser.availableBalance)}
+                        </span>
                       </div>
 
                       {ownPortal && (
@@ -586,102 +501,19 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1 border-b border-slate-100 bg-[#F3F7FE]/70 p-2 text-center">
-                      <Link
-                        href={PORTAL_LINKS.CLIENT.href}
-                        onClick={closeAllMenus}
-                        className="rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-[#0B2559] transition-colors hover:bg-[#E8F1FE]"
+                    <div className="flex items-center justify-between gap-2 bg-[#FAFBFD] px-4 py-2.5">
+                      <span className="truncate font-mono text-[11px] text-slate-500">
+                        {currentUser.email}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={loggingOut}
+                        onClick={handleLogout}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
                       >
-                        Khách đặt bài
-                      </Link>
-                      <Link
-                        href={PORTAL_LINKS.MENTOR.href}
-                        onClick={closeAllMenus}
-                        className="rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-[#0B2559] transition-colors hover:bg-[#E8F1FE]"
-                      >
-                        Chuyên gia
-                      </Link>
-                      <Link
-                        href={PORTAL_LINKS.ADMIN.href}
-                        onClick={closeAllMenus}
-                        className="rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-[#0B2559] transition-colors hover:bg-[#E8F1FE]"
-                      >
-                        Quản trị
-                      </Link>
-                    </div>
-
-                    {switchError && (
-                      <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">
-                        {switchError}
-                      </div>
-                    )}
-
-                    <div className="divide-y divide-slate-100 p-1.5">
-                      {DEMO_PERSONAS.map((persona) => {
-                        const isCurrent =
-                          currentUser?.email.toLowerCase() ===
-                          persona.email.toLowerCase();
-                        const isLoading = switchingEmail === persona.email;
-                        return (
-                          <button
-                            key={persona.email}
-                            type="button"
-                            role="menuitem"
-                            aria-label={`${persona.label} (${persona.email})`}
-                            disabled={Boolean(switchingEmail)}
-                            onClick={() => handleDemoSwitch(persona)}
-                            className={`flex w-full cursor-pointer select-none items-start justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors duration-150 ${
-                              isCurrent
-                                ? "bg-[#E8F1FE]/80 text-[#0B2559]"
-                                : "hover:bg-[#FAFBFD]"
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-xs font-bold text-[#0B1528]">
-                                  {persona.label}
-                                </span>
-                                <span className="rounded-full bg-[#F3F7FE] px-2 py-0.5 text-[10px] font-semibold text-[#12489B]">
-                                  {persona.roleTag}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-slate-500">
-                                {persona.description}
-                              </div>
-                            </div>
-                            <span className="shrink-0 pt-0.5">
-                              {isLoading ? (
-                                <span className="font-mono text-[11px] text-slate-400">
-                                  ...
-                                </span>
-                              ) : isCurrent ? (
-                                <Check className="h-4 w-4 text-[#12489B]" />
-                              ) : null}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-[#FAFBFD] px-4 py-2.5">
-                      <Link
-                        href="/login"
-                        onClick={closeAllMenus}
-                        className="text-xs font-semibold text-[#12489B] hover:underline"
-                      >
-                        Đăng nhập / Tạo tài khoản &rarr;
-                      </Link>
-                      {currentUser && (
-                        <button
-                          type="button"
-                          disabled={Boolean(switchingEmail)}
-                          onClick={handleLogout}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
-                        >
-                          <LogOut className="h-3 w-3" />
-                          <span>Thoát</span>
-                        </button>
-                      )}
+                        <LogOut className="h-3 w-3" />
+                        <span>Thoát</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -891,59 +723,6 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
             ))}
           </div>
 
-          <div className="my-2 grid grid-cols-3 gap-1.5 rounded-xl bg-[#F3F7FE] p-2">
-            <Link
-              href={PORTAL_LINKS.CLIENT.href}
-              onClick={closeAllMenus}
-              className="rounded-lg bg-white px-2 py-2 text-center text-xs font-bold text-[#0B2559]"
-            >
-              Khách đặt bài
-            </Link>
-            <Link
-              href={PORTAL_LINKS.MENTOR.href}
-              onClick={closeAllMenus}
-              className="rounded-lg bg-white px-2 py-2 text-center text-xs font-bold text-[#0B2559]"
-            >
-              Chuyên gia
-            </Link>
-            <Link
-              href={PORTAL_LINKS.ADMIN.href}
-              onClick={closeAllMenus}
-              className="rounded-lg bg-white px-2 py-2 text-center text-xs font-bold text-[#0B2559]"
-            >
-              Quản trị
-            </Link>
-          </div>
-
-          {/* Mobile Demo Persona Quick-Switch */}
-          <div className="mb-2 rounded-xl border border-slate-200 bg-[#FAFBFD] p-2.5">
-            <div className="mb-1.5 text-[11px] font-bold text-[#0B2559]">
-              Dùng thử nhanh theo vai trò
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {DEMO_PERSONAS.map((persona) => {
-                const isCurrent =
-                  currentUser?.email.toLowerCase() ===
-                  persona.email.toLowerCase();
-                return (
-                  <button
-                    key={persona.email}
-                    type="button"
-                    disabled={Boolean(switchingEmail)}
-                    onClick={() => handleDemoSwitch(persona)}
-                    className={`cursor-pointer rounded-lg border px-2 py-1.5 text-left text-[11px] font-semibold transition-colors ${
-                      isCurrent
-                        ? "border-[#12489B] bg-[#E8F1FE] text-[#0B2559]"
-                        : "border-slate-200 bg-white text-slate-700"
-                    }`}
-                  >
-                    {persona.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {MEGA_MENU_ORDER.map((groupKey) => {
             const group = MEGA_MENU_GROUPS[groupKey];
             const isExpanded = mobileGroup === groupKey;
@@ -1025,7 +804,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
             {currentUser ? (
               <button
                 type="button"
-                disabled={Boolean(switchingEmail)}
+                disabled={loggingOut}
                 onClick={handleLogout}
                 className="am-btn-ghost-blue am-mob-action-btn cursor-pointer"
               >
