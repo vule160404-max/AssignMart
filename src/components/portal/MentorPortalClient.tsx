@@ -47,6 +47,9 @@ export interface MentorOrderRow {
 export function MentorPortalClient({
   publicCode,
   profile,
+  savedBankName = "",
+  savedBankAccountNo = "",
+  savedBankAccountHolder = "",
   initialWallet,
   initialOrders,
   initialLedger,
@@ -63,6 +66,9 @@ export function MentorPortalClient({
     avgRating: number;
     reputationScore: number;
   } | null;
+  savedBankName?: string;
+  savedBankAccountNo?: string;
+  savedBankAccountHolder?: string;
   initialWallet: WalletSummaryProps;
   initialOrders: MentorOrderRow[];
   initialLedger: LedgerRow[];
@@ -77,9 +83,9 @@ export function MentorPortalClient({
   } | null>(null);
 
   const [withdrawAmount, setWithdrawAmount] = useState("200000");
-  const [bankName, setBankName] = useState("Vietcombank");
-  const [bankAcc, setBankAcc] = useState("0121000888999");
-  const [bankHolder, setBankHolder] = useState("NGUYEN VAN CHUYEN GIA");
+  const [bankName, setBankName] = useState(savedBankName || "Vietcombank");
+  const [bankAcc, setBankAcc] = useState(savedBankAccountNo);
+  const [bankHolder, setBankHolder] = useState(savedBankAccountHolder);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
@@ -115,35 +121,6 @@ export function MentorPortalClient({
         paymentCode: data.intent.paymentCode,
         expectedAmount: data.intent.expectedAmount,
       });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function handleSimulateTopupWebhook() {
-    if (!topupIntent) return;
-    setMsg(null);
-    setBusy("sim");
-    try {
-      const res = await fetch("/api/payments/simulate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          paymentCode: topupIntent.paymentCode,
-          amount: topupIntent.expectedAmount,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "err", text: data.error || "Không thể giả lập báo nhận tiền." });
-        return;
-      }
-      setMsg({
-        type: "ok",
-        text: `Đã nạp thành công ${formatVndClient(data.creditedWalletAmount)} vào ví của bạn (${topupIntent.paymentCode})!`,
-      });
-      setTopupIntent(null);
-      await refreshWallet();
     } finally {
       setBusy(null);
     }
@@ -348,8 +325,10 @@ export function MentorPortalClient({
               </label>
               <input
                 type="text"
+                required
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
+                placeholder="VD: Vietcombank, MB, Techcombank"
                 className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
               />
             </div>
@@ -359,20 +338,24 @@ export function MentorPortalClient({
               </label>
               <input
                 type="text"
+                required
                 value={bankAcc}
                 onChange={(e) => setBankAcc(e.target.value)}
+                placeholder="Nhập số tài khoản nhận tiền"
                 className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm sm:text-xs"
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">
-                Chủ tài khoản
+                Chủ tài khoản (IN HOA KHÔNG DẤU)
               </label>
               <input
                 type="text"
+                required
                 value={bankHolder}
-                onChange={(e) => setBankHolder(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
+                onChange={(e) => setBankHolder(e.target.value.toUpperCase())}
+                placeholder="VD: NGUYEN VAN A"
+                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm uppercase sm:text-xs"
               />
             </div>
           </div>

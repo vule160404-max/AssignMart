@@ -139,6 +139,7 @@ export async function GET() {
       ledgerSummary,
       pendingOrders: pendingOrders.map((o) => ({
         id: o.id,
+        clientId: o.clientId,
         orderCode: o.orderCode,
         paymentCode: o.paymentCode,
         title: o.title,
@@ -154,6 +155,7 @@ export async function GET() {
       })),
       openOrders: openOrders.map((o) => ({
         id: o.id,
+        clientId: o.clientId,
         orderCode: o.orderCode,
         title: o.title,
         categoryName: o.category.name,
@@ -165,6 +167,7 @@ export async function GET() {
       })),
       activeOrders: activeOrders.map((o) => ({
         id: o.id,
+        clientId: o.clientId,
         orderCode: o.orderCode,
         title: o.title,
         status: o.status,
@@ -281,6 +284,7 @@ export async function GET() {
 
         return {
           id: w.id,
+          userId: w.userId,
           withdrawalCode: w.withdrawalCode ?? null,
           userAlias: `#${w.user.publicCode.replace(/^#+/, "")} (${
             w.user.role === "MENTOR" ? "Chuyên gia" : "Khách"

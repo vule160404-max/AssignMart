@@ -32,6 +32,7 @@ import {
   MentorUsernameField,
   checkMentorUsernameRules,
 } from "./MentorUsernameField";
+import { RoleSwitchButton } from "./RoleSwitchButton";
 
 export type SettingsTabKey = "withdraw" | "topup" | "profile" | "bank";
 
@@ -88,14 +89,16 @@ export function AccountSettingsClient({
   // Tab 2: QR Top-up state
   const [topupAmount, setTopupAmount] = useState("500000");
   const [topupQr, setTopupQr] = useState<TopupQrState | null>(null);
-  const [topupBusy, setTopupBusy] = useState<null | "qr" | "sim" | "refresh">(
+  const [topupBusy, setTopupBusy] = useState<null | "qr" | "refresh">(
     null
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Tab 3 & 4: Profile & Bank/Notification state
   const [phone, setPhone] = useState(initialUser.phone ?? "");
-  const [username, setUsername] = useState(initialUser.mentorUsername ?? "");
+  const [username, setUsername] = useState(
+    initialUser.username ?? initialUser.mentorUsername ?? ""
+  );
   const [defaultBankCode, setDefaultBankCode] = useState(
     initialUser.savedBankCode || "VCB"
   );
@@ -104,9 +107,6 @@ export function AccountSettingsClient({
   );
   const [defaultAccHolder, setDefaultAccHolder] = useState(
     initialUser.savedBankAccountHolder ?? ""
-  );
-  const [notifyEmail, setNotifyEmail] = useState(
-    initialUser.notifyEmail ?? true
   );
   const [notifyTelegram, setNotifyTelegram] = useState(
     initialUser.notifyTelegram ?? true
@@ -200,7 +200,7 @@ export function AccountSettingsClient({
               }
             : {
                 type: "err",
-                text: "Chưa nhận được tín hiệu Start từ Telegram. Vui lòng bấm Mở Telegram và nhấn Start trước nhé!",
+                text: `Chưa nhận được xác nhận từ Telegram. Hãy bấm Start trong @${tgInfo.botUsername || "AssignMart_Bot"} rồi nhắn đúng Username "${username || user.username || ""}" vào khung chat Bot nhé!`,
               }
         );
       }
@@ -302,42 +302,10 @@ export function AccountSettingsClient({
     }
   }
 
-  async function handleSimulateTopup() {
-    if (!topupQr) return;
-    setFeedback(null);
-    setTopupBusy("sim");
-    try {
-      const res = await fetch("/api/payments/simulate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "WALLET_TOPUP",
-          amount: topupQr.amount,
-          paymentCode: topupQr.addInfo,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFeedback({
-          type: "err",
-          text: data.error || "Không thể mô phỏng nhận tiền.",
-        });
-        return;
-      }
-      setFeedback({
-        type: "ok",
-        text: `Ví đã được cộng thêm ${formatVndClient(topupQr.amount)} tự động!`,
-      });
-      await refreshSettingsState();
-    } finally {
-      setTopupBusy(null);
-    }
-  }
-
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
-    if (isMentor && username && !checkMentorUsernameRules(username).isValid) {
+    if (username.trim() && !checkMentorUsernameRules(username.trim()).isValid) {
       setFeedback({
         type: "err",
         text: "Username tiếng Anh chưa hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng).",
@@ -351,7 +319,7 @@ export function AccountSettingsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone,
-          ...(isMentor ? { username } : {}),
+          ...(username.trim() ? { username: username.trim() } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -362,7 +330,7 @@ export function AccountSettingsClient({
         });
         return;
       }
-      setFeedback({ type: "ok", text: "Đã lưu thay đổi hồ sơ & liên hệ." });
+      setFeedback({ type: "ok", text: "Đã lưu thay đổi hồ sơ & Username." });
       await refreshSettingsState();
     } finally {
       setSavingSettings(false);
@@ -378,7 +346,6 @@ export function AccountSettingsClient({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          notifyEmail,
           notifyTelegram,
           ...(defaultAccNo.trim() || defaultAccHolder.trim()
             ? {
@@ -402,7 +369,7 @@ export function AccountSettingsClient({
       setWdAccHolder(defaultAccHolder);
       setFeedback({
         type: "ok",
-        text: "Đã lưu tài khoản ngân hàng mặc định & tùy chọn thông báo email.",
+        text: "Đã lưu tài khoản ngân hàng mặc định & cài đặt thông báo Telegram.",
       });
       await refreshSettingsState();
     } finally {
@@ -671,7 +638,7 @@ export function AccountSettingsClient({
                   const statusBadge =
                     w.status === "PENDING"
                       ? {
-                          label: "Đang chờ Admin duyệt (PENDING)",
+                          label: "Đang chờ Admin chuyển khoản",
                           cls: "border-amber-200 bg-amber-50 text-amber-900",
                         }
                       : w.status === "APPROVED_PAID"
@@ -706,7 +673,7 @@ export function AccountSettingsClient({
                           )}
                         </div>
                         <div className="text-slate-600">
-                          {w.bankName} ({w.bankCode || "NAPAS"}) • STK{" "}
+                          {w.bankName} ({w.bankCode || "Ngân hàng nội địa"}) • STK{" "}
                           <span className="font-mono font-semibold text-[#06162D]">
                             {w.bankAccountNo}
                           </span>{" "}
@@ -930,14 +897,33 @@ export function AccountSettingsClient({
             />
           </div>
 
-          {isMentor && (
-            <MentorUsernameField
-              id="settings-mentor-username"
-              value={username}
-              onChange={setUsername}
-              required={false}
-              label="Username / Nickname tiếng Anh công khai"
-            />
+          <MentorUsernameField
+            id="settings-username"
+            value={username}
+            onChange={setUsername}
+            required={false}
+            label="Username định danh (đồng bộ Web & Telegram)"
+          />
+
+          {user.role !== "ADMIN" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3.5 text-xs">
+              <div>
+                <div className="font-bold text-[#06162D]">
+                  Vai trò hiện tại:{" "}
+                  {user.role === "MENTOR"
+                    ? "Cộng tác viên nhận bài"
+                    : "Khách đặt bài"}
+                </div>
+                <div className="mt-0.5 text-slate-600">
+                  Bạn có thể chuyển đổi qua lại giữa vai trò Khách đặt bài và Cộng
+                  tác viên bất cứ lúc nào (khi không có bài đang giữ cọc).
+                </div>
+              </div>
+              <RoleSwitchButton
+                targetRole={user.role === "MENTOR" ? "CLIENT" : "MENTOR"}
+                className="v4-btn-outline v4-btn-sm"
+              />
+            </div>
           )}
 
           <button
@@ -951,7 +937,7 @@ export function AccountSettingsClient({
         </form>
       )}
 
-      {/* TAB 4: DEFAULT BANK & EMAIL NOTIFICATIONS */}
+      {/* TAB 4: DEFAULT BANK & TELEGRAM NOTIFICATIONS */}
       {activeTab === "bank" && (
         <form
           onSubmit={handleSaveBankAndNotif}
@@ -959,7 +945,7 @@ export function AccountSettingsClient({
         >
           <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
             <Bell className="h-4 w-4 text-[#1D4ED8]" />
-            <span>Tài khoản ngân hàng mặc định &amp; Email thông báo</span>
+            <span>Tài khoản ngân hàng mặc định &amp; Thông báo Telegram</span>
           </div>
 
           <NapasBankPicker
@@ -1019,9 +1005,15 @@ export function AccountSettingsClient({
             </div>
 
             <p className="leading-relaxed text-slate-600">
-              Nhận tin nhắn báo ngay trên điện thoại khi đơn có người nhận, có
-              Bản xem trước, yêu cầu chỉnh sửa hoặc nghiệm thu giải ngân — hoạt
-              động song song với Email.
+              AssignMart gửi toàn bộ thông báo nạp/rút tiền, duyệt đơn, nhận
+              đơn, bản xem trước và giải ngân trực tiếp qua{" "}
+              <strong>Telegram cá nhân</strong> (đã tắt thông báo Email để tránh
+              rác hộp thư). Mở Bot, bấm <strong>Start</strong> rồi nhắn đúng
+              Username{" "}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-[#1D4ED8]">
+                {username || user.username || "(chưa đặt)"}
+              </code>{" "}
+              vào khung chat để kích hoạt.
             </p>
 
             {tgInfo.connected ? (
@@ -1058,7 +1050,7 @@ export function AccountSettingsClient({
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>
-                    Mở Telegram {tgInfo.botUsername ? `(@${tgInfo.botUsername})` : ""} &amp; Bấm Start
+                    Mở Telegram {tgInfo.botUsername ? `(@${tgInfo.botUsername})` : ""} &amp; Nhập Username
                   </span>
                 </a>
                 <button
@@ -1072,12 +1064,12 @@ export function AccountSettingsClient({
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  <span>Tôi đã bấm Start — Kiểm tra kết nối</span>
+                  <span>Tôi đã nhắn Username — Kiểm tra kết nối</span>
                 </button>
               </div>
             ) : (
               <div className="rounded-xl bg-white px-3 py-2 text-[11px] text-slate-500">
-                Bot Telegram đang được Quản trị viên kích hoạt. Bạn vẫn nhận đầy đủ thông báo qua Email.
+                Vui lòng đặt Username ở mục <strong>Hồ sơ &amp; Liên hệ</strong> trước để mở liên kết Telegram cá nhân.
               </div>
             )}
 
@@ -1090,33 +1082,14 @@ export function AccountSettingsClient({
               />
               <div>
                 <div className="font-bold text-[#06162D]">
-                  Bật nhận thông báo diễn biến đơn hàng qua Telegram
+                  Bật nhận thông báo diễn biến đơn hàng &amp; ví qua Telegram
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
-                  Có thể tắt/bật bất cứ lúc nào mà không lộ tài khoản Telegram cho người bên kia.
+                  Có thể tắt/bật bất cứ lúc nào mà không lộ tài khoản Telegram cho đối tác.
                 </div>
               </div>
             </label>
           </div>
-
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
-            <input
-              type="checkbox"
-              checked={notifyEmail}
-              onChange={(e) => setNotifyEmail(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded accent-[#1D4ED8]"
-            />
-            <div>
-              <div className="font-bold text-[#06162D]">
-                Gửi Email thông báo khi đơn có người nhận hoặc được Admin giao
-              </div>
-              <div className="mt-0.5 text-slate-600">
-                Nhận thông báo tức thì tới{" "}
-                <strong className="text-[#06162D]">{user.email}</strong> để vào
-                phòng trao đổi kịp thời.
-              </div>
-            </div>
-          </label>
 
           <button
             type="submit"

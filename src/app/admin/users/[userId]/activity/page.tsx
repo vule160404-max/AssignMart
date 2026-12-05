@@ -12,6 +12,12 @@ import {
   UserCheck,
   Wallet,
 } from "lucide-react";
+import { Navbar } from "@/components/forum/Navbar";
+import { Footer } from "@/components/forum/Footer";
+import {
+  ENTRY_TYPE_LABELS,
+  ORDER_STATUS_META,
+} from "@/components/portal/formatters";
 import { getCurrentUser } from "@/lib/auth";
 import { formatVnd } from "@/lib/codes";
 import {
@@ -120,13 +126,16 @@ export default async function AdminUserActivityPage({
 
   const roleLabel =
     audit.user.role === "MENTOR"
-      ? "Chuyên gia (MENTOR)"
+      ? "Cộng tác viên nhận bài"
       : audit.user.role === "ADMIN"
-        ? "Quản trị viên (ADMIN)"
-        : "Khách hàng (CLIENT)";
+        ? "Quản trị viên"
+        : "Khách đặt bài";
 
   return (
-    <div className="wrap space-y-6 py-8">
+    <div className="site-shell flex min-h-screen flex-col">
+      <Navbar initialUser={session} />
+      <main id="main-content" className="flex-1">
+        <div className="wrap space-y-6 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
@@ -304,7 +313,7 @@ export default async function AdminUserActivityPage({
                       #{o.orderCode} — {o.title}
                     </Link>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-700">
-                      {o.status}
+                      {ORDER_STATUS_META[o.status]?.label ?? o.status}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
@@ -344,7 +353,7 @@ export default async function AdminUserActivityPage({
                       #{o.orderCode} — {o.title}
                     </Link>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-700">
-                      {o.status}
+                      {ORDER_STATUS_META[o.status]?.label ?? o.status}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
@@ -411,7 +420,11 @@ export default async function AdminUserActivityPage({
                               : "bg-amber-100 text-amber-800"
                         }`}
                       >
-                        {w.status}
+                        {w.status === "APPROVED_PAID"
+                          ? "Đã chuyển khoản"
+                          : w.status === "REJECTED"
+                            ? "Từ chối & hoàn ví"
+                            : "Đang chờ chuyển khoản"}
                       </span>
                     </td>
                     <td className="py-2.5 font-mono text-[11px] text-slate-500">
@@ -500,17 +513,17 @@ export default async function AdminUserActivityPage({
       <div className="rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
           <ArrowUpRight className="h-4 w-4 text-indigo-600" />
-          <span>Sổ cái kế toán bất biến ({audit.ledgerEntries.length} bút toán gần nhất)</span>
+          <span>Lịch sử cộng trừ số dư chi tiết ({audit.ledgerEntries.length} giao dịch gần nhất)</span>
         </div>
         {audit.ledgerEntries.length === 0 ? (
-          <p className="text-xs italic text-slate-500">Chưa có bút toán nào.</p>
+          <p className="text-xs italic text-slate-500">Chưa có giao dịch số dư nào.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] text-slate-500">
                   <th className="py-2 pr-3">Thời gian</th>
-                  <th className="py-2 pr-3">Loại bút toán</th>
+                  <th className="py-2 pr-3">Nội dung giao dịch</th>
                   <th className="py-2 pr-3">Số tiền</th>
                   <th className="py-2 pr-3">Số dư sau GD</th>
                   <th className="py-2">Ghi chú / Mã đơn</th>
@@ -522,8 +535,8 @@ export default async function AdminUserActivityPage({
                     <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">
                       {formatVnDateTime(entry.createdAt)}
                     </td>
-                    <td className="py-2 pr-3 font-mono text-[11px] font-bold text-[#06162D]">
-                      {entry.entryType}
+                    <td className="py-2 pr-3 text-[11px] font-bold text-[#06162D]">
+                      {ENTRY_TYPE_LABELS[entry.entryType] ?? entry.entryType}
                     </td>
                     <td
                       className={`py-2 pr-3 font-mono font-bold ${
@@ -553,6 +566,9 @@ export default async function AdminUserActivityPage({
           </div>
         )}
       </div>
+        </div>
+      </main>
+      <Footer />
     </div>
   );
 }

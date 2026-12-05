@@ -228,7 +228,7 @@ export function MentorKycClient({
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-700">
-              Chọn ảnh / file bằng cấp (tùy chọn khi dùng thử)
+              Chọn ảnh chụp hoặc tệp PDF bằng cấp / chứng chỉ
             </label>
             <input
               type="file"

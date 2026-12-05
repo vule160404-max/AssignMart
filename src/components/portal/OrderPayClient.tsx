@@ -32,11 +32,7 @@ interface OrderPayState {
 export function OrderPayClient({ initial }: { initial: OrderPayState }) {
   const router = useRouter();
   const [state, setState] = useState<OrderPayState>(initial);
-  const [simAmount, setSimAmount] = useState(
-    String(initial.remainingShortfall || initial.orderAmount)
-  );
-  const [simOpen, setSimOpen] = useState(true);
-  const [busy, setBusy] = useState<"wallet" | "webhook" | null>(null);
+  const [busy, setBusy] = useState<"wallet" | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "warn" | "err";
     text: string;
@@ -59,10 +55,8 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
             ? data.paymentIntent.receivedAmount
             : 0;
         let transitioned = false;
-        let shortfallChanged = false;
         setState((prev) => {
           transitioned = prev.status !== data.order.status;
-          shortfallChanged = prev.remainingShortfall !== nextShortfall;
           return {
             ...prev,
             status: data.order.status,
@@ -76,9 +70,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                 : prev.walletAvailableBalance,
           };
         });
-        if (shortfallChanged) {
-          setSimAmount(String(nextShortfall));
-        }
         if (transitioned) {
           window.dispatchEvent(new Event("uniescrow:wallet-sync"));
           router.refresh();
@@ -114,54 +105,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         type: "ok",
         text: "Đã gửi đủ 100% tiền từ ví của bạn nhờ sàn giữ hộ! Bài đang chờ sàn duyệt để đăng lên bảng tin.",
       });
-      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-      await pollOrderStatus();
-      router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function handleSimulateWebhook() {
-    setFeedback(null);
-    const amount = Number(simAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setFeedback({ type: "err", text: "Số tiền nhập vào phải lớn hơn 0." });
-      return;
-    }
-    setBusy("webhook");
-    try {
-      const res = await fetch("/api/payments/simulate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          paymentCode: state.paymentCode,
-          amount,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFeedback({
-          type: "err",
-          text: data.error || "Không thể giả lập báo nhận tiền.",
-        });
-        return;
-      }
-
-      if (data.status === "MATCHED" || data.status === "OVERPAID") {
-        setFeedback({
-          type: "ok",
-          text:
-            data.status === "OVERPAID"
-              ? "Ngân hàng đã báo nhận đủ tiền (phần tiền chuyển dư đã tự động cất vào ví của bạn)!"
-              : `Ngân hàng đã tự động nhận khớp mã ${state.paymentCode} và giữ hộ đủ 100% tiền bài!`,
-        });
-      } else if (data.status === "UNDERPAID") {
-        setFeedback({
-          type: "warn",
-          text: `Đã nhận ${formatVndClient(amount)} vào ví (chuyển thiếu). Bạn cần chuyển thêm ${formatVndClient(data.remainingShortfall)} để đủ 100% tiền bài.`,
-        });
-      }
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       await pollOrderStatus();
       router.refresh();

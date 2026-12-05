@@ -948,6 +948,95 @@ export async function updateUserProfileAndBankSettings(params: {
   return updated;
 }
 
+export async function switchUserRole(params: {
+  userId: string;
+  role: "CLIENT" | "MENTOR";
+}): Promise<SessionUser> {
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    include: { wallet: true, mentorProfile: true },
+  });
+  if (!user) {
+    throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
+  }
+  if (user.role === "ADMIN") {
+    throw new AuthError(
+      "Tài khoản Quản trị viên có toàn quyền cả hai khu vực, không cần đổi vai trò.",
+      400
+    );
+  }
+
+  const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
+  if (user.role === targetRole) {
+    const current = await getSessionUserById(user.id);
+    if (!current) throw new AuthError("Tài khoản không khả dụng.", 403);
+    return current;
+  }
+
+  if (
+    targetRole === "CLIENT" &&
+    user.wallet &&
+    user.wallet.lockedMentorBond > 0n
+  ) {
+    throw new AuthError(
+      "Bạn đang có bài nhận làm giữ tiền cọc cam kết, vui lòng hoàn tất bài trước khi đổi sang vai trò Khách đặt bài.",
+      409
+    );
+  }
+
+  let nextPublicCode = user.publicCode;
+  if (targetRole === "MENTOR" && !user.publicCode.startsWith("M-")) {
+    nextPublicCode = await generateUniquePublicCode("MENTOR");
+  } else if (targetRole === "CLIENT" && !user.publicCode.startsWith("K-")) {
+    nextPublicCode = await generateUniquePublicCode("CLIENT");
+  }
+
+  const resolvedUsername = user.username ?? user.mentorProfile?.username ?? null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        role: targetRole,
+        publicCode: nextPublicCode,
+        ...(resolvedUsername ? { username: resolvedUsername } : {}),
+      },
+    });
+
+    if (targetRole === "MENTOR") {
+      await tx.mentorProfile.upsert({
+        where: { userId: user.id },
+        update: {
+          ...(resolvedUsername ? { username: resolvedUsername } : {}),
+        },
+        create: {
+          userId: user.id,
+          username: resolvedUsername,
+          verificationStatus: "PENDING",
+          tier: "TIER_1_NOVICE",
+          degreeLevel: "Cử nhân",
+          verifiedBadgeLabel: "Chờ duyệt bằng cấp",
+          specialties: "[]",
+        },
+      });
+    }
+  });
+
+  await recordUserActivity({
+    userId: user.id,
+    actorRole: targetRole,
+    actionType: "USERNAME_SET",
+    title: `Chuyển đổi vai trò sang ${targetRole === "MENTOR" ? "Cộng tác viên nhận bài" : "Khách đặt bài"}`,
+    detail: `Mã mới #${nextPublicCode}${resolvedUsername ? ` — Username @${resolvedUsername}` : ""}`,
+  });
+
+  const updated = await getSessionUserById(user.id);
+  if (!updated) {
+    throw new AuthError("Không thể chuyển đổi vai trò.", 500);
+  }
+  return updated;
+}
+
 export async function switchDemoPersonaByEmail(email: string): Promise<SessionUser> {
   if (
     process.env.NODE_ENV !== "test" ||

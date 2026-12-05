@@ -27,7 +27,12 @@ import {
   Download,
   Code2,
 } from "lucide-react";
-import { formatDateTimeVi, formatVndClient, TIER_LABELS } from "./formatters";
+import {
+  ACADEMIC_LEVEL_LABELS,
+  formatDateTimeVi,
+  formatVndClient,
+  TIER_LABELS,
+} from "./formatters";
 import { IconCushion, PortalPage } from "./PortalHero";
 import { NapasBankPicker } from "./NapasBankPicker";
 import { SeasonCalculatorPanel } from "./SeasonCalculatorPanel";
@@ -155,6 +160,7 @@ interface AdminOverviewData {
   }>;
   pendingWithdrawals: Array<{
     id: string;
+    userId: string;
     withdrawalCode: string | null;
     userAlias: string;
     amount: number;
@@ -821,7 +827,8 @@ export function AdminCommandClient() {
                             Đã nhận {formatVndClient(o.escrowLockedAmount)}
                           </span>
                           <span className="rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                            {o.categoryName} • {o.academicLevel}
+                            {o.categoryName} •{" "}
+                            {ACADEMIC_LEVEL_LABELS[o.academicLevel] ?? o.academicLevel}
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-[#06162D] break-words [overflow-wrap:anywhere]">
@@ -930,7 +937,7 @@ export function AdminCommandClient() {
                                 `assign-${o.orderCode}`,
                                 `/api/admin/orders/${o.orderCode}/assign-mentor`,
                                 { mentorUserId },
-                                `Đã giao đơn #${o.orderCode} & gửi email xác nhận cho Khách hàng và Người làm bài.`
+                                `Đã giao đơn #${o.orderCode} & báo qua Telegram cho Khách hàng và Người làm bài.`
                               );
                             }}
                             className="v4-btn-solid v4-btn-sm"
@@ -1062,7 +1069,7 @@ export function AdminCommandClient() {
                                         `open-assign-${o.orderCode}`,
                                         `/api/admin/orders/${o.orderCode}/assign-mentor`,
                                         { mentorUserId },
-                                        `Đã giao đơn #${o.orderCode} & gửi email xác nhận cho Khách hàng và Người làm bài.`
+                                        `Đã giao đơn #${o.orderCode} & báo qua Telegram cho Khách hàng và Người làm bài.`
                                       );
                                     }}
                                     className="v4-btn-outline v4-btn-sm"
@@ -1335,7 +1342,7 @@ export function AdminCommandClient() {
                           <option value="TIER_2_VERIFIED">
                             Thành viên chính thức (Đặt cọc 15%)
                           </option>
-                          <option value="TIER_3_TRUSTED">
+                          <option value="TIER_3_ELITE">
                             Người làm uy tín cao (Đặt cọc 10%)
                           </option>
                         </select>
@@ -1393,6 +1400,12 @@ export function AdminCommandClient() {
                           Từ chối
                         </button>
                       </div>
+                      <Link
+                        href={`/admin/users/${m.userId}/activity`}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] px-3 py-1.5 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#E5EEFD]"
+                      >
+                        Xem nhật ký hoạt động →
+                      </Link>
                     </div>
                   </div>
                 </div>
@@ -1996,6 +2009,12 @@ export function AdminCommandClient() {
                           <span className="font-semibold text-slate-700">
                             {w.userAlias}
                           </span>
+                          <Link
+                            href={`/admin/users/${w.userId}/activity`}
+                            className="rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-[10.5px] font-bold text-[#1D4ED8] hover:underline"
+                          >
+                            Xem nhật ký hoạt động →
+                          </Link>
                           {w.integrityValid ? (
                             <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
                               ✓ Chống gian lận: Hợp lệ
@@ -2024,7 +2043,7 @@ export function AdminCommandClient() {
 
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-xl bg-[#F3F7FE] px-3 py-1.5 font-semibold text-[#06162D]">
-                            {w.bankName} ({w.bankCode || "NAPAS"}) · STK{" "}
+                            {w.bankName} ({w.bankCode || "Ngân hàng nội địa"}) · STK{" "}
                             <strong className="font-mono">{w.bankAccountNo}</strong>{" "}
                             — {w.bankAccountHolder}
                           </span>
@@ -2312,7 +2331,7 @@ export function AdminCommandClient() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block font-bold text-[#06162D]">
-                      Khóa bí mật chữ ký HMAC (webhookSecret)
+                      Mã bảo mật nhận báo tiền tự động
                     </label>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -2337,7 +2356,7 @@ export function AdminCommandClient() {
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
                   <span className="truncate font-mono text-[11px] text-slate-700">
-                    Endpoint nhận báo tiền: <strong>/api/webhooks/payment</strong>
+                    Đường dẫn nhận báo tiền tự động: <strong>/api/webhooks/payment</strong>
                   </span>
                   <button
                     type="button"
@@ -2476,7 +2495,7 @@ export function AdminCommandClient() {
             <div className="v4-double-bezel-window space-y-4 lg:col-span-6">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#06162D]">
                 <Send className="h-4 w-4 text-[#1D4ED8]" />
-                <span>Telegram Bot Rút Tiền, Email &amp; Google OAuth</span>
+                <span>Telegram Bot Thông Báo &amp; Đăng Nhập Google</span>
               </div>
 
               <div className="space-y-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
@@ -2552,59 +2571,61 @@ export function AdminCommandClient() {
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
-                <div className="font-bold text-[#06162D]">
-                  Cấu hình gửi Email thông báo đơn
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <details className="rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3.5 text-xs">
+                <summary className="cursor-pointer font-bold text-slate-700">
+                  Tùy chọn dự phòng gửi Email (mặc định đã tắt — sàn chỉ báo qua Telegram)
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-semibold text-slate-600">
+                        Khóa Resend API {hasResendApiKey ? "(✓ Đã lưu kín)" : ""}
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={resendApiKey}
+                        onChange={(e) => setResendApiKey(e.target.value)}
+                        placeholder={
+                          hasResendApiKey
+                            ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
+                            : "re_..."
+                        }
+                        className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600">
+                        Địa chỉ gửi đi (nếu bật lại)
+                      </label>
+                      <input
+                        type="text"
+                        value={emailFrom}
+                        onChange={(e) => setEmailFrom(e.target.value)}
+                        placeholder="AssignMart <no-reply@assignmart.forum>"
+                        className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
                   <div>
                     <label className="block font-semibold text-slate-600">
-                      Resend API Key {hasResendApiKey ? "(✓ Đã lưu kín)" : ""}
+                      Đường dẫn Google Apps Script (/exec)
                     </label>
                     <input
-                      type="password"
-                      autoComplete="new-password"
-                      value={resendApiKey}
-                      onChange={(e) => setResendApiKey(e.target.value)}
-                      placeholder={
-                        hasResendApiKey
-                          ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
-                          : "re_..."
-                      }
+                      type="url"
+                      value={emailWebhookUrl}
+                      onChange={(e) => setEmailWebhookUrl(e.target.value)}
+                      placeholder="https://script.google.com/macros/s/.../exec"
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-600">
-                      Email người gửi (From)
-                    </label>
-                    <input
-                      type="text"
-                      value={emailFrom}
-                      onChange={(e) => setEmailFrom(e.target.value)}
-                      placeholder="AssignMart <no-reply@assignmart.forum>"
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs"
-                    />
-                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-600">
-                    Google Apps Script Web App URL (dùng chung gửi Email &amp; nhận thông báo điện thoại)
-                  </label>
-                  <input
-                    type="url"
-                    value={emailWebhookUrl}
-                    onChange={(e) => setEmailWebhookUrl(e.target.value)}
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
-                  />
-                </div>
-              </div>
+              </details>
 
               <div className="rounded-xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-[#06162D]">
-                    Đăng nhập bằng Google (OAuth 2.0)
+                    Đăng nhập bằng tài khoản Google
                   </span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
@@ -2677,8 +2698,14 @@ export function AdminCommandClient() {
                           {formatDateTimeVi(log.createdAt)}
                         </td>
                         <td className="px-5 py-2.5 whitespace-nowrap">
-                          <span className="rounded-full bg-[#EEF2FC] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#1D4ED8]">
-                            {log.channel}
+                          <span className="rounded-full bg-[#EEF2FC] px-2 py-0.5 text-[10.5px] font-bold text-[#1D4ED8]">
+                            {log.channel === "TELEGRAM"
+                              ? "Telegram"
+                              : log.channel === "SECURITY"
+                                ? "An toàn"
+                                : log.channel === "EMAIL"
+                                  ? "Email"
+                                  : log.channel}
                           </span>{" "}
                           <span className="text-[11px] text-slate-500">
                             {log.eventType}
@@ -2705,7 +2732,11 @@ export function AdminCommandClient() {
                                   : "bg-slate-100 text-slate-700"
                             }`}
                           >
-                            {log.status}
+                            {log.status === "SENT"
+                              ? "Đã gửi"
+                              : log.status === "FAILED"
+                                ? "Gửi lỗi"
+                                : "Đã lưu nhật ký"}
                           </span>
                         </td>
                       </tr>

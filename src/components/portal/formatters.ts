@@ -96,7 +96,9 @@ export const ENTRY_TYPE_LABELS: Record<string, string> = {
   INCIDENT_FUND: "Quỹ dự phòng bảo vệ giao dịch",
   COMPENSATION_CREDIT: "Tiền đền bù trễ hẹn",
   WITHDRAWAL: "Rút tiền về ngân hàng",
+  WITHDRAWAL_REQUEST: "Gửi yêu cầu rút tiền về ngân hàng",
   WITHDRAWAL_REFUND: "Hoàn lại tiền lệnh rút bị từ chối",
+  WITHDRAWAL_REJECT_REFUND: "Hoàn lại tiền yêu cầu rút bị từ chối",
 };
 
 /** Progress ring data for an order status (V4 board status indicator). */

@@ -59,6 +59,8 @@ function translateEntryType(entryType: string): string {
     IN_HOUSE_REVENUE: "Hoàn tất đơn do đội ngũ sàn thực hiện",
     COMPENSATION_CREDIT: "Bồi thường trễ hẹn cho khách đặt bài",
     WITHDRAWAL: "Rút tiền từ ví về ngân hàng",
+    WITHDRAWAL_REQUEST: "Gửi yêu cầu rút tiền về ngân hàng",
+    WITHDRAWAL_REJECT_REFUND: "Hoàn lại tiền yêu cầu rút bị từ chối",
   };
   return map[entryType] ?? "Cập nhật giao dịch";
 }

@@ -35,9 +35,9 @@ export default async function AdminPortalLayout({
               Trang này chỉ dành cho Quản trị viên sàn
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Tài khoản hiện tại của bạn ({user.displayAlias}) chưa có quyền quản trị.
-              Hãy chọn <strong>Quản trị viên (#M-001)</strong> trên thanh chuyển tài khoản
-              nhanh ở góc trên để vào bảng điều khiển.
+              Khu vực này chỉ dành riêng cho tài khoản Quản trị viên hệ thống.
+              Tài khoản hiện tại của bạn ({user.displayAlias}) không có quyền
+              truy cập bảng điều khiển quản trị.
             </p>
             <div className="mt-6 flex justify-center gap-3">
               <Link

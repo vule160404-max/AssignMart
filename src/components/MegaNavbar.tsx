@@ -12,6 +12,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AmIcon, AssignMartBrand } from "@/components/icons/AmIcon";
+import { RoleSwitchButton } from "@/components/portal/RoleSwitchButton";
 import {
   MEGA_MENU_GROUPS,
   MEGA_MENU_ORDER,
@@ -223,8 +224,11 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
 
   const currentMegaGroup = activeMega ? MEGA_MENU_GROUPS[activeMega] : null;
   const cleanCode = currentUser ? stripLeadingHash(currentUser.publicCode) : "";
-  const mentorUsername =
-    currentUser?.mentorUsername ?? currentUser?.mentorProfile?.username ?? null;
+  const activeUsername =
+    currentUser?.username ??
+    currentUser?.mentorUsername ??
+    currentUser?.mentorProfile?.username ??
+    null;
   const isSettingsActive = pathname === "/settings";
   const ownPortal =
     currentUser && currentUser.role in PORTAL_LINKS
@@ -371,8 +375,8 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       aria-expanded={sessionMenuOpen}
                       aria-haspopup="menu"
                       title={
-                        mentorUsername
-                          ? `@${mentorUsername} · #${cleanCode}`
+                        activeUsername
+                          ? `@${activeUsername} · #${cleanCode}`
                           : `#${cleanCode}`
                       }
                       onMouseEnter={closeMegaImmediate}
@@ -381,9 +385,9 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                     >
                       <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#12489B]" />
                       <span className="font-mono">#{cleanCode}</span>
-                      {currentUser.role === "MENTOR" && mentorUsername && (
+                      {activeUsername && (
                         <span className="hidden rounded-full bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8] xl:inline">
-                          @{mentorUsername}
+                          @{activeUsername}
                         </span>
                       )}
                       <span aria-hidden="true" className="text-slate-400">
@@ -467,9 +471,9 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           <span className="truncate text-xs font-bold text-[#0B2559]">
                             {currentUser.displayAlias}
                           </span>
-                          {mentorUsername && (
+                          {activeUsername && (
                             <span className="shrink-0 rounded-full border border-[#12489B]/15 bg-[#F3F7FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
-                              @{mentorUsername}
+                              @{activeUsername}
                             </span>
                           )}
                         </div>
@@ -497,6 +501,25 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             <Settings className="h-3.5 w-3.5 shrink-0" />
                             <span>Cài đặt &amp; Rút tiền</span>
                           </Link>
+                        </div>
+                      )}
+
+                      {currentUser.role !== "ADMIN" && (
+                        <div className="mt-2 border-t border-slate-100 pt-2">
+                          <RoleSwitchButton
+                            targetRole={
+                              currentUser.role === "MENTOR"
+                                ? "CLIENT"
+                                : "MENTOR"
+                            }
+                            label={
+                              currentUser.role === "MENTOR"
+                                ? "Đổi sang Khách đặt bài (#K)"
+                                : "Đổi sang Cộng tác viên (#M)"
+                            }
+                            onSwitched={closeAllMenus}
+                            className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-1.5 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#F3F7FE]"
+                          />
                         </div>
                       )}
                     </div>
@@ -671,9 +694,9 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                     <span className="truncate text-xs font-bold text-[#0B2559]">
                       {currentUser.displayAlias} (#{cleanCode})
                     </span>
-                    {mentorUsername && (
+                    {activeUsername && (
                       <span className="rounded-full border border-[#12489B]/15 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8]">
-                        @{mentorUsername}
+                        @{activeUsername}
                       </span>
                     )}
                   </div>
@@ -693,16 +716,32 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                 )}
               </div>
 
-              <Link
-                href="/settings?tab=withdraw"
-                title="Cài đặt tài khoản & Rút tiền"
-                aria-label="Cài đặt tài khoản & Rút tiền"
-                onClick={closeAllMenus}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#12489B]/25 bg-white px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors duration-150 hover:border-[#1D4ED8] hover:bg-[#E8F1FE] hover:text-[#1D4ED8]"
-              >
-                <Settings className="h-3.5 w-3.5 shrink-0" />
-                <span>Cài đặt &amp; Rút tiền</span>
-              </Link>
+              <div className="grid grid-cols-1 gap-1.5">
+                <Link
+                  href="/settings?tab=withdraw"
+                  title="Cài đặt tài khoản & Rút tiền"
+                  aria-label="Cài đặt tài khoản & Rút tiền"
+                  onClick={closeAllMenus}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#12489B]/25 bg-white px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors duration-150 hover:border-[#1D4ED8] hover:bg-[#E8F1FE] hover:text-[#1D4ED8]"
+                >
+                  <Settings className="h-3.5 w-3.5 shrink-0" />
+                  <span>Cài đặt &amp; Rút tiền</span>
+                </Link>
+                {currentUser.role !== "ADMIN" && (
+                  <RoleSwitchButton
+                    targetRole={
+                      currentUser.role === "MENTOR" ? "CLIENT" : "MENTOR"
+                    }
+                    label={
+                      currentUser.role === "MENTOR"
+                        ? "Đổi sang Khách đặt bài (#K)"
+                        : "Đổi sang Cộng tác viên (#M)"
+                    }
+                    onSwitched={closeAllMenus}
+                    className="w-full rounded-lg border border-[#DCE5FA] bg-white px-3 py-2 text-xs font-bold text-[#1D4ED8]"
+                  />
+                )}
+              </div>
             </div>
           )}
 

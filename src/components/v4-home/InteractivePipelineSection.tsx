@@ -97,7 +97,7 @@ export function computePipelineForOrder(
       {
         stepCode: "BƯỚC 04 · XEM TRƯỚC & MỞ KHÓA",
         badge: "GIẢI NGÂN TỰ ĐỘNG",
-        summary: `Ưng bản thảo mở khóa -> Người làm nhận về ${formatVnd(workerTotalPayoutVnd)}`,
+        summary: `Ưng bản thảo mở khóa → Người làm nhận về ${formatVnd(workerTotalPayoutVnd)}`,
       },
     ],
   };

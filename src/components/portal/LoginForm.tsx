@@ -40,7 +40,7 @@ export function LoginForm({
       <div className="auth-card space-y-5">
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F7FE] px-3 py-1 text-[11px] font-bold text-[#1D4ED8] ring-1 ring-[#1D4ED8]/20">
           <ShieldCheck className="h-3.5 w-3.5" />
-          <span>XÁC THỰC GOOGLE OAUTH 2.0 DUY NHẤT</span>
+          <span>ĐĂNG NHẬP AN TOÀN BẰNG GOOGLE</span>
         </div>
 
         <div className="auth-head">
@@ -70,13 +70,11 @@ export function LoginForm({
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <div className="font-bold">
-                  Hệ thống đang chờ cấu hình khóa Google OAuth
+                  Chức năng đăng nhập Google đang được bảo trì cấu hình
                 </div>
                 <p className="mt-1 leading-relaxed text-amber-900">
-                  Quản trị viên cần thiết lập{" "}
-                  <code className="font-mono">GOOGLE_CLIENT_ID</code> và{" "}
-                  <code className="font-mono">GOOGLE_CLIENT_SECRET</code> trên
-                  máy chủ.
+                  Quản trị viên đang hoàn tất kết nối đăng nhập Google cho hệ
+                  thống, vui lòng thử lại sau ít phút.
                 </p>
               </div>
             </div>
@@ -184,7 +182,7 @@ export function LoginForm({
               02.
             </span>
             <div>
-              <strong>Chặn rò rỉ dữ liệu tự động (DLP)</strong>
+              <strong>Tự động chặn lộ số điện thoại &amp; liên hệ riêng</strong>
               <p>
                 Tin nhắn hoặc tệp chứa SĐT, Zalo, Facebook cá nhân bị chặn tự
                 động trong phòng trao đổi.

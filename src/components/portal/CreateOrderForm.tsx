@@ -79,7 +79,7 @@ export function CreateOrderForm({
         title: "Đăng bài nhờ hỗ trợ,",
         accent: "mất 0đ phí đăng.",
         description:
-          "Nhập yêu cầu và mức chi phí bạn muốn trả. Ở bước 2, bạn gửi tiền để sàn giữ hộ — chỉ trả cho người làm khi bạn đã  ưng bài.",
+          "Nhập yêu cầu và mức chi phí bạn muốn trả (từ 50.000đ). Ở bước 2, bạn gửi tiền để sàn giữ hộ — chỉ trả cho người làm khi bạn đã ưng ý bài làm.",
       }}
       className=""
     >

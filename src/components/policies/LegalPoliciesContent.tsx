@@ -115,18 +115,19 @@ export function LegalPoliciesContent({
             </p>
             <p>
               <strong>1.2. Độc lập quan hệ pháp lý:</strong> AssignMart không phải cơ sở giáo dục,
-              không cấp văn bằng/chứng chỉ và không phải người sử dụng lao động của các Chuyên gia
-              (Mentor). Mọi Chuyên gia tham gia nền tảng là đối tác cung cấp dịch vụ tư vấn độc lập,
+              không cấp văn bằng/chứng chỉ và không phải người sử dụng lao động của các Cộng tác
+              viên. Mọi Cộng tác viên tham gia nền tảng là đối tác cung cấp dịch vụ tư vấn độc lập,
               tự chịu trách nhiệm về chất lượng chuyên môn và nghĩa vụ thuế cá nhân (nếu có) theo quy
               định pháp luật hiện hành.
             </p>
             <p>
-              <strong>1.3. Điều kiện tài khoản &amp; Xác thực Google duy nhất:</strong> Người dùng phải
-              từ đủ 18 tuổi (hoặc có sự đồng ý của người đại diện hợp pháp theo Bộ luật Dân sự 2015).
-              Nền tảng áp dụng phương thức đăng nhập duy nhất qua <strong>Google OAuth 2.0</strong> và
-              yêu cầu thiết lập một <strong>Username</strong> duy nhất trên web trước khi giao dịch
-              hoặc kết nối Telegram thông báo. Người dùng chịu hoàn toàn trách nhiệm đối với mọi thao
-              tác phát sinh từ tài khoản Google của mình.
+              <strong>1.3. Điều kiện tài khoản &amp; Đăng nhập Google duy nhất:</strong> Người dùng
+              phải từ đủ 18 tuổi (hoặc có sự đồng ý của người đại diện hợp pháp theo Bộ luật Dân sự
+              2015). Nền tảng áp dụng phương thức đăng nhập duy nhất qua{" "}
+              <strong>tài khoản Google chính chủ (không dùng mật khẩu riêng)</strong> và yêu cầu
+              thiết lập một <strong>Username</strong> duy nhất trên web trước khi giao dịch hoặc kết
+              nối Telegram thông báo. Người dùng chịu hoàn toàn trách nhiệm đối với mọi thao tác phát
+              sinh từ tài khoản Google của mình.
             </p>
           </div>
         </article>
@@ -144,20 +145,21 @@ export function LegalPoliciesContent({
           </div>
           <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-700">
             <p>
-              <strong>2.1. Mục đích tham khảo &amp; hướng dẫn (Study Reference Only):</strong> Toàn bộ
-              tài liệu, bài phân tích mẫu, dàn ý nghiên cứu, mã nguồn minh họa, hướng dẫn xử lý số liệu
-              thống kê (SPSS, Stata, R, Python...) hoặc góp ý biên tập được chia sẻ trên AssignMart đều
-              chỉ mang tính chất <strong>Tài liệu học tập tham khảo và Hướng dẫn phương pháp</strong>,
-              nhằm hỗ trợ người học hiểu bản chất vấn đề và tự hoàn thiện bài tập của bản thân.
+              <strong>2.1. Chỉ dùng làm tài liệu tham khảo &amp; hướng dẫn cách làm:</strong> Toàn
+              bộ tài liệu, bài phân tích mẫu, dàn ý nghiên cứu, mã nguồn minh họa, hướng dẫn xử lý số
+              liệu thống kê (SPSS, Stata, R, Python...) hoặc góp ý biên tập được chia sẻ trên
+              AssignMart đều chỉ mang tính chất{" "}
+              <strong>Tài liệu học tập tham khảo và Hướng dẫn phương pháp</strong>, nhằm hỗ trợ người
+              học hiểu bản chất vấn đề và tự hoàn thiện bài tập của bản thân.
             </p>
             <p>
               <strong>2.2. Các hành vi bị nghiêm cấm tuyệt đối:</strong> AssignMart từ chối cung cấp
-              hạ tầng và có quyền hủy đơn, khóa tài khoản vĩnh viễn đối với mọi yêu cầu liên quan đến:
+              dịch vụ và có quyền hủy đơn, khóa tài khoản vĩnh viễn đối với mọi yêu cầu liên quan đến:
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                Thi hộ, làm bài kiểm tra trực tuyến theo thời gian thực (real-time exam proctoring bypass)
-                hoặc giả mạo danh tính thí sinh/sinh viên;
+                Thi hộ, làm hộ bài kiểm tra trực tuyến đang diễn ra hoặc giả mạo danh tính thí sinh/sinh
+                viên;
               </li>
               <li>
                 Làm giả, chỉnh sửa trái phép văn bằng, bảng điểm, giấy xác nhận của cơ sở đào tạo hoặc
@@ -188,34 +190,34 @@ export function LegalPoliciesContent({
           <div className="flex items-center gap-2.5 text-[#1D4ED8]">
             <ShieldCheck className="h-5 w-5 shrink-0" />
             <h2 className="text-lg font-extrabold text-[#06162D]">
-              3. Chính sách Bảo mật Thông tin (Privacy Policy)
+              3. Chính sách Bảo mật Thông tin
             </h2>
           </div>
           <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-700">
             <p>
               <strong>3.1. Nguyên tắc Ẩn danh Hai chiều:</strong> Danh tính thật (Email Google, Họ tên,
-              Số điện thoại, Số tài khoản ngân hàng) được cách ly hoàn toàn khỏi giao diện công khai và
-              phòng trao đổi. Khách hàng và Chuyên gia chỉ nhìn thấy nhau thông qua mã ẩn danh (
-              <code>#K-xxxx</code>, <code>#M-xxxx</code>) và <code>@username</code> tự chọn.
+              Số điện thoại, Số tài khoản ngân hàng) được tách biệt hoàn toàn khỏi giao diện công khai
+              và phòng trao đổi. Khách đặt bài và Cộng tác viên chỉ nhìn thấy nhau thông qua mã ẩn
+              danh (<code>#K-xxxx</code>, <code>#M-xxxx</code>) và <code>@username</code> tự chọn.
             </p>
             <p>
-              <strong>3.2. Biện pháp Bảo vệ Kỹ thuật:</strong>
+              <strong>3.2. Biện pháp Bảo vệ Tài khoản:</strong>
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <strong>Không lưu trữ mật khẩu người dùng:</strong> Mọi phiên đăng nhập được ủy quyền
-                trực tiếp qua giao thức bảo mật <strong>Google OAuth 2.0</strong> và lưu bằng Cookie
-                phiên <code>HttpOnly</code> có chữ ký mật mã HMAC-SHA256.
+                <strong>Không lưu trữ mật khẩu người dùng:</strong> Mọi lượt đăng nhập đều xác thực
+                trực tiếp qua <strong>tài khoản Google chính chủ</strong> và lưu bằng phiên đăng nhập
+                mã hóa bảo mật phía máy chủ.
               </li>
               <li>
-                <strong>Bộ lọc chống rò rỉ dữ liệu tự động (DLP):</strong> Hệ thống tự động phát hiện và
-                chặn tin nhắn/tệp tin chứa số điện thoại, tài khoản Zalo, Facebook, Email cá nhân trong
-                phòng làm việc để ngăn lộ danh tính và tránh giao dịch ngoài vùng bảo vệ.
+                <strong>Hệ thống tự động che và chặn thông tin liên hệ cá nhân:</strong> Tin nhắn hoặc
+                tệp tin chứa số điện thoại, tài khoản Zalo, Facebook, Email cá nhân trong phòng làm
+                việc sẽ tự động bị chặn để tránh lộ danh tính và tránh giao dịch ngoài vùng bảo vệ.
               </li>
               <li>
                 <strong>Bảo mật kênh thông báo Telegram:</strong> Thông báo biến động đơn hàng và số dư
-                chỉ gửi 1-1 tới tài khoản Telegram đã xác thực khớp với <code>username</code> trên web;
-                nền tảng không gửi email rác hoặc chia sẻ danh sách liên hệ ra bên ngoài.
+                chỉ gửi riêng 1-1 tới tài khoản Telegram đã nhập khớp với <code>username</code> trên
+                web; nền tảng không gửi email rác hay chia sẻ danh sách liên hệ ra bên ngoài.
               </li>
             </ul>
           </div>
@@ -234,17 +236,17 @@ export function LegalPoliciesContent({
           </div>
           <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-700">
             <p>
-              <strong>4.1. Nguyên tắc thu thập tối thiểu (Data Minimization):</strong> AssignMart chỉ
-              thu thập đúng nhóm dữ liệu cần thiết để vận hành an toàn và phòng chống gian lận:
+              <strong>4.1. Nguyên tắc chỉ thu thập thông tin thật sự cần thiết:</strong> AssignMart
+              chỉ thu thập đúng nhóm thông tin tối thiểu để vận hành an toàn và chống gian lận:
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <strong>Dữ liệu định danh cơ bản:</strong> Địa chỉ Email Google, Google Subject ID, ảnh
-                đại diện (do Google cấp khi bạn bấm Đồng ý đăng nhập), Username ẩn danh do bạn tự đặt và
+                <strong>Thông tin định danh cơ bản:</strong> Địa chỉ Email Google, mã tài khoản Google,
+                ảnh đại diện (khi bạn đồng ý đăng nhập bằng Google), Username ẩn danh do bạn tự đặt và
                 Số điện thoại liên hệ (chỉ Quản trị viên sử dụng khi xử lý sự cố/xác minh rút tiền).
               </li>
               <li>
-                <strong>Dữ liệu thông báo tự nguyện:</strong> Telegram Chat ID và Telegram Username (chỉ
+                <strong>Thông tin nhận thông báo tự nguyện:</strong> Tài khoản Telegram liên kết (chỉ
                 được ghi nhận khi bạn chủ động mở <code>@AssignMart_Bot</code>, bấm Start và nhập đúng
                 Username web của mình).
               </li>
@@ -296,16 +298,17 @@ export function LegalPoliciesContent({
               tử cho hàng hóa, dịch vụ của bên thứ ba ngoài phạm vi AssignMart.
             </p>
             <p>
-              <strong>5.2. Bản chất số dư tài khoản:</strong> Số dư ghi nhận trên tài khoản thành viên là{" "}
-              <strong>Hạn mức Tạm ứng Dịch vụ nội bộ (Prepaid Service Credit)</strong> được thanh toán
-              trước thông qua chuyển khoản ngân hàng hợp lệ (VietQR) nhằm bảo chứng cam kết thực hiện
-              giao dịch tư vấn học thuật giữa Người đặt yêu cầu và Chuyên gia trên AssignMart.
+              <strong>5.2. Bản chất số dư tài khoản:</strong> Số dư hiển thị trên tài khoản thành viên
+              là <strong>số dư trả trước chỉ dùng đặt bài trên sàn</strong>, được nạp thông qua chuyển
+              khoản ngân hàng hợp lệ (VietQR) nhằm bảo chứng cam kết thực hiện giao dịch tư vấn học
+              thuật giữa Khách đặt bài và Cộng tác viên trên AssignMart.
             </p>
             <p>
-              <strong>5.3. Đối soát chống gian lận 6 lớp:</strong> Mọi biến động nạp, khóa tạm giữ, giải
-              ngân thù lao và hoàn/rút số dư đều được ghi nhận bằng bút toán bất biến trên sổ cái kế
-              toán và bảo vệ bằng chữ ký toàn vẹn HMAC-SHA256. Mọi hành vi lợi dụng lỗi kỹ thuật, rửa
-              tiền hoặc tạo giao dịch ảo đều bị tự động đóng băng để kiểm tra.
+              <strong>5.3. Đối chiếu chống gian lận tự động:</strong> Mọi biến động nạp tiền, khóa tạm
+              giữ, giải ngân thù lao và hoàn/rút số dư đều được ghi vào{" "}
+              <strong>lịch sử giao dịch lưu cố định không thể chỉnh sửa</strong> và tự động đối chiếu
+              chống gian lận. Mọi hành vi lợi dụng lỗi kỹ thuật, rửa tiền hoặc tạo giao dịch ảo đều bị
+              tự động đóng băng để kiểm tra.
             </p>
           </div>
         </article>
@@ -339,27 +342,27 @@ export function LegalPoliciesContent({
               </li>
             </ul>
             <p>
-              <strong>6.2. Quy trình Nghiệm thu &amp; Thời hạn 72 giờ:</strong> Khi Chuyên gia tải lên
-              bản xem trước có dấu mờ (watermark), Khách hàng có tối đa <strong>72 giờ</strong> để kiểm
+              <strong>6.2. Quy trình Nghiệm thu &amp; Thời hạn 72 giờ:</strong> Khi Cộng tác viên tải
+              lên bản xem trước có dấu mờ bảo vệ, Khách hàng có tối đa <strong>72 giờ</strong> để kiểm
               tra đối chiếu với đề bài ban đầu, bấm <strong>Yêu cầu chỉnh sửa miễn phí</strong> (nếu còn
               thiếu/sai so với mô tả gốc) hoặc bấm <strong>Nghiệm thu mở khóa tài liệu gốc</strong>. Sau
               72 giờ không có phản hồi hay khiếu nại, hệ thống tự động hoàn tất nghiệm thu và giải ngân
-              thù lao cho Chuyên gia. Khi giao dịch đã nghiệm thu và mở khóa tệp gốc, giao dịch được xem
-              là hoàn tất không hủy ngang (trừ trường hợp phát hiện gian lận nghiêm trọng trong thời hạn
-              bảo hành kỹ thuật).
+              thù lao cho Cộng tác viên. Khi giao dịch đã nghiệm thu và mở khóa tệp gốc, giao dịch được
+              xem là hoàn tất không hủy ngang (trừ trường hợp phát hiện gian lận nghiêm trọng trong thời
+              hạn bảo hành kỹ thuật).
             </p>
             <p>
               <strong>6.3. Phân xử tranh chấp độc lập:</strong> Khi một trong hai bên mở Khiếu nại, toàn
               bộ khoản tạm giữ và cọc trách nhiệm sẽ được phong tỏa an toàn. Ban Điều Phối AssignMart
               xem xét <strong>duy nhất bằng chứng trao đổi và tệp tin lưu tại Phòng làm việc nội bộ</strong>{" "}
               (không chấp nhận bằng chứng trao đổi ngoài sàn) để ra phán quyết cuối cùng trong 24–72 giờ
-              theo 3 hình thức: (a) Hoàn 100% cho Khách; (b) Giải ngân 100% cho Chuyên gia; hoặc (c) Chia
-              tỷ lệ tương ứng khối lượng đã hoàn thành thực tế.
+              theo 3 hình thức: (a) Hoàn 100% cho Khách; (b) Giải ngân 100% cho Cộng tác viên; hoặc (c)
+              Chia tỷ lệ tương ứng khối lượng đã hoàn thành thực tế.
             </p>
             <p>
               <strong>6.4. Hoàn/Rút số dư khả dụng về tài khoản ngân hàng:</strong> Thành viên có quyền
               tạo lệnh rút/hoàn số dư khả dụng hợp lệ (tối thiểu 50.000đ/lần) về tài khoản ngân hàng nội
-              địa thuộc hệ thống NAPAS. Thời gian đối soát và chuyển khoản dự kiến từ{" "}
+              địa Việt Nam. Thời gian đối chiếu và chuyển khoản dự kiến từ{" "}
               <strong>15 phút đến 24 giờ làm việc</strong>.
             </p>
           </div>
@@ -384,27 +387,25 @@ export function LegalPoliciesContent({
               quyết định học vụ nào từ nhà trường, giảng viên hoặc hội đồng chấm điểm của bên thứ ba.
             </p>
             <p>
-              <strong>7.2. Cơ chế Miễn trừ Trung gian &amp; Gỡ bỏ Vi phạm (Notice &amp; Takedown):</strong>{" "}
-              Người dùng và Chuyên gia tự chịu trách nhiệm pháp lý đối với tính hợp pháp và bản quyền của
-              mọi văn bản, dữ liệu, hình ảnh do mình tải lên. AssignMart không thể kiểm duyệt toàn diện
-              bản quyền nguồn gốc của mọi tài liệu riêng tư; tuy nhiên, ngay khi nhận được thông báo hợp
-              lệ về nội dung xâm phạm bản quyền hoặc vi phạm pháp luật gửi tới{" "}
-              <code>vule160404@gmail.com</code>, AssignMart cam kết xác minh và gỡ bỏ trong vòng{" "}
-              <strong>24–48 giờ</strong>.
+              <strong>7.2. Cơ chế Tiếp nhận Phản ánh &amp; Gỡ bỏ Nội dung Vi phạm:</strong> Người dùng
+              và Cộng tác viên tự chịu trách nhiệm pháp lý đối với tính hợp pháp và bản quyền của mọi
+              văn bản, dữ liệu, hình ảnh do mình tải lên. Ngay khi nhận được thông báo hợp lệ về nội
+              dung xâm phạm bản quyền hoặc vi phạm pháp luật gửi tới <code>vule160404@gmail.com</code>,
+              AssignMart cam kết xác minh và gỡ bỏ trong vòng <strong>24–48 giờ</strong>.
             </p>
             <p>
               <strong>7.3. Miễn trừ giao dịch ngoài sàn:</strong> Mọi thỏa thuận, chuyển khoản trực tiếp
-              hoặc trao đổi thông tin liên hệ diễn ra bên ngoài hạ tầng AssignMart đều nằm hoàn toàn ngoài
-              phạm vi kiểm soát và miễn trừ mọi trách nhiệm bảo vệ, hoàn tiền hay giải quyết tranh chấp
-              của AssignMart.
+              hoặc trao đổi thông tin liên hệ diễn ra bên ngoài AssignMart đều nằm hoàn toàn ngoài phạm
+              vi kiểm soát và miễn trừ mọi trách nhiệm bảo vệ, hoàn tiền hay giải quyết tranh chấp của
+              AssignMart.
             </p>
             <p>
               <strong>7.4. Sự kiện bất khả kháng &amp; Giới hạn trách nhiệm dân sự:</strong> AssignMart
               được miễn trừ trách nhiệm đối với các gián đoạn tạm thời do sự kiện bất khả kháng (ngân
-              hàng/NAPAS bảo trì, đứt cáp quang, gián đoạn dịch vụ Google OAuth hoặc Telegram Bot API).
-              Trong mọi trường hợp phát sinh trách nhiệm bồi thường theo phán quyết có hiệu lực, tổng
-              mức trách nhiệm tài chính tối đa của AssignMart không vượt quá tổng khoản phí dịch vụ nền
-              tảng mà AssignMart đã thu thực tế từ giao dịch trực tiếp phát sinh khiếu nại đó.
+              hàng bảo trì, đứt cáp quang, gián đoạn dịch vụ Google hoặc Telegram). Trong mọi trường hợp
+              phát sinh trách nhiệm bồi thường theo phán quyết có hiệu lực, tổng mức trách nhiệm tài
+              chính tối đa của AssignMart không vượt quá tổng khoản phí dịch vụ nền tảng mà AssignMart
+              đã thu thực tế từ giao dịch trực tiếp phát sinh khiếu nại đó.
             </p>
           </div>
         </article>
@@ -422,11 +423,10 @@ export function LegalPoliciesContent({
           </div>
           <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-700">
             <p>
-              <strong>8.1. Cookie thiết yếu duy nhất:</strong> AssignMart chỉ lưu duy nhất Cookie phiên
-              kỹ thuật thiết yếu (<code>uniescrow_session</code>, gắn cờ bảo mật <code>HttpOnly</code>{" "}
-              và chữ ký mật mã HMAC) để duy trì trạng thái đăng nhập Google của bạn. Nền tảng{" "}
-              <strong>không sử dụng Cookie quảng cáo</strong> hay trình theo dõi hành vi bán dữ liệu của
-              bên thứ ba.
+              <strong>8.1. Cookie duy trì đăng nhập duy nhất:</strong> AssignMart chỉ lưu duy nhất 1
+              cookie phiên đăng nhập bảo mật phía máy chủ để ghi nhớ trạng thái đăng nhập Google của
+              bạn. Nền tảng <strong>không sử dụng Cookie quảng cáo</strong> hay trình theo dõi hành vi
+              bán dữ liệu của bên thứ ba.
             </p>
             <p>
               <strong>8.2. Nhật ký Hoạt động Minh bạch:</strong> Nhằm ngăn chặn hành vi rửa tiền, gian
