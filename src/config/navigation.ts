@@ -1,5 +1,5 @@
 /**
- * AssignMart V4 navigation map (ported from AssignMarket-main), wired to the live app:
+ * AssignMart V4 navigation map, wired to the live app:
  *  - Login CTAs point to `/login` (query preserved, e.g. `/login?vai-tro=khach-thue`).
  *  - "Đăng bài ngay" points straight to the client order composer `/client/orders/new`.
  *  - `/sanh-don` stays (rendered as the live DB board by the public route group).
@@ -37,7 +37,7 @@ export type NavIconName =
   | "menu-bars"
   | "close-x";
 
-/** Alias kept so code ported verbatim from AssignMarket-main keeps compiling. */
+/** Alias kept for AssignMart V4 icon components. */
 export type AmIconName = NavIconName;
 
 export type MegaMenuKey = "tinh-nang" | "giai-phap" | "ve-san";

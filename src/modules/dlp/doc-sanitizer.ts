@@ -134,7 +134,7 @@ function sanitizeAppXml(xmlContent: string): string {
     for (const field of APP_PERSONAL_FIELDS) {
       delete props[field];
     }
-    props.Application = "UniEscrow Sanitized";
+    props.Application = "AssignMart Sanitized";
   }
 
   const builder = new XMLBuilder({
@@ -209,7 +209,7 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
     if (entry) {
       const content = await entry.async("string");
       if (content.includes("w:author=")) {
-        zip.file(xmlPath, content.replace(/w:author="[^"]*"/g, 'w:author="UniEscrow"'));
+        zip.file(xmlPath, content.replace(/w:author="[^"]*"/g, 'w:author="AssignMart"'));
       }
     }
   }
@@ -234,7 +234,7 @@ async function sanitizePdfBuffer(buffer: Buffer, safeBase: string): Promise<Buff
 
   pdfDoc.setAuthor("");
   pdfDoc.setCreator("");
-  pdfDoc.setProducer("UniEscrow Sanitized");
+  pdfDoc.setProducer("AssignMart Sanitized");
   pdfDoc.setTitle(safeBase);
   pdfDoc.setSubject("");
   pdfDoc.setKeywords([]);
@@ -447,7 +447,7 @@ export async function generateWatermarkedPdfPreview(
 
   const kind = resolveDocumentKind(mimeTypeOrExt) ?? "txt";
   const safeOrderCode = toSafeAscii(orderCode) || "UE-ORDER";
-  const watermarkText = `UNIESCROW PREVIEW - CHUA NGHIEM THU - ${safeOrderCode}`;
+  const watermarkText = `ASSIGNMART PREVIEW - CHUA NGHIEM THU - ${safeOrderCode}`;
 
   if (kind === "pdf") {
     let pdfDoc: PDFDocument;
@@ -463,7 +463,7 @@ export async function generateWatermarkedPdfPreview(
 
     pdfDoc.setAuthor("");
     pdfDoc.setCreator("");
-    pdfDoc.setProducer("UniEscrow Watermarked Preview");
+    pdfDoc.setProducer("AssignMart Watermarked Preview");
     pdfDoc.setTitle(`Preview - ${safeOrderCode}`);
 
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -479,7 +479,7 @@ export async function generateWatermarkedPdfPreview(
   const previewDoc = await PDFDocument.create();
   previewDoc.setAuthor("");
   previewDoc.setCreator("");
-  previewDoc.setProducer("UniEscrow Watermarked Preview");
+  previewDoc.setProducer("AssignMart Watermarked Preview");
   previewDoc.setTitle(`Preview - ${safeOrderCode}`);
 
   const regularFont = await previewDoc.embedFont(StandardFonts.Helvetica);
@@ -497,7 +497,7 @@ export async function generateWatermarkedPdfPreview(
     color: rgb(0.08, 0.16, 0.30),
   });
 
-  page.drawText("UNIESCROW - DELIVERABLE PREVIEW", {
+  page.drawText("ASSIGNMART - DELIVERABLE PREVIEW", {
     x: 40,
     y: height - 36,
     size: 16,
@@ -532,7 +532,7 @@ export async function generateWatermarkedPdfPreview(
     color: rgb(0.15, 0.22, 0.35),
   });
 
-  page.drawText("Protected by UniEscrow Dual-Escrow & 4-Layer Anti-Bypass DLP.", {
+  page.drawText("Protected by AssignMart Dual-Escrow & 4-Layer Anti-Bypass DLP.", {
     x: 52,
     y: height - 125,
     size: 9,
@@ -555,7 +555,7 @@ export async function generateWatermarkedPdfPreview(
     : [
         `Deliverable package (.${kind}) verified and metadata-sanitized.`,
         "Binary / structured dataset preview is locked until client acceptance.",
-        "Confirm acceptance in the UniEscrow workspace to unlock the original sanitized file.",
+        "Confirm acceptance in the AssignMart workspace to unlock the original sanitized file.",
       ];
 
   let cursorY = height - 186;

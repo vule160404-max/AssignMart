@@ -536,7 +536,7 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     expect(coreXml).not.toContain("Luan Van Bi Mat");
     expect(appXml).not.toContain("Secret University Corp");
     expect(appXml).not.toContain("Nguyen Van That");
-    expect(appXml).toContain("UniEscrow Sanitized");
+    expect(appXml).toContain("AssignMart Sanitized");
     expect(bodyXml).toContain("Phan tich hoi quy OLS du lieu tai chinh 2025-2026.");
   });
 
@@ -551,7 +551,7 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     expect(cleanPdf.getAuthor() ?? "").toBe("");
     expect(cleanPdf.getCreator() ?? "").toBe("");
     expect(cleanPdf.getSubject() ?? "").toBe("");
-    expect(cleanPdf.getProducer()).toBe("UniEscrow Sanitized");
+    expect(cleanPdf.getProducer()).toBe("AssignMart Sanitized");
     expect(cleanPdf.getTitle()).toBe("UE-261204-8392_Report");
     expect(result.cleanBuffer.toString("latin1")).not.toContain("Nguyen Van That");
   });
@@ -586,7 +586,7 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     expect(previewDoc.getAuthor() ?? "").toBe("");
 
     const streamText = await extractPdfRenderedStreamsText(previewBuf);
-    expect(streamText).toContain(`UNIESCROW PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
+    expect(streamText).toContain(`ASSIGNMART PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
   });
 
   it("generates a real watermarked PDF preview for non-PDF deliverables (.docx and .txt)", async () => {
@@ -598,7 +598,7 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     expect(docxPreviewDoc.getPageCount()).toBe(1);
 
     const docxStreamText = await extractPdfRenderedStreamsText(docxPreview);
-    expect(docxStreamText).toContain(`UNIESCROW PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
+    expect(docxStreamText).toContain(`ASSIGNMART PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
     expect(docxStreamText).toContain("Phan tich hoi quy OLS");
 
     const txtPreview = await generateWatermarkedPdfPreview(
@@ -609,6 +609,6 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     const txtPreviewDoc = await PDFDocument.load(txtPreview);
     expect(txtPreviewDoc.getPageCount()).toBe(1);
     const txtStreamText = await extractPdfRenderedStreamsText(txtPreview);
-    expect(txtStreamText).toContain(`UNIESCROW PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
+    expect(txtStreamText).toContain(`ASSIGNMART PREVIEW - CHUA NGHIEM THU - ${orderCode}`);
   });
 });

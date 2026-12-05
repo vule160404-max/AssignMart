@@ -68,7 +68,7 @@ export function apiErrorResponse(err: unknown) {
     );
   }
 
-  console.error("[UniEscrow API Error]", err);
+  console.error("[AssignMart API Error]", err);
   const message =
     err instanceof Error ? err.message : "Đã xảy ra lỗi hệ thống nội bộ.";
   return NextResponse.json({ ok: false, error: message }, { status: 500 });

@@ -6,7 +6,7 @@ import { computeReconciledAvailableBalance } from "../src/modules/ledger/wallet.
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("🌱 Seeding An Tâm Học Thuật database...");
+  console.log("🌱 Seeding AssignMart database...");
 
   const SEEDED_EMAILS = [
     "admin@uniescrow.local",
@@ -1196,8 +1196,8 @@ async function main() {
         categoryName: categories["ngon-ngu-dich-thuat"].name,
         academicLevel: "ALL",
         summary:
-          "Giải thích cách Microsoft Word và PDF tự động lưu tên tài khoản máy tính của người soạn bên trong file, và cơ chế tự động xóa sạch tên ẩn trên An Tâm Học Thuật.",
-        contentMarkdown: `## 1. Vì sao gửi file Word trực tiếp dễ lộ tên thật?\nMọi tệp ` + "`.docx`, `.xlsx`, `.pptx`" + ` đều tự động lưu ngầm tên tài khoản máy tính của người tạo, tên người sửa cuối cùng và tên trường hoặc cơ quan bên trong phần thuộc tính tệp.\n\n## 2. Cơ chế tự động bảo vệ hai chiều trên An Tâm Học Thuật\n100% tệp đề bài của Khách gửi lên và tệp bài làm của Chuyên gia gửi về đều được hệ thống tự động xóa trắng toàn bộ thông tin cá nhân ẩn bên trong và đổi sang mã tên tệp trung lập ` + "`UE-ORD-XXXX_File.ext`" + ` trước khi người bên kia tải xuống.`,
+          "Giải thích cách Microsoft Word và PDF tự động lưu tên tài khoản máy tính của người soạn bên trong file, và cơ chế tự động xóa sạch tên ẩn trên AssignMart.",
+        contentMarkdown: `## 1. Vì sao gửi file Word trực tiếp dễ lộ tên thật?\nMọi tệp ` + "`.docx`, `.xlsx`, `.pptx`" + ` đều tự động lưu ngầm tên tài khoản máy tính của người tạo, tên người sửa cuối cùng và tên trường hoặc cơ quan bên trong phần thuộc tính tệp.\n\n## 2. Cơ chế tự động bảo vệ hai chiều trên AssignMart\n100% tệp đề bài của Khách gửi lên và tệp bài làm của Chuyên gia gửi về đều được hệ thống tự động xóa trắng toàn bộ thông tin cá nhân ẩn bên trong và đổi sang mã tên tệp trung lập ` + "`UE-ORD-XXXX_File.ext`" + ` trước khi người bên kia tải xuống.`,
         toolTags: JSON.stringify(["Giấu tên 2 chiều", "Bảo vệ file Word/PDF", "An toàn thông tin"]),
         readingMinutes: 6,
         viewsCount: 2340,
