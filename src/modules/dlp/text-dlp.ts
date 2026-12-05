@@ -508,9 +508,9 @@ export function scanChatMessageForLeaks(text: string): DlpScanResult {
   // Full Layer-1 normalization (zero-width stripping, digit word conversion, digit collapsing)
   const normalizedForPhone = normalizeObfuscatedText(masked);
 
-  // Diacritic-stripped, zero-width-stripped lowercase (preserving punctuation for URLs/emails/handles)
+  // Diacritic-stripped, zero-width-stripped, homoglyph-folded lowercase (preserving punctuation for URLs/emails/handles)
   const normalizedForText = stripVietnameseDiacritics(
-    masked.replace(ZERO_WIDTH_REGEX, "").normalize("NFKC")
+    normalizeHomoglyphs(masked.replace(ZERO_WIDTH_REGEX, "").normalize("NFKC"))
   )
     .toLowerCase()
     .replace(/\s+/g, " ")

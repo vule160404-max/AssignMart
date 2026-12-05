@@ -216,11 +216,17 @@ describe("Security (SEC-01..12) & Functional (FUNC-01..15) Regression Suite", ()
     ).rejects.toMatchObject({ code: "ZIP_BOMB_ENTRIES" });
   });
 
-  it("SEC-09: detects Cyrillic/Greek homoglyph obfuscated phone numbers", () => {
+  it("SEC-09: detects Cyrillic/Greek homoglyph obfuscated phone numbers and text handles", () => {
     // Uses Cyrillic 'о', 'а', 'е' inside contact solicitation / phone obfuscation
     const res = scanChatMessageForLeaks("Zаlо 0987 654 321 nhе");
     expect(res.allowed).toBe(false);
     expect(res.violations.length).toBeGreaterThan(0);
+
+    // Uses Cyrillic 'а', 'о', 'і' inside social/email text without digits
+    const textOnly = scanChatMessageForLeaks("Lien he z\u0430l\u043e gma\u0456l.c\u043em");
+    expect(textOnly.allowed).toBe(false);
+    expect(textOnly.violations).toContain("SOCIAL_HANDLE");
+    expect(textOnly.violations).toContain("EMAIL");
   });
 
   it("FUNC-03 & FUNC-06 & FUNC-07: enforces 3-revision cap, image deliverable watermark preview, and keeps file locked on 100% SPLIT refund", async () => {

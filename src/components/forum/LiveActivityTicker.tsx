@@ -62,7 +62,10 @@ export function LiveActivityTicker({ events }: LiveActivityTickerProps) {
       <div className="wrap tape-inner">
         <div className="tape-event min-w-0 flex-1">
           <span className="pulse-dot shrink-0" aria-hidden="true" />
-          <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-400">
+          <span
+            suppressHydrationWarning
+            className="shrink-0 font-mono text-[11px] font-semibold text-slate-400"
+          >
             {formatRelativeTimeVi(current.createdAt)}
           </span>
           {current.orderCode ? (
