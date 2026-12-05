@@ -3,9 +3,9 @@ export function formatVndClient(val: number): string {
 }
 
 export function formatDateTimeVi(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "-";
   return d.toLocaleString("vi-VN", {
     day: "2-digit",
     month: "2-digit",
@@ -17,55 +17,67 @@ export function formatDateTimeVi(iso: string | null | undefined): string {
 
 export const ORDER_STATUS_META: Record<
   string,
-  { label: string; className: string }
+  { label: string; className: string; tone: "royal" | "amber" | "emerald" | "rose" | "slate" }
 > = {
   DRAFT_UNPAID: {
     label: "Chờ chuyển tiền gửi sàn giữ",
-    className: "border-amber-200/80 bg-amber-50 text-amber-800",
+    className: "text-[#B45309]",
+    tone: "amber",
   },
   FUNDED_PENDING_APPROVAL: {
-    label: "Đã gửi đủ tiền • Chờ sàn duyệt đăng",
-    className: "border-indigo-200/80 bg-indigo-50 text-[#3B49DF]",
+    label: "Đã gửi đủ tiền · Chờ sàn duyệt đăng",
+    className: "text-[#12489B]",
+    tone: "royal",
   },
   PUBLISHED_OPEN: {
     label: "Đang tìm người nhận bài",
-    className: "border-emerald-200/80 bg-emerald-50 text-emerald-700",
+    className: "text-[#059669]",
+    tone: "emerald",
   },
   IN_PROGRESS: {
     label: "Đang làm bài",
-    className: "border-indigo-200/80 bg-indigo-50 text-[#3B49DF]",
+    className: "text-[#12489B]",
+    tone: "royal",
   },
   SUBMITTED_QA_PENDING: {
     label: "Đang tạo bản xem trước",
-    className: "border-indigo-200/80 bg-indigo-50 text-[#3B49DF]",
+    className: "text-[#12489B]",
+    tone: "royal",
   },
   DELIVERED_AWAITING_CLIENT: {
-    label: "Đã gửi bản xem trước • Chờ khách xem",
-    className: "border-teal-200/80 bg-teal-50 text-teal-800",
+    label: "Đã gửi bản xem trước · Chờ khách xem",
+    className: "text-[#0F766E]",
+    tone: "amber",
   },
   REVISION_REQUESTED: {
     label: "Khách nhờ chỉnh sửa thêm",
-    className: "border-amber-200/80 bg-amber-50 text-amber-800",
+    className: "text-[#B45309]",
+    tone: "amber",
   },
   DISPUTED: {
     label: "Đang chờ sàn phân xử",
-    className: "border-rose-200/80 bg-rose-50 text-rose-700",
+    className: "text-[#DC2626]",
+    tone: "rose",
   },
   COMPLETED_WARRANTY_HOLD: {
     label: "Khách đã đồng ý nhận bài",
-    className: "border-emerald-200/80 bg-emerald-50 text-emerald-700",
+    className: "text-[#059669]",
+    tone: "emerald",
   },
   SETTLED: {
     label: "Đã hoàn tất & chuyển tiền",
-    className: "border-emerald-200/80 bg-emerald-50 text-emerald-800",
+    className: "text-[#059669]",
+    tone: "emerald",
   },
   REJECTED_REFUNDED: {
     label: "Đã hủy & hoàn đủ 100% tiền",
-    className: "border-slate-200 bg-slate-100 text-slate-700",
+    className: "text-[#475569]",
+    tone: "slate",
   },
   CANCELLED_REFUNDED: {
     label: "Đã hủy & hoàn đủ 100% tiền",
-    className: "border-slate-200 bg-slate-100 text-slate-700",
+    className: "text-[#475569]",
+    tone: "slate",
   },
 };
 

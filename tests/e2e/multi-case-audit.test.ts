@@ -472,7 +472,7 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
     it("strips leading # in DTO mappers so pre-prefixed #K / #M codes never render double ##", async () => {
       const cardDto = toPublicOrderCardDto({
         id: "ord-hash-test",
-        orderCode: "UE-261204-9999",
+        orderCode: "AM-261204-9999",
         title: "Test hash prefix normalization",
         publicSummary: "Summary text valid",
         academicLevel: "MASTER",
@@ -493,8 +493,8 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
       const workspaceDto = toMaskedWorkspaceOrderDto(
         {
           id: "ord-hash-ws",
-          orderCode: "UE-261204-9998",
-          paymentCode: "UEORDHASH9998",
+          orderCode: "AM-261204-9998",
+          paymentCode: "AMORDHASH9998",
           title: "Test workspace hash normalization",
           publicSummary: "Summary text valid",
           privateInstructions: "Private text valid",
@@ -1123,12 +1123,7 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
     it("claims from both FUNDED_PENDING_APPROVAL & PUBLISHED_OPEN at 0 bond and books 100% to inHouseRevenue", async () => {
       const { client, admin } = await createActors({
         clientBalance: 2_500_000n,
-        adminCode: `M-001`,
-      });
-      // Ensure unique publicCode when test runs alongside others
-      await prisma.user.update({
-        where: { id: admin.id },
-        data: { publicCode: `M-001${crypto.randomBytes(2).toString("hex").toUpperCase()}` },
+        adminCode: `M-001-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
       });
 
       const ledgerBefore = await getPlatformLedgerSummary();
@@ -1805,7 +1800,7 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
       const draft = await createOrderDraft({
         clientId: client.id,
         categoryId,
-        title: "Đơn 800k khách chuyển khoản quên ghi mã UEORD",
+        title: "Đơn 800k khách chuyển khoản quên ghi mã AMORD",
         publicSummary: "Admin đối soát gán thủ công giao dịch thừa 950k vào đơn 800k.",
         privateInstructions: "Hướng dẫn chi tiết cho bài kiểm thử gán giao dịch lệch mã.",
         orderAmount: 800_000,

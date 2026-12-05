@@ -3,14 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  LogOut,
-  Settings,
-  UserCheck,
-  Wallet,
-} from "lucide-react";
 import { AmIcon, AssignMartBrand } from "@/components/icons/AmIcon";
 import {
   MEGA_MENU_GROUPS,
@@ -446,7 +438,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       onClick={() => setSessionMenuOpen((prev) => !prev)}
                       className="inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap rounded-full border border-[#12489B]/20 bg-[#F3F7FE] px-3 text-xs font-bold text-[#0B2559] transition-[background-color,border-color] duration-150 hover:border-[#12489B]/40 hover:bg-[#E8F1FE]"
                     >
-                      <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#12489B]" />
+                      <AmIcon name="user-check" cushion="none" size={14} className="shrink-0 text-[#12489B]" />
                       <span className="font-mono">#{cleanCode}</span>
                       {currentUser.role === "MENTOR" && mentorUsername && (
                         <span className="hidden rounded-full bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1D4ED8] xl:inline">
@@ -459,8 +451,11 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       <span className="font-mono tabular-nums text-[#059669]">
                         {formatVndClient(currentUser.availableBalance)}
                       </span>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform duration-150 ${
+                      <AmIcon
+                        name="chevron-down"
+                        cushion="none"
+                        size={14}
+                        className={`shrink-0 text-slate-500 transition-transform duration-150 ${
                           sessionMenuOpen ? "rotate-180" : ""
                         }`}
                       />
@@ -479,7 +474,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           : "border-[#12489B]/20 bg-white text-[#0F172A] hover:border-[#1D4ED8]/45 hover:bg-[#F3F7FE] hover:text-[#1D4ED8]"
                       }`}
                     >
-                      <Settings className="h-4 w-4 shrink-0" />
+                      <AmIcon name="settings-gear" cushion="none" size={16} className="shrink-0" />
                     </Link>
 
                     <Link
@@ -507,8 +502,11 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       className="inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0B2559] transition-[background-color,border-color] duration-150 hover:border-[#12489B]/35 hover:bg-[#F3F7FE]"
                     >
                       <span>Dùng thử</span>
-                      <ChevronDown
-                        className={`h-3 w-3 shrink-0 text-slate-500 transition-transform duration-150 ${
+                      <AmIcon
+                        name="chevron-down"
+                        cushion="none"
+                        size={12}
+                        className={`shrink-0 text-slate-500 transition-transform duration-150 ${
                           sessionMenuOpen ? "rotate-180" : ""
                         }`}
                       />
@@ -558,7 +556,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                         </div>
                         {currentUser && (
                           <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
-                            <Wallet className="h-3.5 w-3.5" />
+                            <AmIcon name="wallet-vault" cushion="none" size={14} />
                             {formatVndClient(currentUser.availableBalance)}
                           </span>
                         )}
@@ -579,7 +577,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             onClick={closeAllMenus}
                             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#12489B]/20 bg-white px-2.5 py-2 text-xs font-bold text-[#0F172A] transition-colors duration-150 hover:border-[#1D4ED8]/45 hover:bg-[#F3F7FE] hover:text-[#1D4ED8]"
                           >
-                            <Settings className="h-3.5 w-3.5 shrink-0" />
+                            <AmIcon name="settings-gear" cushion="none" size={14} className="shrink-0" />
                             <span>Cài đặt &amp; Rút tiền</span>
                           </Link>
                         </div>
@@ -655,7 +653,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                                   ...
                                 </span>
                               ) : isCurrent ? (
-                                <Check className="h-4 w-4 text-[#12489B]" />
+                                <AmIcon name="check-mark" cushion="none" size={16} className="text-[#12489B]" />
                               ) : null}
                             </span>
                           </button>
@@ -678,7 +676,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           onClick={handleLogout}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
                         >
-                          <LogOut className="h-3 w-3" />
+                          <AmIcon name="logout-exit" cushion="none" size={12} />
                           <span>Thoát</span>
                         </button>
                       )}
@@ -720,7 +718,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                         : "border-[#12489B]/20 bg-white text-[#0F172A] hover:border-[#1D4ED8]/45 hover:bg-[#F3F7FE] hover:text-[#1D4ED8]"
                     }`}
                   >
-                    <Settings className="h-3.5 w-3.5 shrink-0" />
+                    <AmIcon name="settings-gear" cushion="none" size={14} className="shrink-0" />
                   </Link>
                 </>
               ) : (
@@ -846,7 +844,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                     )}
                   </div>
                   <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
-                    <Wallet className="h-3.5 w-3.5 shrink-0" />
+                    <AmIcon name="wallet-vault" cushion="none" size={14} className="shrink-0" />
                     <span>{formatVndClient(currentUser.availableBalance)}</span>
                   </div>
                 </div>
@@ -868,7 +866,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                 onClick={closeAllMenus}
                 className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#12489B]/25 bg-white px-3 py-2 text-xs font-bold text-[#0F172A] transition-colors duration-150 hover:border-[#1D4ED8] hover:bg-[#E8F1FE] hover:text-[#1D4ED8]"
               >
-                <Settings className="h-3.5 w-3.5 shrink-0" />
+                <AmIcon name="settings-gear" cushion="none" size={14} className="shrink-0" />
                 <span>Cài đặt &amp; Rút tiền</span>
               </Link>
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, XCircle } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 
 const RESERVED = new Set([
   "admin",
@@ -52,7 +52,7 @@ export function MentorUsernameField({
   const checklist: Array<{ ok: boolean; text: string }> = [
     {
       ok: rules.hasContent && rules.asciiOnly && rules.alnumOnly,
-      text: "Chỉ dùng chữ cái tiếng Anh không dấu (a–z, A–Z) và chữ số (0–9)",
+      text: "Chỉ dùng chữ cái tiếng Anh không dấu (a-z, A-Z) và chữ số (0-9)",
     },
     {
       ok: rules.hasContent && rules.noSpaces,
@@ -60,13 +60,13 @@ export function MentorUsernameField({
     },
     {
       ok: rules.lengthOk && rules.notReserved,
-      text: "Độ dài 3–24 ký tự (không trùng từ khóa hệ thống như admin/support)",
+      text: "Độ dài 3-24 ký tự (không trùng từ khóa hệ thống như admin/support)",
     },
   ];
 
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="block text-xs font-bold text-[#06162D]">
+      <label htmlFor={id} className="block text-xs font-bold text-[#0B1528]">
         {label}
       </label>
       <input
@@ -79,16 +79,16 @@ export function MentorUsernameField({
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        className={`w-full rounded-xl border bg-white px-3.5 py-2.5 font-mono text-sm text-[#06162D] focus:outline-none ${
+        className={`w-full rounded-xl border bg-white px-3.5 py-2.5 font-mono text-base text-[#0B1528] focus:outline-none sm:text-sm ${
           value.length === 0
-            ? "border-[#DCE5FA] focus:border-[#1D4ED8]"
+            ? "border-[#0B1528]/14 focus:border-[#12489B]"
             : rules.isValid
               ? "border-emerald-400 focus:border-emerald-600"
               : "border-rose-400 focus:border-rose-600"
         }`}
       />
 
-      <div className="rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-3 text-[11.5px]">
+      <div className="rounded-xl border border-[#0B1528]/10 bg-[#F3F7FE] p-3 text-[11.5px]">
         <div className="space-y-1.5">
           {checklist.map((item) => {
             const showStatus = value.length > 0;
@@ -104,10 +104,13 @@ export function MentorUsernameField({
                 }`}
               >
                 {showStatus && item.ok ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <AmIcon name="check-circle" cushion="none" size={14} className="mt-0.5 shrink-0 text-emerald-600" />
                 ) : (
-                  <XCircle
-                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                  <AmIcon
+                    name="x-circle"
+                    cushion="none"
+                    size={14}
+                    className={`mt-0.5 shrink-0 ${
                       showStatus ? "text-rose-500" : "text-slate-400"
                     }`}
                   />

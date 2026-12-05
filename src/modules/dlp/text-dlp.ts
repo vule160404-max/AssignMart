@@ -349,9 +349,9 @@ function maskWhitelistedAcademicTokens(input: string): string {
 
   return (
     cleaned
-      // Platform order codes: UE-261204-XXXX, UE-2612-084
+      // Platform order codes: AM-261204-XXXX, AM-2612-084
       .replace(/\b[A-Z]{2,4}-\d{4,6}-[A-Z0-9]{2,8}\b/gi, " [SAFE_CODE] ")
-      // Platform payment reference codes: UEORD839201, UEWAL551029
+      // Platform payment reference codes: AMORD839201, AMWAL551029
       .replace(/\b[A-Z]{2,4}(?:ORD|WAL)[A-Z0-9]{4,12}\b/gi, " [SAFE_PAY] ")
       // Platform user aliases: K-1024, M-018, #M-0042, #K-7391
       .replace(/(?:#|\b)[KM]-\d{2,6}\b/gi, " [SAFE_ALIAS] ")

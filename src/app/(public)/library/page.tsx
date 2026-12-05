@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Clock, Eye, Search } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { listLibraryArticlesDto } from "@/modules/orders/dto-mapper";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
@@ -312,7 +312,7 @@ export default async function AcademicLibraryPage({
           <form action="/library" method="get" className="flex items-center gap-2">
             {activeTag && <input type="hidden" name="tag" value={activeTag} />}
             <div className="relative flex-1 sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <AmIcon name="search-lens" cushion="none" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 name="q"
@@ -349,11 +349,11 @@ export default async function AcademicLibraryPage({
                         {getAcademicLevelLabel(article.academicLevel)}
                       </span>
                       <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Clock className="h-3.5 w-3.5" />
+                        <AmIcon name="clock-guard" cushion="none" size={14} />
                         {article.readingMinutes} phút đọc
                       </span>
                       <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Eye className="h-3.5 w-3.5" />
+                        <AmIcon name="eye-open" cushion="none" size={14} />
                         {article.viewsCount} lượt xem
                       </span>
                     </div>

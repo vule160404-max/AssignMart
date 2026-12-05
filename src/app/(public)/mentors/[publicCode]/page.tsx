@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calendar, CheckCircle2, Clock, Star } from "lucide-react";
 import { getTierBondBps, getTierFeeBps } from "@/config/brand";
 import { getMentorDossierByCode } from "@/modules/orders/dto-mapper";
 import { AmIcon } from "@/components/icons/AmIcon";
@@ -62,11 +61,11 @@ export default async function MentorDossierPage({
           <div className="subpage-hero-inner">
             <div className="flex flex-wrap items-center gap-2">
               <div className="subpage-eyebrow mb-0">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#059669]" />
+                <AmIcon name="check-circle" cushion="none" size={14} className="text-[#059669]" />
                 <span>Đã duyệt bằng cấp · {getTierTitle(mentor.tier)}</span>
               </div>
               <span className="subpage-step-badge mono mb-0 inline-flex items-center gap-1">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                <AmIcon name="star-solid" cushion="none" size={14} className="text-amber-500" />
                 {mentor.avgRating.toFixed(2)} / 5.0
               </span>
             </div>
@@ -78,7 +77,7 @@ export default async function MentorDossierPage({
             <p className="subpage-lead">
               <strong>{mentor.verifiedBadgeLabel || mentor.degreeLevel}</strong> · Gia nhập từ{" "}
               <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5" />
+                <AmIcon name="calendar-season" cushion="none" size={14} />
                 {formatDateVi(mentor.memberSince)}
               </span>{" "}
               · Hoàn thành <strong>{mentor.completedOrdersCount} bài</strong> với tỷ lệ đúng hẹn{" "}
@@ -105,7 +104,7 @@ export default async function MentorDossierPage({
               <div>
                 <span className="subpage-step-badge">Đúng hạn</span>
                 <h3 className="mono inline-flex items-center gap-1.5 text-2xl font-extrabold text-[#059669]">
-                  <Clock className="h-5 w-5" />
+                  <AmIcon name="clock-guard" cushion="none" size={20} />
                   {mentor.onTimeRate.toFixed(1)}%
                 </h3>
                 <p>Tỷ lệ bàn giao đúng thời hạn cam kết</p>
@@ -164,14 +163,18 @@ export default async function MentorDossierPage({
                 </div>
                 <ul className="subpage-check-list">
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Hồ sơ bằng cấp ({mentor.degreeLevel}) được sàn kiểm định và lưu trữ kín, không
                       hiển thị thông tin cá nhân công khai.
                     </span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Mọi đơn do Chuyên gia #{cleanCode} nhận làm đều khóa cọc cam kết đúng hẹn và
                       trao đổi trong phòng hợp tác ẩn danh.
@@ -212,8 +215,8 @@ export default async function MentorDossierPage({
                           <span className="text-xs text-slate-500">· {rev.categoryName}</span>
                         </div>
                         <span className="mono inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                          <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                          {rev.stars.toFixed(1)}★
+                          <AmIcon name="star-solid" cushion="none" size={12} className="text-amber-500" />
+                          {rev.stars.toFixed(1)} sao
                         </span>
                       </div>
                       <p className="mt-2 break-words italic text-[#0B1528]">

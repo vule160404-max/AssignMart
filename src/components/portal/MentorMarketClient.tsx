@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck, Briefcase, AlertTriangle, Loader2 } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import {
   ACADEMIC_LEVEL_LABELS,
   formatDateTimeVi,
   formatVndClient,
   TIER_LABELS,
 } from "./formatters";
-import { PortalPage } from "./PortalHero";
+import { OrderStatusRingBadge, PortalPage } from "./PortalHero";
 
 export interface MarketOrderItem {
   id: string;
@@ -102,7 +102,7 @@ export function MentorMarketClient({
       {!isVerified && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-xs text-amber-950">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+            <AmIcon name="alert-triangle" cushion="none" size={16} className="shrink-0 text-amber-700" />
             <span>
               Tài khoản chưa được duyệt bằng cấp: Yêu cầu chi tiết đang tạm ẩn và chưa thể đặt cọc nhận bài.
             </span>
@@ -130,30 +130,35 @@ export function MentorMarketClient({
         <div className="space-y-5">
           {orders.map((o) => {
             const hasEnoughBalance = walletAvailable >= o.requiredMentorBond;
+            const bondRatePct =
+              o.orderAmount > 0
+                ? Math.round((o.requiredMentorBond / o.orderAmount) * 100)
+                : 15;
             return (
               <div
                 key={o.id}
-                className="v4-double-bezel-window transition-[border-color,box-shadow] duration-200 hover:border-[#2447E5]/40"
+                className="am-portal-bezel transition-[border-color,box-shadow] duration-200 hover:border-[#12489B]/40"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-[#2447E5]">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-xs font-extrabold text-[#12489B]">
                         #{o.orderCode}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        <Lock className="h-3 w-3" /> Sàn đã giữ đủ tiền
+                      <OrderStatusRingBadge status="PUBLISHED_OPEN" />
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <AmIcon name="dual-lock" cushion="none" size={12} /> Sàn đã giữ đủ 100%
                       </span>
-                      <span className="rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                        {o.categoryName} •{" "}
+                      <span className="rounded-md bg-[#F3F7FE] px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {o.categoryName} ·{" "}
                         {ACADEMIC_LEVEL_LABELS[o.academicLevel] ?? o.academicLevel}
                       </span>
                     </div>
-                    <h2 className="mt-2 text-lg font-extrabold text-[#06162D] break-words [overflow-wrap:anywhere]">
+                    <h2 className="mt-2 text-lg font-extrabold text-[#0B1528] break-words [overflow-wrap:anywhere]">
                       {o.title}
                     </h2>
                     <div className="mt-1 text-xs text-slate-500">
-                      {o.clientAlias} • Hạn giao bài:{" "}
+                      {o.clientAlias} · Hạn giao bài:{" "}
                       <span className="font-mono font-semibold text-slate-700 tabular-nums">
                         {formatDateTimeVi(o.deadlineAt)}
                       </span>
@@ -167,7 +172,7 @@ export function MentorMarketClient({
                     <div className="text-[11px] font-medium text-slate-500">
                       Khách trả
                     </div>
-                    <div className="mt-0.5 font-mono text-base font-bold text-[#06162D]">
+                    <div className="mt-0.5 font-mono text-base font-bold text-[#0B1528]">
                       {formatVndClient(o.orderAmount)}
                     </div>
                   </div>
@@ -181,7 +186,7 @@ export function MentorMarketClient({
                   </div>
                   <div>
                     <div className="text-[11px] font-medium text-slate-500">
-                      Tiền cọc cam kết đúng hẹn (hoàn 100% khi xong)
+                      Cọc trách nhiệm {bondRatePct}% (hoàn 100% khi xong)
                     </div>
                     <div className="mt-0.5 font-mono text-base font-bold text-amber-800">
                       {formatVndClient(o.requiredMentorBond)}
@@ -205,7 +210,7 @@ export function MentorMarketClient({
                         </p>
                       ) : (
                         <p className="mt-1 text-xs italic text-slate-500">
-                          Nội dung đang khóa — cần được duyệt bằng cấp để xem trước khi nhận bài.
+                          Nội dung đang khóa - cần được duyệt bằng cấp để xem trước khi nhận bài.
                         </p>
                       )}
                     </div>
@@ -221,16 +226,16 @@ export function MentorMarketClient({
                         claimingCode === o.orderCode
                       }
                       onClick={() => handleClaim(o.orderCode)}
-                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-extrabold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:translate-y-px"
+                      className="am-btn-navy w-full py-3 text-xs"
                     >
                       {claimingCode === o.orderCode ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                       ) : (
-                        <ShieldCheck className="h-4 w-4" />
+                        <AmIcon name="shield-check" cushion="none" size={16} />
                       )}
                       {claimingCode === o.orderCode
                         ? "Đang đặt cọc & mở phòng..."
-                        : `Đặt cọc & Nhận làm bài này`}
+                        : `Đặt cọc ${bondRatePct}% & Nhận làm bài này`}
                     </button>
 
                     {!hasEnoughBalance && isVerified && (
@@ -238,7 +243,7 @@ export function MentorMarketClient({
                         href="/mentor"
                         className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-amber-800 underline"
                       >
-                        <Briefcase className="h-3 w-3" /> Số dư ví chưa đủ cọc — Nạp ví ngay
+                        <AmIcon name="briefcase-order" cushion="none" size={12} /> Số dư ví chưa đủ cọc - Nạp ví ngay
                       </Link>
                     )}
                   </div>

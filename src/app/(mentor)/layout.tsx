@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShieldAlert } from "lucide-react";
-import { Navbar } from "@/components/forum/Navbar";
-import { Footer } from "@/components/forum/Footer";
+import { AmIcon } from "@/components/icons/AmIcon";
+import { MegaNavbar } from "@/components/MegaNavbar";
+import { SiteFooter } from "@/components/SiteFooter";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -20,18 +20,18 @@ export default async function MentorPortalLayout({
   const allowed = user.role === "MENTOR" || user.role === "ADMIN";
 
   return (
-    <div className="site-shell flex min-h-screen flex-col">
-      <Navbar initialUser={user} />
+    <div className="site-shell flex min-h-screen flex-col bg-[#FAFBFD]">
+      <MegaNavbar initialUser={user} />
       <main id="main-content" className="flex-1">
         {allowed ? (
           children
         ) : (
           <div className="wrap py-14">
-          <div className="mx-auto max-w-xl rounded-[20px] border border-[#DCE5FA] bg-white p-8 text-center shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
+          <div className="mx-auto max-w-xl rounded-[20px] border border-[#0B1528]/12 bg-white p-8 text-center shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-              <ShieldAlert className="h-6 w-6" />
+              <AmIcon name="shield-alert" cushion="none" size={24} />
             </div>
-            <h1 className="mt-3 text-lg font-bold text-[#06162D]">
+            <h1 className="mt-3 text-lg font-bold text-[#0B1528]">
               Trang này chỉ dành cho Người nhận bài
             </h1>
             <p className="mt-1.5 text-sm text-slate-600">
@@ -42,13 +42,13 @@ export default async function MentorPortalLayout({
             <div className="mt-5 flex justify-center gap-2.5">
               <Link
                 href="/marketplace"
-                className="rounded-xl border border-[#DCE5FA] bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="am-btn-soft am-btn-sm"
               >
                 Về Sảnh tìm bài
               </Link>
               <Link
                 href="/client"
-                className="rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D3ED4] hover:-translate-y-px active:translate-y-px"
+                className="am-btn-navy am-btn-sm"
               >
                 Sang trang Khách gửi bài
               </Link>
@@ -57,7 +57,7 @@ export default async function MentorPortalLayout({
           </div>
         )}
       </main>
-      <Footer />
+      <SiteFooter />
     </div>
   );
 }

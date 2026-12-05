@@ -7,8 +7,8 @@
  *  2. Backend ledger fields (codePrefix, *Bps tables, bond floor, warranty/auto-accept
  *     windows) used by the order engine, dual-escrow ledger, seed and tests.
  *
- * NOTE: `codePrefix` ("UE") is the prefix of REAL order / payment codes stored in the
- * database (UE-YYMMDD-XXXX, UEORD..., UEWAL...). `orderPrefix` / `orderDisplayPrefix`
+ * NOTE: `codePrefix` ("AM") is the prefix of REAL order / payment codes stored in the
+ * database (AM-YYMMDD-XXXX, AMORD..., AMWAL...). `orderPrefix` / `orderDisplayPrefix`
  * ("AM") are presentation-only prefixes for showcase/demo numbers. For live DB codes,
  * render `#${order.orderCode}` instead of calling `formatOrderCode`.
  */
@@ -36,7 +36,7 @@ export const BRAND_CONFIG = {
   defaultOrderVnd: 1_000_000,
 
   // ---- Backend ledger / order engine (do not change: DB codes + tests depend on these) ----
-  codePrefix: "UE",
+  codePrefix: "AM",
   defaultPlatformFeeBps: 2000,
   tierFeeBps: {
     TIER_1_NOVICE: 2000,

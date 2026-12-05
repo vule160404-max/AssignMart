@@ -3,23 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Wallet,
-  Lock,
-  ShieldCheck,
-  QrCode,
-  UserCog,
-  Landmark,
-  CheckCircle2,
-  XCircle,
-  Copy,
-  Check,
-  RefreshCw,
-  Zap,
-  Loader2,
-  Send,
-  Bell,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import type { SessionUser } from "@/lib/auth";
 import type {
   UserWalletSummaryDto,
@@ -162,7 +146,7 @@ export function AccountSettingsClient({
         type: "ok",
         text: `Đã tạo đơn rút ${formatVndClient(data.withdrawal.amount)} (${
           data.withdrawal.withdrawalCode || data.withdrawal.id
-        }) — Trạng thái: Đang chờ Admin duyệt.`,
+        }) - Trạng thái: Đang chờ Admin duyệt.`,
       });
       await refreshSettingsState();
     } finally {
@@ -242,7 +226,7 @@ export function AccountSettingsClient({
     if (isMentor && username && !checkMentorUsernameRules(username).isValid) {
       setFeedback({
         type: "err",
-        text: "Username tiếng Anh chưa hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng).",
+        text: "Username tiếng Anh chưa hợp lệ (3-24 ký tự a-z, 0-9, không dấu, không khoảng trắng).",
       });
       return;
     }
@@ -356,9 +340,9 @@ export function AccountSettingsClient({
                 setActiveTab(t.key);
                 setFeedback(null);
               }}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
+              className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
                 active
-                  ? "bg-[#1D4ED8] text-white shadow-[0_2px_0_#1532B5]"
+                  ? "bg-[#12489B] text-white shadow-[0_2px_0_#0B2559]"
                   : "border border-[#DCE5FA] bg-white text-slate-700 hover:bg-[#F3F7FE]"
               }`}
             >
@@ -377,9 +361,9 @@ export function AccountSettingsClient({
           }`}
         >
           {feedback.type === "ok" ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <AmIcon name="check-circle" cushion="none" size={16} className="mt-0.5 shrink-0 text-emerald-600" />
           ) : (
-            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <AmIcon name="x-circle" cushion="none" size={16} className="mt-0.5 shrink-0 text-rose-600" />
           )}
           <span>{feedback.text}</span>
         </div>
@@ -394,10 +378,10 @@ export function AccountSettingsClient({
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                 <span>Số dư khả dụng rút được</span>
                 <IconCushion tone="emerald" size="xs">
-                  <Wallet className="h-3.5 w-3.5" />
+                  <AmIcon name="wallet-vault" cushion="none" size={14} />
                 </IconCushion>
               </div>
-              <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
+              <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#0B2559]">
                 {formatVndClient(wallet.availableBalance)}
               </div>
               <div className="mt-1 text-xs text-slate-500">
@@ -409,10 +393,10 @@ export function AccountSettingsClient({
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                 <span>Đang khóa trong đơn hàng</span>
                 <IconCushion tone="sapphire" size="xs">
-                  <Lock className="h-3.5 w-3.5" />
+                  <AmIcon name="dual-lock" cushion="none" size={14} />
                 </IconCushion>
               </div>
-              <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
+              <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#0B2559]">
                 {formatVndClient(
                   wallet.lockedClientEscrow + wallet.lockedMentorBond
                 )}
@@ -426,7 +410,7 @@ export function AccountSettingsClient({
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                 <span>Chống gian lận sổ cái</span>
                 <IconCushion tone="emerald" size="xs">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <AmIcon name="shield-check" cushion="none" size={14} />
                 </IconCushion>
               </div>
               <div className="mt-2 text-base font-extrabold text-emerald-700">
@@ -444,11 +428,11 @@ export function AccountSettingsClient({
             className="v4-double-bezel-window space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-                <Landmark className="h-4 w-4 text-[#1D4ED8]" />
+              <div className="flex items-center gap-2 text-base font-bold text-[#0B2559]">
+                <AmIcon name="landmark-bank" cushion="none" size={16} className="text-[#12489B]" />
                 <span>Tạo đơn yêu cầu rút tiền về ngân hàng</span>
               </div>
-              <span className="rounded-full bg-[#F3F7FE] px-3 py-1 text-[11px] font-semibold text-[#1D4ED8]">
+              <span className="rounded-full bg-[#F3F7FE] px-3 py-1 text-[11px] font-semibold text-[#12489B]">
                 Chuẩn 42 ngân hàng NAPAS VietQR
               </span>
             </div>
@@ -457,7 +441,7 @@ export function AccountSettingsClient({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-bold text-[#06162D]">
+                <label className="block text-xs font-bold text-[#0B2559]">
                   Số tài khoản nhận tiền
                 </label>
                 <input
@@ -466,12 +450,12 @@ export function AccountSettingsClient({
                   value={wdAccNo}
                   onChange={(e) => setWdAccNo(e.target.value)}
                   placeholder="VD: 1038889999"
-                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-base font-bold text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#06162D]">
+                <label className="block text-xs font-bold text-[#0B2559]">
                   Tên chủ tài khoản (IN HOA, không dấu)
                 </label>
                 <input
@@ -480,12 +464,12 @@ export function AccountSettingsClient({
                   value={wdAccHolder}
                   onChange={(e) => setWdAccHolder(e.target.value.toUpperCase())}
                   placeholder="VD: NGUYEN VAN A"
-                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm font-bold uppercase text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-base font-bold uppercase text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#06162D]">
+                <label className="block text-xs font-bold text-[#0B2559]">
                   Số tiền muốn rút (VNĐ)
                 </label>
                 <input
@@ -495,7 +479,7 @@ export function AccountSettingsClient({
                   step={10000}
                   value={wdAmount}
                   onChange={(e) => setWdAmount(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-base font-bold text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-xs"
                 />
               </div>
             </div>
@@ -515,7 +499,7 @@ export function AccountSettingsClient({
                     key={chip.label}
                     type="button"
                     onClick={() => setWdAmount(String(chip.val))}
-                    className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-3 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                    className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-3 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#12489B] hover:text-[#12489B]"
                   >
                     {chip.label}
                   </button>
@@ -527,7 +511,7 @@ export function AccountSettingsClient({
                   type="checkbox"
                   checked={saveBankAsDefault}
                   onChange={(e) => setSaveBankAsDefault(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[#1D4ED8]"
+                  className="h-4 w-4 rounded accent-[#12489B]"
                 />
                 Lưu tài khoản ngân hàng này làm mặc định
               </label>
@@ -540,9 +524,9 @@ export function AccountSettingsClient({
                 className="v4-btn-solid disabled:opacity-60"
               >
                 {wdBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                 ) : (
-                  <Send className="h-4 w-4" />
+                  <AmIcon name="send-paper" cushion="none" size={16} />
                 )}
                 <span>{wdBusy ? "Đang gửi lệnh rút..." : "Gửi yêu cầu rút tiền"}</span>
               </button>
@@ -551,14 +535,14 @@ export function AccountSettingsClient({
 
           {/* Withdrawal History */}
           <div className="board-frame">
-            <div className="board-toolbar text-sm font-bold text-[#06162D]">
+            <div className="board-toolbar text-base font-bold text-[#0B2559]">
               <span>Đơn yêu cầu rút tiền của bạn ({withdrawals.length})</span>
               <button
                 type="button"
                 onClick={refreshSettingsState}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#12489B] hover:underline"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Cập nhật trạng thái
+                <AmIcon name="refresh-sync" cushion="none" size={14} /> Cập nhật trạng thái
               </button>
             </div>
 
@@ -592,7 +576,7 @@ export function AccountSettingsClient({
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-[#06162D]">
+                          <span className="font-mono font-bold text-[#0B2559]">
                             {w.withdrawalCode || w.id.slice(-10).toUpperCase()}
                           </span>
                           <span
@@ -601,17 +585,18 @@ export function AccountSettingsClient({
                             {statusBadge.label}
                           </span>
                           {w.telegramSent && (
-                            <span className="rounded-full bg-[#EEF2FC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#1D4ED8]">
-                              ✓ Đã gửi QR tới Telegram Admin
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#12489B]">
+                              <AmIcon name="check-mark" cushion="none" size={11} />
+                              <span>Đã gửi QR tới Telegram Admin</span>
                             </span>
                           )}
                         </div>
                         <div className="text-slate-600">
-                          {w.bankName} ({w.bankCode || "NAPAS"}) • STK{" "}
-                          <span className="font-mono font-semibold text-[#06162D]">
+                          {w.bankName} ({w.bankCode || "NAPAS"}) · STK{" "}
+                          <span className="font-mono font-semibold text-[#0B2559]">
                             {w.bankAccountNo}
                           </span>{" "}
-                          — {w.bankAccountHolder}
+                          - {w.bankAccountHolder}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           Tạo lúc {formatDateTimeVi(w.createdAt)}
@@ -619,7 +604,7 @@ export function AccountSettingsClient({
                         </div>
                       </div>
 
-                      <div className="text-right font-mono text-base font-extrabold tabular-nums text-[#06162D]">
+                      <div className="text-right font-mono text-base font-extrabold tabular-nums text-[#0B2559]">
                         {formatVndClient(w.amount)}
                       </div>
                     </div>
@@ -635,8 +620,8 @@ export function AccountSettingsClient({
       {activeTab === "topup" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="v4-double-bezel-window space-y-4 lg:col-span-5">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-              <QrCode className="h-4 w-4 text-[#1D4ED8]" />
+            <div className="flex items-center gap-2 text-base font-bold text-[#0B2559]">
+              <AmIcon name="qr-code" cushion="none" size={16} className="text-[#12489B]" />
               <span>Tạo mã VietQR nạp tiền vào ví</span>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
@@ -648,7 +633,7 @@ export function AccountSettingsClient({
             </p>
 
             <div>
-              <label className="block text-xs font-bold text-[#06162D]">
+              <label className="block text-xs font-bold text-[#0B2559]">
                 Số tiền muốn nạp (VNĐ)
               </label>
               <input
@@ -657,7 +642,7 @@ export function AccountSettingsClient({
                 step={50000}
                 value={topupAmount}
                 onChange={(e) => setTopupAmount(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-base font-bold text-[#0B2559] focus:border-[#12489B] focus:outline-none"
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {[100_000, 200_000, 500_000, 1_000_000, 2_000_000].map(
@@ -666,7 +651,7 @@ export function AccountSettingsClient({
                       key={preset}
                       type="button"
                       onClick={() => setTopupAmount(String(preset))}
-                      className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                      className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#12489B] hover:text-[#12489B]"
                     >
                       {formatVndClient(preset)}
                     </button>
@@ -683,9 +668,9 @@ export function AccountSettingsClient({
                 className="v4-btn-solid flex-1"
               >
                 {topupBusy === "qr" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                 ) : (
-                  <QrCode className="h-4 w-4" />
+                  <AmIcon name="qr-code" cushion="none" size={16} />
                 )}
                 <span>Tạo mã QR nạp ví</span>
               </button>
@@ -695,7 +680,7 @@ export function AccountSettingsClient({
                 className="v4-btn-outline v4-btn-sm"
                 title="Kiểm tra số dư mới nhất"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Làm mới số dư
+                <AmIcon name="refresh-sync" cushion="none" size={14} /> Làm mới số dư
               </button>
             </div>
           </div>
@@ -705,7 +690,7 @@ export function AccountSettingsClient({
               <div className="escrow-voucher">
                 <div className="voucher-crest">
                   <div className="vc-left">
-                    <QrCode className="h-3.5 w-3.5 text-[#12489B]" />
+                    <AmIcon name="qr-code" cushion="none" size={14} className="text-[#12489B]" />
                     <span>Quét VietQR nạp ví tự động</span>
                   </div>
                   <span className="vc-serial">{topupQr.addInfo}</span>
@@ -726,8 +711,8 @@ export function AccountSettingsClient({
                         <div className="text-[11px] text-slate-500">
                           Ngân hàng nhận
                         </div>
-                        <div className="font-bold text-[#06162D]">
-                          {topupQr.bankName} ({topupQr.bankCode}) —{" "}
+                        <div className="font-bold text-[#0B2559]">
+                          {topupQr.bankName} ({topupQr.bankCode}) -{" "}
                           {topupQr.accountHolder}
                         </div>
                       </div>
@@ -736,7 +721,7 @@ export function AccountSettingsClient({
                           <div className="text-[10.5px] text-slate-500">
                             Số tài khoản
                           </div>
-                          <div className="font-mono font-bold text-[#06162D]">
+                          <div className="font-mono font-bold text-[#0B2559]">
                             {topupQr.accountNumber}
                           </div>
                         </div>
@@ -747,11 +732,11 @@ export function AccountSettingsClient({
                         >
                           {copiedKey === "topup-acc" ? (
                             <>
-                              <Check className="h-3 w-3" /> Đã chép
+                              <AmIcon name="check-mark" cushion="none" size={12} /> Đã chép
                             </>
                           ) : (
                             <>
-                              <Copy className="h-3 w-3" /> Chép
+                              <AmIcon name="copy-clip" cushion="none" size={12} /> Chép
                             </>
                           )}
                         </button>
@@ -772,11 +757,11 @@ export function AccountSettingsClient({
                         >
                           {copiedKey === "topup-memo" ? (
                             <>
-                              <Check className="h-3 w-3" /> Đã chép
+                              <AmIcon name="check-mark" cushion="none" size={12} /> Đã chép
                             </>
                           ) : (
                             <>
-                              <Copy className="h-3 w-3" /> Chép mã
+                              <AmIcon name="copy-clip" cushion="none" size={12} /> Chép mã
                             </>
                           )}
                         </button>
@@ -794,11 +779,11 @@ export function AccountSettingsClient({
                       className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
                       {topupBusy === "sim" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                       ) : (
-                        <Zap className="h-4 w-4" />
+                        <AmIcon name="zap-bolt" cushion="none" size={16} />
                       )}
-                      Mô phỏng nhận tiền Webhook (Demo): +
+                      Mô phỏng nhận tiền tự động (Demo): +
                       {formatVndClient(topupQr.amount)}
                     </button>
                   </div>
@@ -819,25 +804,26 @@ export function AccountSettingsClient({
           onSubmit={handleSaveProfile}
           className="v4-double-bezel-window max-w-2xl space-y-4"
         >
-          <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-            <UserCog className="h-4 w-4 text-[#1D4ED8]" />
+          <div className="flex items-center gap-2 text-base font-bold text-[#0B2559]">
+            <AmIcon name="user-check" cushion="none" size={16} className="text-[#12489B]" />
             <span>Hồ sơ ẩn danh &amp; Thông tin liên hệ kín</span>
           </div>
 
           <div className="rounded-xl bg-[#F3F7FE] p-3.5 text-xs">
             <div className="text-slate-500">Email tài khoản (giữ kín 2 chiều)</div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 font-bold text-[#06162D]">
+            <div className="mt-1 flex flex-wrap items-center gap-2 font-bold text-[#0B2559]">
               <span>{user.email}</span>
               {user.emailVerified ? (
-                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
-                  ✓ Email đã xác minh
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
+                  <AmIcon name="check-mark" cushion="none" size={11} />
+                  <span>Email đã xác minh</span>
                 </span>
               ) : null}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#06162D]">
+            <label className="block text-xs font-bold text-[#0B2559]">
               Số điện thoại liên hệ (chỉ Admin xem khi cần)
             </label>
             <input
@@ -846,7 +832,7 @@ export function AccountSettingsClient({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="VD: 0901234567"
-              className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+              className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#0B2559] focus:border-[#12489B] focus:outline-none"
             />
           </div>
 
@@ -865,7 +851,7 @@ export function AccountSettingsClient({
             disabled={savingSettings}
             className="v4-btn-solid disabled:opacity-60"
           >
-            {savingSettings ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {savingSettings ? <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" /> : null}
             <span>{savingSettings ? "Đang lưu..." : "Lưu thông tin hồ sơ"}</span>
           </button>
         </form>
@@ -877,8 +863,8 @@ export function AccountSettingsClient({
           onSubmit={handleSaveBankAndNotif}
           className="v4-double-bezel-window max-w-2xl space-y-5"
         >
-          <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-            <Bell className="h-4 w-4 text-[#1D4ED8]" />
+          <div className="flex items-center gap-2 text-base font-bold text-[#0B2559]">
+            <AmIcon name="bell-alert" cushion="none" size={16} className="text-[#12489B]" />
             <span>Tài khoản ngân hàng mặc định &amp; Email thông báo</span>
           </div>
 
@@ -891,7 +877,7 @@ export function AccountSettingsClient({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#06162D]">
+              <label className="block text-xs font-bold text-[#0B2559]">
                 Số tài khoản mặc định
               </label>
               <input
@@ -899,11 +885,11 @@ export function AccountSettingsClient({
                 value={defaultAccNo}
                 onChange={(e) => setDefaultAccNo(e.target.value)}
                 placeholder="VD: 1038889999"
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#06162D]">
+              <label className="block text-xs font-bold text-[#0B2559]">
                 Tên chủ tài khoản (IN HOA)
               </label>
               <input
@@ -913,7 +899,7 @@ export function AccountSettingsClient({
                   setDefaultAccHolder(e.target.value.toUpperCase())
                 }
                 placeholder="VD: NGUYEN VAN A"
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm uppercase text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-base uppercase text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-xs"
               />
             </div>
           </div>
@@ -923,15 +909,15 @@ export function AccountSettingsClient({
               type="checkbox"
               checked={notifyEmail}
               onChange={(e) => setNotifyEmail(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded accent-[#1D4ED8]"
+              className="mt-0.5 h-4 w-4 rounded accent-[#12489B]"
             />
             <div>
-              <div className="font-bold text-[#06162D]">
+              <div className="font-bold text-[#0B2559]">
                 Gửi Email thông báo khi đơn có người nhận hoặc được Admin giao
               </div>
               <div className="mt-0.5 text-slate-600">
                 Nhận thông báo tức thì tới{" "}
-                <strong className="text-[#06162D]">{user.email}</strong> để vào
+                <strong className="text-[#0B2559]">{user.email}</strong> để vào
                 phòng trao đổi kịp thời.
               </div>
             </div>
@@ -942,7 +928,7 @@ export function AccountSettingsClient({
             disabled={savingSettings}
             className="v4-btn-solid disabled:opacity-60"
           >
-            {savingSettings ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {savingSettings ? <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" /> : null}
             <span>{savingSettings ? "Đang lưu..." : "Lưu cài đặt"}</span>
           </button>
         </form>

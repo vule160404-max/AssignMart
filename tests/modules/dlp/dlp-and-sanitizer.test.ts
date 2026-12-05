@@ -462,7 +462,7 @@ describe("Layer 1 & 2: Text DLP Normalization & Leak Blocking", () => {
       "Dữ liệu báo cáo tài chính giai đoạn 2024 và năm học 2025-2026.",
       "Báo cáo kỳ 1 năm 2025-2026 của các doanh nghiệp niêm yết.",
       "Mục tiêu GPA 3.85/4.0 và điểm môn Kinh tế lượng 9.0/10.",
-      "Mã đơn UE-261204-8392, mã cọc UEORD839201, ví UEWAL551029.",
+      "Mã đơn AM-261204-8392, mã cọc AMORD839201, ví AMWAL551029.",
       "Chào Chuyên gia #M-018, em là Khách hàng #K-1024. Em đã gửi file data.csv và script.do rồi ạ.",
       "Em làm bài từ năm 2024 đến 2025, không cần làm phần phụ lục, chỉ chạy OLS trong Stata.",
     ];
@@ -521,11 +521,11 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     const result = await sanitizeDocumentBuffer(
       rawDocx,
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "UE-261204-8392_File_01"
+      "AM-261204-8392_File_01"
     );
 
     expect(result.metadataStripped).toBe(true);
-    expect(result.sanitizedFilename).toBe("UE-261204-8392_File_01.docx");
+    expect(result.sanitizedFilename).toBe("AM-261204-8392_File_01.docx");
 
     const cleanZip = await JSZip.loadAsync(result.cleanBuffer);
     const coreXml = await cleanZip.file("docProps/core.xml")!.async("string");
@@ -542,17 +542,17 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
 
   it("strips Author, Creator, Subject, and Keywords from synthetic .pdf", async () => {
     const rawPdf = await createSyntheticPdfWithMetadata("Nguyen Van That");
-    const result = await sanitizeDocumentBuffer(rawPdf, "application/pdf", "UE-261204-8392_Report");
+    const result = await sanitizeDocumentBuffer(rawPdf, "application/pdf", "AM-261204-8392_Report");
 
     expect(result.metadataStripped).toBe(true);
-    expect(result.sanitizedFilename).toBe("UE-261204-8392_Report.pdf");
+    expect(result.sanitizedFilename).toBe("AM-261204-8392_Report.pdf");
 
     const cleanPdf = await PDFDocument.load(result.cleanBuffer, { updateMetadata: false });
     expect(cleanPdf.getAuthor() ?? "").toBe("");
     expect(cleanPdf.getCreator() ?? "").toBe("");
     expect(cleanPdf.getSubject() ?? "").toBe("");
     expect(cleanPdf.getProducer()).toBe("AssignMart Sanitized");
-    expect(cleanPdf.getTitle()).toBe("UE-261204-8392_Report");
+    expect(cleanPdf.getTitle()).toBe("AM-261204-8392_Report");
     expect(result.cleanBuffer.toString("latin1")).not.toContain("Nguyen Van That");
   });
 
@@ -568,17 +568,17 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
     const garbage = Buffer.from("corrupt-binary-file-contents");
 
     await expect(
-      sanitizeDocumentBuffer(garbage, ".docx", "UE-BAD-DOCX")
+      sanitizeDocumentBuffer(garbage, ".docx", "AM-BAD-DOCX")
     ).rejects.toThrow(DocumentSanitizationError);
 
     await expect(
-      sanitizeDocumentBuffer(garbage, ".pdf", "UE-BAD-PDF")
+      sanitizeDocumentBuffer(garbage, ".pdf", "AM-BAD-PDF")
     ).rejects.toThrow(DocumentSanitizationError);
   });
 
   it("generates watermarked PDF preview for PDF deliverables across all pages", async () => {
     const rawPdf = await createSyntheticPdfWithMetadata("Nguyen Van That");
-    const orderCode = "UE-261204-8392";
+    const orderCode = "AM-261204-8392";
     const previewBuf = await generateWatermarkedPdfPreview(rawPdf, "application/pdf", orderCode);
 
     const previewDoc = await PDFDocument.load(previewBuf, { updateMetadata: false });
@@ -591,7 +591,7 @@ describe("Layer 4: Document Metadata Sanitizer & Watermarked PDF Preview", () =>
 
   it("generates a real watermarked PDF preview for non-PDF deliverables (.docx and .txt)", async () => {
     const rawDocx = await createSyntheticDocxWithMetadata("Nguyen Van That", "Secret Corp");
-    const orderCode = "UE-261204-9901";
+    const orderCode = "AM-261204-9901";
 
     const docxPreview = await generateWatermarkedPdfPreview(rawDocx, ".docx", orderCode);
     const docxPreviewDoc = await PDFDocument.load(docxPreview);

@@ -3,19 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  CheckCircle2,
-  Wallet,
-  Zap,
-  ArrowRight,
-  RefreshCw,
-  ChevronDown,
-  Loader2,
-  ShieldCheck,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { VietQrBox } from "./VietQrBox";
-import { formatVndClient, ORDER_STATUS_META, orderProgress } from "./formatters";
-import { PortalPage, ProgressRing } from "./PortalHero";
+import { formatVndClient } from "./formatters";
+import { OrderStatusRingBadge, PortalPage } from "./PortalHero";
 
 interface OrderPayState {
   orderCode: string;
@@ -171,10 +162,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
   }
 
   const isFunded = state.status !== "DRAFT_UNPAID";
-  const statusMeta = ORDER_STATUS_META[state.status] ?? {
-    label: state.status,
-    className: "border-slate-200 bg-slate-100 text-slate-800",
-  };
   const paidTowardOrder = Math.max(
     0,
     state.orderAmount - state.remainingShortfall
@@ -200,11 +187,8 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         description: state.title,
         actions: (
           <div className="text-right">
-            <span className="board-status">
-              <ProgressRing {...orderProgress(state.status)} />
-              <span>{statusMeta.label}</span>
-            </span>
-            <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
+            <OrderStatusRingBadge status={state.status} />
+            <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#0B1528]">
               {formatVndClient(state.orderAmount)}
             </div>
           </div>
@@ -213,19 +197,19 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
     >
       {/* Partial-Payment Progress Bar */}
       {!isFunded && (paidTowardOrder > 0 || state.receivedAmount > 0) && (
-        <div className="v4-double-bezel-window">
+        <div className="am-portal-bezel">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-[#06162D]">
+            <span className="font-bold text-[#0B1528]">
               Tiến độ gửi tiền từng phần
             </span>
-            <span className="font-mono font-bold tabular-nums text-[#2447E5]">
+            <span className="font-mono font-bold tabular-nums text-[#12489B]">
               Bạn đã chuyển {formatVndClient(paidTowardOrder)} / Tổng{" "}
               {formatVndClient(state.orderAmount)} ({progressPct}%)
             </span>
           </div>
           <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
             <div
-              className="h-full rounded-full bg-[#2447E5] transition-[width] duration-300"
+              className="h-full rounded-full bg-[#12489B] transition-[width] duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -256,7 +240,7 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
       {isFunded ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
           <div className="flex items-start gap-3.5">
-            <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-700" />
+            <AmIcon name="check-circle" cushion="none" size={28} className="shrink-0 text-emerald-700" />
             <div>
               <h2 className="text-lg font-extrabold text-emerald-950">
                 Sàn đã nhận đủ 100% tiền giữ hộ!
@@ -271,14 +255,14 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
               <div className="mt-4 flex flex-wrap gap-2.5">
                 <Link
                   href={`/workspace/${state.orderCode}`}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
+                  className="am-btn-navy am-btn-sm"
                 >
-                  Vào phòng làm việc kín{" "}
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <span>Vào phòng làm việc kín</span>
+                  <AmIcon name="arrow-right" cushion="none" size={14} />
                 </Link>
                 <Link
                   href="/client"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-600 bg-white px-4 py-2.5 text-xs font-bold text-emerald-800 transition-transform duration-150 hover:bg-emerald-50 active:scale-[0.98]"
+                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-600 bg-white px-4 py-2 text-xs font-bold text-emerald-800 transition-transform duration-150 hover:bg-emerald-50 active:scale-[0.98]"
                 >
                   Về danh sách bài của bạn
                 </Link>
@@ -298,19 +282,19 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
 
           <div className="space-y-4 lg:col-span-5">
             {/* Pay with Wallet */}
-            <div className="v4-double-bezel-window">
+            <div className="am-portal-bezel">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-                  <Wallet className="h-4 w-4 text-emerald-700" />
+                <div className="flex items-center gap-2 text-sm font-bold text-[#0B1528]">
+                  <AmIcon name="wallet-vault" cushion="xs" tone="emerald" size={14} />
                   <span>Trả nhanh từ số dư ví</span>
                 </div>
                 <button
                   type="button"
                   onClick={pollOrderStatus}
-                  className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                  className="flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-[#F3F7FE] hover:text-[#12489B]"
                   title="Kiểm tra trạng thái thanh toán"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <AmIcon name="refresh-sync" cushion="none" size={15} />
                 </button>
               </div>
 
@@ -323,7 +307,7 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                 </div>
                 <div className="flex items-baseline justify-between border-t border-slate-200/80 pt-2">
                   <span className="text-slate-600">Tổng tiền cần giữ hộ:</span>
-                  <span className="font-mono font-extrabold tabular-nums text-[#06162D]">
+                  <span className="font-mono font-extrabold tabular-nums text-[#0B1528]">
                     {formatVndClient(state.orderAmount)}
                   </span>
                 </div>
@@ -333,12 +317,12 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                 type="button"
                 disabled={busy !== null}
                 onClick={handlePayWithWallet}
-                className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
+                className="am-btn-navy mt-3.5 w-full"
               >
                 {busy === "wallet" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                 ) : (
-                  <ShieldCheck className="h-4 w-4" />
+                  <AmIcon name="shield-check" cushion="none" size={16} />
                 )}
                 {busy === "wallet"
                   ? "Đang gửi tiền giữ hộ..."
@@ -351,14 +335,17 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
               <button
                 type="button"
                 onClick={() => setSimOpen((p) => !p)}
-                className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100/50"
+                className="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100/50"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Zap className="h-4 w-4 text-amber-600" />
+                  <AmIcon name="zap-bolt" cushion="none" size={15} className="text-amber-600" />
                   <span>Dùng thử nhanh: Giả lập ngân hàng báo đã nhận tiền</span>
                 </span>
-                <ChevronDown
-                  className={`h-4 w-4 text-amber-800 transition-transform duration-200 ${
+                <AmIcon
+                  name="chevron-down"
+                  cushion="none"
+                  size={15}
+                  className={`text-amber-800 transition-transform duration-200 ${
                     simOpen ? "rotate-180" : ""
                   }`}
                 />
@@ -379,19 +366,19 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                       inputMode="numeric"
                       value={simAmount}
                       onChange={(e) => setSimAmount(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] sm:text-xs"
+                      className="mt-1 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 font-mono text-base font-bold text-[#0B1528] sm:text-xs"
                     />
                   </div>
                   <button
                     type="button"
                     disabled={busy !== null}
                     onClick={handleSimulateWebhook}
-                    className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-3 inline-flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {busy === "webhook" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                     ) : (
-                      <Zap className="h-4 w-4" />
+                      <AmIcon name="zap-bolt" cushion="none" size={16} />
                     )}
                     {busy === "webhook"
                       ? "Đang xác nhận tiền..."

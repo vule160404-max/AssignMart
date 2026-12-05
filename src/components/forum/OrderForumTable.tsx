@@ -2,15 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  CheckCircle2,
-  Flame,
-  Inbox,
-  LayoutGrid,
-  List,
-  ShieldCheck,
-  Star,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import type { PublicOrderCardDto } from "@/modules/orders/dto-mapper";
 import { CountdownBadge } from "./CountdownBadge";
 
@@ -77,7 +69,7 @@ function getStatusMeta(status: string, reviewStars: number | null) {
       };
     case "SETTLED":
       return {
-        label: reviewStars ? `Hoàn thành · ${reviewStars.toFixed(1)}★` : "Đã hoàn thành",
+        label: reviewStars ? `Hoàn thành · ${reviewStars.toFixed(1)} sao` : "Đã hoàn thành",
         ringMode: "open" as const,
         pct: 100,
         color: "#059669",
@@ -163,7 +155,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
   if (orders.length === 0) {
     return (
       <div className="subpage-card items-center py-12 text-center">
-        <Inbox className="h-8 w-8 text-slate-400" />
+        <AmIcon name="inbox-empty" cushion="none" size={32} className="text-slate-400" />
         <div>
           <h3>Chưa tìm thấy đơn nào khớp bộ lọc</h3>
           <p>
@@ -209,7 +201,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
                 : "text-slate-600 hover:bg-[#FAFBFD] hover:text-[#0B2559]"
             }`}
           >
-            <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+            <AmIcon name="layout-grid" cushion="none" size={14} className="shrink-0" />
             <span>Xem dạng thẻ</span>
           </button>
           <button
@@ -221,7 +213,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
                 : "text-slate-600 hover:bg-[#FAFBFD] hover:text-[#0B2559]"
             }`}
           >
-            <List className="h-3.5 w-3.5 shrink-0" />
+            <AmIcon name="list-rows" cushion="none" size={14} className="shrink-0" />
             <span>Xem danh sách gọn</span>
           </button>
         </div>
@@ -288,7 +280,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
                         <>
                           <span aria-hidden="true"> · </span>
                           <span className="inline-flex items-center gap-0.5 font-semibold text-red-700">
-                            <Flame className="h-3 w-3 shrink-0" />
+                            <AmIcon name="flame-urgent" cushion="none" size={12} className="shrink-0" />
                             Gấp &lt; 24g
                           </span>
                         </>
@@ -297,7 +289,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
                         <>
                           <span aria-hidden="true"> · </span>
                           <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700">
-                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                            <AmIcon name="star-solid" cushion="none" size={12} className="text-amber-500" />
                             {order.reviewStars.toFixed(1)}
                           </span>
                         </>
@@ -392,7 +384,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
                     </span>
                     {order.isClientEscrow100Locked && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                        <AmIcon name="check-circle" cushion="none" size={12} className="shrink-0" />
                         Sàn giữ đủ tiền
                       </span>
                     )}
@@ -436,7 +428,7 @@ export function OrderForumTable({ orders }: OrderForumTableProps) {
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#12489B]" />
+                      <AmIcon name="shield-check" cushion="none" size={14} className="text-[#12489B]" />
                       {order.clientAlias}
                     </span>
                     <Link

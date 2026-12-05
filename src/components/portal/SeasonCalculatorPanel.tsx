@@ -1,16 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  CalendarRange,
-  AlertTriangle,
-  Users,
-  TrendingUp,
-  ShieldCheck,
-  Save,
-  Loader2,
-  CheckCircle2,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { formatVndClient } from "./formatters";
 import { IconCushion } from "./PortalHero";
 
@@ -204,8 +195,8 @@ export function SeasonCalculatorPanel() {
 
   if (loading || !plan) {
     return (
-      <div className="v4-double-bezel-window flex items-center justify-center gap-2 p-10 text-xs font-semibold text-slate-600">
-        <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
+      <div className="am-portal-bezel flex items-center justify-center gap-2 p-10 text-xs font-semibold text-slate-600">
+        <AmIcon name="spinner" cushion="none" size={16} className="animate-spin text-[#12489B]" />
         Đang tải mô phỏng mùa vụ Assignment...
       </div>
     );
@@ -224,14 +215,14 @@ export function SeasonCalculatorPanel() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
             <IconCushion tone="sapphire" size="xs">
-              <CalendarRange className="h-3.5 w-3.5" />
+              <AmIcon name="calendar-season" cushion="none" size={14} />
             </IconCushion>
             <div>
-              <h2 className="text-base font-bold text-[#06162D]">
+              <h2 className="text-base font-bold text-[#0B1528]">
                 Biểu đồ dự báo 12 tháng Mùa Assignment Việt Nam
               </h2>
               <p className="text-xs text-slate-500">
-                Bấm trực tiếp vào từng tháng (T1–T12) để xem áp lực nhận đơn, thiếu hụt người làm &amp; quỹ dự phòng rút tiền.
+                Bấm trực tiếp vào từng tháng (T1-T12) để xem áp lực nhận đơn, thiếu hụt người làm &amp; quỹ dự phòng rút tiền.
               </p>
             </div>
           </div>
@@ -445,19 +436,19 @@ export function SeasonCalculatorPanel() {
             type="button"
             disabled={saving}
             onClick={handleSavePolicy}
-            className="v4-btn-solid w-full"
+            className="am-btn-navy w-full"
           >
             {saving ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
             ) : (
-              <Save className="h-4 w-4" />
+              <AmIcon name="save-disk" cushion="none" size={16} />
             )}
             <span>Lưu chính sách mùa vụ</span>
           </button>
 
           {savedNotice && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <AmIcon name="check-circle" cushion="none" size={16} className="shrink-0 text-emerald-600" />
               <span>{savedNotice}</span>
             </div>
           )}
@@ -467,7 +458,7 @@ export function SeasonCalculatorPanel() {
           {plan.isOverloaded ? (
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-950">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                <AmIcon name="alert-triangle" cushion="none" size={20} className="mt-0.5 shrink-0 text-rose-600" />
                 <div>
                   <div className="text-sm font-extrabold text-rose-900">
                     Cảnh báo quá tải công suất: Vượt tải {plan.capacityUtilizationPct}% (thiếu{" "}
@@ -484,9 +475,9 @@ export function SeasonCalculatorPanel() {
           ) : (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950">
               <div className="flex items-center gap-2 font-bold">
-                <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                <AmIcon name="shield-check" cushion="none" size={16} className="text-emerald-700" />
                 <span>
-                  Hệ thống đủ tải ({plan.capacityUtilizationPct}% công suất —{" "}
+                  Hệ thống đủ tải ({plan.capacityUtilizationPct}% công suất ·{" "}
                   {plan.projectedOrders}/{plan.totalSystemCapacityOrders} đơn)
                 </span>
               </div>
@@ -498,7 +489,7 @@ export function SeasonCalculatorPanel() {
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                 <span>Tổng lợi nhuận dự kiến của sàn</span>
                 <IconCushion tone="emerald" size="xs">
-                  <TrendingUp className="h-3.5 w-3.5" />
+                  <AmIcon name="trending-up" cushion="none" size={14} />
                 </IconCushion>
               </div>
               <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-emerald-700">
@@ -506,13 +497,13 @@ export function SeasonCalculatorPanel() {
               </div>
               <div className="mt-1.5 space-y-0.5 text-xs text-slate-600">
                 <div>
-                  • Phí trung gian ({plan.recommendedMarketplaceOrders} đơn):{" "}
+                  · Phí trung gian ({plan.recommendedMarketplaceOrders} đơn):{" "}
                   <strong className="font-mono">
                     {formatVndClient(plan.projectedCommissionRevenueVnd)}
                   </strong>
                 </div>
                 <div>
-                  • Admin tự nhận làm ({plan.recommendedInHouseOrders} đơn):{" "}
+                  · Admin tự nhận làm ({plan.recommendedInHouseOrders} đơn):{" "}
                   <strong className="font-mono">
                     {formatVndClient(plan.projectedInHouseRevenueVnd)}
                   </strong>
@@ -524,7 +515,7 @@ export function SeasonCalculatorPanel() {
               <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                 <span>Nhu cầu quỹ dự phòng &amp; dòng tiền</span>
                 <IconCushion tone="sapphire" size="xs">
-                  <Users className="h-3.5 w-3.5" />
+                  <AmIcon name="users-group" cushion="none" size={14} />
                 </IconCushion>
               </div>
               <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">

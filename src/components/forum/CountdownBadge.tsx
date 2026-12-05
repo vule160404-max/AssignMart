@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 
 export interface CountdownBadgeProps {
   deadlineAt: string;
@@ -81,7 +81,7 @@ export function CountdownBadge({
     return (
       <div className="inline-flex flex-col items-start">
         <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-          <CheckCircle2 className="h-3 w-3 shrink-0" />
+          <AmIcon name="check-circle" cushion="none" size={12} className="shrink-0" />
           <span>Đã hoàn thành</span>
         </span>
         {!compact && (
@@ -107,9 +107,9 @@ export function CountdownBadge({
         className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${badgeStyle}`}
       >
         {isOverdue || isUrgent ? (
-          <AlertTriangle className="h-3 w-3 shrink-0" />
+          <AmIcon name="alert-triangle" cushion="none" size={12} className="shrink-0" />
         ) : (
-          <Clock className="h-3 w-3 shrink-0 text-slate-400" />
+          <AmIcon name="clock-guard" cushion="none" size={12} className="shrink-0 text-slate-400" />
         )}
         <span>{label}</span>
       </span>

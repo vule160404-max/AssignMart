@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Pause } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import type { LiveActivityEventDto } from "@/modules/orders/dto-mapper";
 
 export interface LiveActivityTickerProps {
@@ -80,7 +80,7 @@ export function LiveActivityTicker({ events }: LiveActivityTickerProps) {
         <div className="tape-right shrink-0">
           {paused && (
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-              <Pause className="h-3 w-3" />
+              <AmIcon name="pause-mini" cushion="none" size={12} />
             </span>
           )}
           <span className="font-mono text-[11px] tabular-nums text-slate-400">
@@ -94,7 +94,7 @@ export function LiveActivityTicker({ events }: LiveActivityTickerProps) {
               setActiveIndex((prev) => (prev - 1 + events.length) % events.length)
             }
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <AmIcon name="chevron-left" cushion="none" size={14} />
           </button>
           <button
             type="button"
@@ -102,7 +102,7 @@ export function LiveActivityTicker({ events }: LiveActivityTickerProps) {
             aria-label="Hoạt động tiếp theo"
             onClick={() => setActiveIndex((prev) => (prev + 1) % events.length)}
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <AmIcon name="chevron-right" cushion="none" size={14} />
           </button>
         </div>
       </div>

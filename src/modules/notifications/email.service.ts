@@ -69,7 +69,7 @@ function renderAssignMartEmailShell(params: {
 <html lang="vi">
 <body style="margin:0;padding:24px;background:#F3F7FE;font-family:'Be Vietnam Pro',-apple-system,Segoe UI,Roboto,sans-serif;color:#06162D;">
   <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #DCE5FA;border-radius:18px;padding:28px;">
-    <div style="display:inline-block;background:#EEF2FC;color:#2447E5;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;margin-bottom:14px;">
+    <div style="display:inline-block;background:#F3F7FE;color:#12489B;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;margin-bottom:14px;">
       ${escapeHtml(params.badge)}
     </div>
     <h2 style="margin:0 0 14px;font-size:20px;line-height:1.35;color:#06162D;">
@@ -79,7 +79,7 @@ function renderAssignMartEmailShell(params: {
       ${params.bodyHtml}
     </div>
     <div style="margin-top:24px;">
-      <a href="${escapeHtml(params.ctaHref)}" style="display:inline-block;background:#2447E5;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:11px;">
+      <a href="${escapeHtml(params.ctaHref)}" style="display:inline-block;background:#12489B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:11px;">
         ${escapeHtml(params.ctaLabel)}
       </a>
     </div>

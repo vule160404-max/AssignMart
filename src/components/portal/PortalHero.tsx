@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ORDER_STATUS_META, orderProgress } from "./formatters";
 
 export interface PortalHeroProps {
   /** Breadcrumb trailing items after "Trang chủ". Last item is the current page. */
@@ -88,21 +89,22 @@ export function PortalPage({
   );
 }
 
-/** V4 cushion for lucide / inline icons: soft sapphire rounded square. */
+/** V4 cushion for bespoke AmIcon / inline SVG: soft Oxford Sapphire rounded square. */
 export function IconCushion({
   children,
   tone = "sapphire",
   size = "md",
 }: {
   children: ReactNode;
-  tone?: "sapphire" | "emerald" | "amber" | "rose" | "slate";
+  tone?: "sapphire" | "navy" | "emerald" | "amber" | "rose" | "slate";
   size?: "xs" | "md";
 }) {
   const tones: Record<string, string> = {
-    sapphire: "bg-[#EEF2FC] text-[#2447E5]",
+    sapphire: "bg-[#E8F1FE] text-[#12489B]",
+    navy: "bg-[#F3F7FE] text-[#0B2559]",
     emerald: "bg-[#ECFDF5] text-[#059669]",
     amber: "bg-[#FFFBEB] text-[#D97706]",
-    rose: "bg-[#FFF1F2] text-[#E11D48]",
+    rose: "bg-[#FFF1F2] text-[#DC2626]",
     slate: "bg-[#F1F5F9] text-[#475569]",
   };
   const dims = size === "xs" ? "h-7 w-7 rounded-full" : "h-10 w-10 rounded-[11px]";
@@ -116,7 +118,7 @@ export function IconCushion({
   );
 }
 
-/** Tiny progress ring (V4 board status indicator). */
+/** Tiny progress ring (Linear.app 15px SVG status indicator). */
 export function ProgressRing({
   pct,
   tone = "royal",
@@ -165,5 +167,27 @@ export function ProgressRing({
         strokeLinecap="round"
       />
     </svg>
+  );
+}
+
+/** Linear-style 15px SVG status ring + clean typographic label (no boxy pill borders). */
+export function OrderStatusRingBadge({
+  status,
+  className = "",
+}: {
+  status: string;
+  className?: string;
+}) {
+  const meta = ORDER_STATUS_META[status];
+  const progress = orderProgress(status);
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 text-[12px] font-semibold tracking-[-0.01em] text-[#0B1528] ${className}`.trim()}
+    >
+      <ProgressRing {...progress} />
+      <span className={meta?.className ?? "text-[#334155]"}>
+        {meta?.label ?? status}
+      </span>
+    </span>
   );
 }

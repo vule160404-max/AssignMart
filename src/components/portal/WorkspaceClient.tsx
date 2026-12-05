@@ -2,26 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ShieldAlert,
-  ShieldCheck,
-  Send,
-  Paperclip,
-  Download,
-  Lock,
-  Unlock,
-  CheckCircle2,
-  Clock,
-  FileCheck2,
-  RotateCcw,
-  AlertOctagon,
-  Star,
-  Upload,
-  Eye,
-  EyeOff,
-  Loader2,
-  Shield,
-} from "lucide-react";
+import { AmFiveStars, AmIcon } from "@/components/icons/AmIcon";
 import type { MaskedWorkspaceOrderDto } from "@/modules/orders/dto-mapper";
 import type {
   MaskedChatMessageDto,
@@ -31,10 +12,8 @@ import {
   ACADEMIC_LEVEL_LABELS,
   formatDateTimeVi,
   formatVndClient,
-  ORDER_STATUS_META,
-  orderProgress,
 } from "./formatters";
-import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
+import { IconCushion, OrderStatusRingBadge, PortalPage } from "./PortalHero";
 
 function middleTruncateFilename(name: string, maxLen = 34): string {
   if (name.length <= maxLen) return name;
@@ -375,10 +354,6 @@ export function WorkspaceClient({
     }
   }
 
-  const statusMeta = ORDER_STATUS_META[order.status] ?? {
-    label: order.status,
-    className: "border-slate-200 bg-slate-100 text-slate-800",
-  };
   const previewFiles = order.files.filter(
     (f) => f.fileStage === "WATERMARKED_PREVIEW"
   );
@@ -456,13 +431,10 @@ export function WorkspaceClient({
           ACADEMIC_LEVEL_LABELS[order.academicLevel] ?? order.academicLevel
         } • Hạn cần nhận: ${formatDateTimeVi(order.deadlineAt)}`,
         actions: (
-          <div className="subpage-card subpage-card-featured min-w-[230px] text-right">
+          <div className="subpage-card subpage-card-featured min-w-[240px] text-right">
             <div className="flex items-center justify-between gap-3">
-              <span className="board-status">
-                <ProgressRing {...orderProgress(order.status)} />
-                <span>{statusMeta.label}</span>
-              </span>
-              <span className="font-mono text-xs font-bold text-[#2447E5]">
+              <OrderStatusRingBadge status={order.status} />
+              <span className="font-mono text-xs font-bold text-[#12489B]">
                 #{order.orderCode}
               </span>
             </div>
@@ -470,19 +442,19 @@ export function WorkspaceClient({
               <div className="text-[11px] font-semibold text-slate-500">
                 Chi phí trọn gói
               </div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
+              <div className="font-mono text-2xl font-extrabold tabular-nums text-[#0B1528]">
                 {formatVndClient(order.orderAmount)}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
                 {order.fulfilledInHouse
                   ? "Đội ngũ chuyên môn của Sàn"
-                  : `Phí sàn ${order.platformFeeBps / 100}% • Cọc đúng hẹn ${formatVndClient(order.mentorBondAmount)}`}
+                  : `Phí sàn ${order.platformFeeBps / 100}% · Cọc đúng hẹn ${formatVndClient(order.mentorBondAmount)}`}
               </div>
             </div>
           </div>
         ),
         footer: (
-          <div className="v4-double-bezel-window space-y-4">
+          <div className="am-portal-bezel space-y-4">
             {/* 6-Step Pipeline Styled Like InteractivePipelineSection */}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
               {stepperItems.map((step, idx) => (
@@ -492,7 +464,7 @@ export function WorkspaceClient({
                     step.done
                       ? "border-emerald-200 bg-emerald-50/70"
                       : step.active
-                        ? "border-[#2447E5]/40 bg-[#F3F7FE]"
+                        ? "border-[#12489B]/40 bg-[#F3F7FE]"
                         : ""
                   }`}
                 >
@@ -503,7 +475,7 @@ export function WorkspaceClient({
                         step.done
                           ? "bg-emerald-100 text-emerald-800"
                           : step.active
-                            ? "bg-[#2447E5] text-white"
+                            ? "bg-[#0B2559] text-white"
                             : "bg-slate-100 text-slate-500"
                       }`}
                     >
@@ -522,7 +494,7 @@ export function WorkspaceClient({
               <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <IconCushion tone="emerald" size="xs">
-                    <Lock className="h-3.5 w-3.5" />
+                    <AmIcon name="dual-lock" cushion="none" size={14} />
                   </IconCushion>
                   <span className="font-semibold text-slate-700">
                     Tiền khách gửi sàn giữ hộ
@@ -537,13 +509,13 @@ export function WorkspaceClient({
               <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <IconCushion tone="sapphire" size="xs">
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <AmIcon name="shield-check" cushion="none" size={14} />
                   </IconCushion>
                   <span className="font-semibold text-slate-700">
                     Tiền cọc cam kết đúng hẹn
                   </span>
                 </div>
-                <span className="font-mono font-bold text-[#2447E5] tabular-nums">
+                <span className="font-mono font-bold text-[#12489B] tabular-nums">
                   {order.fulfilledInHouse
                     ? "Đội ngũ của Sàn đảm nhận"
                     : order.mentorBondLocked
@@ -558,13 +530,13 @@ export function WorkspaceClient({
               <div className="grid grid-cols-1 gap-3 rounded-xl bg-[#F3F7FE] p-3.5 sm:grid-cols-2">
                 <div className="flex items-start gap-2.5">
                   {order.heartbeat50DoneAt ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <AmIcon name="check-circle" cushion="none" size={16} className="mt-0.5 shrink-0 text-emerald-600" />
                   ) : (
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <AmIcon name="clock-guard" cushion="none" size={16} className="mt-0.5 shrink-0 text-amber-600" />
                   )}
                   <div className="min-w-0 flex-1 text-xs">
-                    <div className="font-bold text-[#06162D]">
-                      Báo tiến độ giữa giờ — Lần 1 (50%)
+                    <div className="font-bold text-[#0B1528]">
+                      Báo tiến độ giữa giờ · Lần 1 (50%)
                     </div>
                     <div className="font-mono text-[11px] text-slate-500 tabular-nums">
                       Hạn báo: {formatDateTimeVi(order.heartbeat50DueAt)}
@@ -584,13 +556,13 @@ export function WorkspaceClient({
 
                 <div className="flex items-start gap-2.5">
                   {order.heartbeat80DoneAt ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <AmIcon name="check-circle" cushion="none" size={16} className="mt-0.5 shrink-0 text-emerald-600" />
                   ) : (
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <AmIcon name="clock-guard" cushion="none" size={16} className="mt-0.5 shrink-0 text-amber-600" />
                   )}
                   <div className="min-w-0 flex-1 text-xs">
-                    <div className="font-bold text-[#06162D]">
-                      Báo tiến độ giữa giờ — Lần 2 (80%)
+                    <div className="font-bold text-[#0B1528]">
+                      Báo tiến độ giữa giờ · Lần 2 (80%)
                     </div>
                     <div className="font-mono text-[11px] text-slate-500 tabular-nums">
                       Hạn báo: {formatDateTimeVi(order.heartbeat80DueAt)}
@@ -629,11 +601,11 @@ export function WorkspaceClient({
       {/* Main Split */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT: Masked Chat Room */}
-        <div className="v4-double-bezel-window flex flex-col overflow-hidden p-0 lg:col-span-7">
+        <div className="am-portal-bezel flex flex-col overflow-hidden p-0 lg:col-span-7">
           <div className="v4-pipe-win-head m-0 px-5 py-3.5">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#0B1528]">
               <IconCushion tone="sapphire" size="xs">
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <AmIcon name="shield-check" cushion="none" size={14} />
               </IconCushion>
               <span>Phòng trao đổi kín 2 chiều</span>
             </div>
@@ -648,14 +620,14 @@ export function WorkspaceClient({
               Tự động chặn gửi SĐT, Zalo, email riêng để bảo vệ tiền của hai bên.
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-              <Shield className="h-3 w-3" /> File Word / PDF gửi lên được tự động xóa tên thật ẩn bên trong &amp; chặn ảnh mã QR
+              <AmIcon name="shield-plain" cushion="none" size={12} /> File Word / PDF gửi lên được tự động xóa tên thật ẩn bên trong &amp; chặn ảnh mã QR
             </span>
           </div>
 
           {dlpAlert && (
             <div className="m-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-950">
               <div className="flex items-start gap-2.5">
-                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                <AmIcon name="shield-alert" cushion="none" size={20} className="mt-0.5 shrink-0 text-rose-600" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-rose-900">
@@ -702,7 +674,7 @@ export function WorkspaceClient({
                       key={msg.id}
                       className="mx-auto max-w-xl rounded-xl bg-slate-100 px-3.5 py-2 text-center text-[11px] text-slate-700"
                     >
-                      <span className="font-bold text-[#06162D]">
+                      <span className="font-bold text-[#0B1528]">
                         [{msg.senderAlias}]
                       </span>{" "}
                       <span className="break-words [overflow-wrap:anywhere]">
@@ -723,7 +695,7 @@ export function WorkspaceClient({
                     }`}
                   >
                     <div className="mb-1 text-[10px] font-semibold text-slate-500">
-                      {msg.senderAlias} •{" "}
+                      {msg.senderAlias} ·{" "}
                       <span className="font-mono tabular-nums">
                         {formatDateTimeVi(msg.createdAt)}
                       </span>
@@ -731,8 +703,8 @@ export function WorkspaceClient({
                     <div
                       className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs ${
                         msg.isSelf
-                          ? "rounded-br-xs bg-[#2447E5] text-white"
-                          : "rounded-bl-xs border border-[#DCE5FA] bg-white text-[#06162D]"
+                          ? "rounded-br-xs bg-[#0B2559] text-white"
+                          : "rounded-bl-xs border border-[#0B1528]/12 bg-white text-[#0B1528]"
                       }`}
                     >
                       <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
@@ -746,10 +718,10 @@ export function WorkspaceClient({
                               target="_blank"
                               rel="noreferrer"
                               className={`inline-flex items-center gap-1.5 text-[11px] font-bold underline ${
-                                msg.isSelf ? "text-indigo-100" : "text-[#2447E5]"
+                                msg.isSelf ? "text-[#E8F1FE]" : "text-[#12489B]"
                               }`}
                             >
-                              <Download className="h-3.5 w-3.5 shrink-0" />
+                              <AmIcon name="download-tray" cushion="none" size={14} className="shrink-0" />
                               <span className="break-all">
                                 {middleTruncateFilename(
                                   msg.attachment.sanitizedFilename
@@ -758,7 +730,7 @@ export function WorkspaceClient({
                             </a>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
-                              <Lock className="h-3 w-3 shrink-0" />{" "}
+                              <AmIcon name="dual-lock" cushion="none" size={12} className="shrink-0" />{" "}
                               {middleTruncateFilename(
                                 msg.attachment.sanitizedFilename
                               )}{" "}
@@ -786,7 +758,7 @@ export function WorkspaceClient({
               </div>
             )}
             {chatFile && (
-              <div className="mb-2 flex min-w-0 items-center justify-between gap-2 rounded-xl bg-indigo-50 px-3 py-1.5 text-[11px] text-[#2447E5]">
+              <div className="mb-2 flex min-w-0 items-center justify-between gap-2 rounded-xl bg-[#E8F1FE] px-3 py-1.5 text-[11px] text-[#0B2559]">
                 <span className="min-w-0 flex-1 truncate" title={chatFile.name}>
                   Đã chọn tệp: <strong>{chatFile.name}</strong> (Tự động xóa tên thật ẩn &amp; chặn ảnh QR)
                 </span>
@@ -801,10 +773,10 @@ export function WorkspaceClient({
             )}
             <div className="flex min-w-0 items-center gap-2">
               <label
-                className="shrink-0 cursor-pointer rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-2.5 text-slate-600 transition-colors hover:bg-slate-100"
+                className="flex min-h-[42px] min-w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#0B1528]/14 bg-[#F3F7FE] text-slate-600 transition-colors hover:bg-[#E8F1FE] hover:text-[#12489B]"
                 title="Đính kèm tài liệu hoặc hình ảnh"
               >
-                <Paperclip className="h-4 w-4" />
+                <AmIcon name="paperclip" cushion="none" size={16} />
                 <input
                   type="file"
                   className="hidden"
@@ -819,21 +791,21 @@ export function WorkspaceClient({
                 disabled={sendingChat || isMutedNow}
                 onChange={(e) => setChatText(e.target.value)}
                 placeholder="Nhắn trao đổi về bài làm tại đây (tự động chặn SĐT, Zalo, email để bảo vệ hai bên)..."
-                className="min-w-0 flex-1 rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none disabled:bg-slate-100 sm:text-xs"
+                className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[#0B1528]/14 px-3.5 py-2 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none disabled:bg-slate-100 sm:text-xs"
               />
               <button
                 type="submit"
                 disabled={
                   sendingChat || isMutedNow || (!chatText.trim() && !chatFile)
                 }
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
+                className="am-btn-navy shrink-0"
               >
                 {sendingChat ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={14} className="animate-spin" />
                 ) : (
-                  <Send className="h-3.5 w-3.5" />
+                  <AmIcon name="send-paper" cushion="none" size={14} />
                 )}
-                {sendingChat ? "Đang gửi..." : "Gửi"}
+                <span>{sendingChat ? "Đang gửi..." : "Gửi"}</span>
               </button>
             </div>
           </form>
@@ -843,7 +815,7 @@ export function WorkspaceClient({
         <div className="space-y-4 lg:col-span-5">
           {/* Private Instructions */}
           <div className="subpage-card">
-            <div className="text-sm font-bold text-[#06162D]">
+            <div className="text-sm font-bold text-[#0B1528]">
               Yêu cầu chi tiết của bài làm
             </div>
             <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700 break-words [overflow-wrap:anywhere]">
@@ -852,11 +824,11 @@ export function WorkspaceClient({
           </div>
 
           {/* Deliverable Gate & File Vault + Inline PDF Preview */}
-          <div className="v4-double-bezel-window">
+          <div className="am-portal-bezel">
             <div className="v4-pipe-win-head">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1528]">
                 <IconCushion tone="emerald" size="xs">
-                  <FileCheck2 className="h-3.5 w-3.5" />
+                  <AmIcon name="file-check" cushion="none" size={14} />
                 </IconCushion>
                 <span>Tệp bài làm &amp; Bản xem trước</span>
               </div>
@@ -868,18 +840,18 @@ export function WorkspaceClient({
                 return (
                   <div
                     key={f.id}
-                    className="rounded-xl bg-teal-50/80 p-3.5"
+                    className="rounded-xl border border-[#071636]/15 bg-[#071636] p-3.5 text-white"
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="font-bold text-teal-950">
-                          Bản xem trước (có chữ mờ bảo vệ)
+                        <div className="font-bold text-white">
+                          Bản xem trước đóng dấu mờ bảo vệ
                         </div>
                         <div
-                          className="truncate font-mono text-[10px] text-teal-800"
+                          className="truncate font-mono text-[10px] text-[#E8F1FE]/80"
                           title={f.sanitizedFilename}
                         >
-                          {middleTruncateFilename(f.sanitizedFilename)} •{" "}
+                          {middleTruncateFilename(f.sanitizedFilename)} ·{" "}
                           {(f.byteSize / 1024).toFixed(1)} KB
                         </div>
                       </div>
@@ -889,15 +861,15 @@ export function WorkspaceClient({
                           onClick={() =>
                             setInlinePreviewId(isViewing ? null : f.id)
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-teal-900 transition-transform duration-150 hover:bg-teal-100 active:scale-[0.98]"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-white/20 active:scale-[0.98]"
                         >
                           {isViewing ? (
                             <>
-                              <EyeOff className="h-3.5 w-3.5" /> Ẩn
+                              <AmIcon name="eye-off" cushion="none" size={14} /> Ẩn
                             </>
                           ) : (
                             <>
-                              <Eye className="h-3.5 w-3.5" /> Xem trực tiếp
+                              <AmIcon name="eye-scan" cushion="none" size={14} /> Xem trực tiếp
                             </>
                           )}
                         </button>
@@ -905,9 +877,9 @@ export function WorkspaceClient({
                           href={`/api/orders/${order.orderCode}/files/${f.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-teal-800 active:scale-[0.98]"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#12489B] px-2.5 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-[#E8F1FE] hover:text-[#071636] active:scale-[0.98]"
                         >
-                          <Download className="h-3.5 w-3.5" /> Tải xem
+                          <AmIcon name="download-tray" cushion="none" size={14} /> Tải xem
                         </a>
                       </div>
                     </div>
@@ -916,15 +888,15 @@ export function WorkspaceClient({
               })}
 
               {activePreviewFile && (
-                <div className="overflow-hidden rounded-xl border border-teal-200 bg-slate-100">
-                  <div className="flex items-center justify-between bg-teal-800 px-3 py-1.5 text-[11px] font-bold text-white">
+                <div className="overflow-hidden rounded-xl border border-[#071636]/20 bg-slate-100">
+                  <div className="flex items-center justify-between bg-[#071636] px-3 py-1.5 text-[11px] font-bold text-white">
                     <span className="truncate">
                       Xem trực tiếp: {activePreviewFile.sanitizedFilename}
                     </span>
                     <button
                       type="button"
                       onClick={() => setInlinePreviewId(null)}
-                      className="cursor-pointer text-teal-100 hover:text-white"
+                      className="cursor-pointer text-[#E8F1FE] hover:text-white"
                     >
                       Đóng
                     </button>
@@ -945,11 +917,11 @@ export function WorkspaceClient({
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 font-bold text-[#06162D]">
+                    <div className="flex items-center gap-1.5 font-bold text-[#0B1528]">
                       {f.canViewerDownload ? (
-                        <Unlock className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                        <AmIcon name="unlock-vault" cushion="none" size={14} className="shrink-0 text-emerald-700" />
                       ) : (
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                        <AmIcon name="dual-lock" cushion="none" size={14} className="shrink-0 text-amber-700" />
                       )}
                       <span className="truncate">
                         File gốc (đã xóa tên thật ẩn)
@@ -969,7 +941,7 @@ export function WorkspaceClient({
                       rel="noreferrer"
                       className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98]"
                     >
-                      <Download className="h-3.5 w-3.5" /> Tải file gốc
+                      <AmIcon name="download-tray" cushion="none" size={14} /> Tải file gốc
                     </a>
                   ) : (
                     <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-200/80 px-2.5 py-1 text-[10px] font-bold text-amber-900">
@@ -994,7 +966,7 @@ export function WorkspaceClient({
                     href={`/api/orders/${order.orderCode}/files/${f.id}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="shrink-0 text-[11px] font-bold text-[#2447E5] underline"
+                    className="shrink-0 text-[11px] font-bold text-[#12489B] underline"
                   >
                     Tải về
                   </a>
@@ -1027,12 +999,12 @@ export function WorkspaceClient({
                   type="button"
                   disabled={busyAction !== null}
                   onClick={handleAcceptDeliverable}
-                  className="v4-btn-solid w-full text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  className="am-btn-navy w-full text-xs"
                 >
                   {busyAction === "accept" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                   ) : (
-                    <Unlock className="h-4 w-4" />
+                    <AmIcon name="unlock-vault" cushion="none" size={16} />
                   )}
                   {busyAction === "accept"
                     ? "Đang hoàn tất & chuyển tiền..."
@@ -1048,7 +1020,7 @@ export function WorkspaceClient({
                     }}
                     className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-[11px] font-bold text-amber-900 transition-transform duration-150 hover:bg-amber-50 active:scale-[0.98]"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" /> Nhờ chỉnh sửa thêm
+                    <AmIcon name="rotate-ccw" cushion="none" size={14} /> Nhờ chỉnh sửa thêm
                   </button>
                   <button
                     type="button"
@@ -1058,7 +1030,7 @@ export function WorkspaceClient({
                     }}
                     className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-[11px] font-bold text-rose-700 transition-transform duration-150 hover:bg-rose-50 active:scale-[0.98]"
                   >
-                    <AlertOctagon className="h-3.5 w-3.5" /> Nhờ sàn phân xử
+                    <AmIcon name="alert-octagon" cushion="none" size={14} /> Nhờ sàn phân xử
                   </button>
                 </div>
 
@@ -1070,7 +1042,7 @@ export function WorkspaceClient({
                       value={revisionReason}
                       onChange={(e) => setRevisionReason(e.target.value)}
                       placeholder="Ghi rõ phần bạn muốn chỉnh sửa thêm..."
-                      className="w-full rounded-xl border border-amber-200 bg-white p-2.5 text-sm sm:text-xs"
+                      className="w-full rounded-xl border border-amber-200 bg-white p-2.5 text-base sm:text-xs"
                     />
                     <button
                       type="submit"
@@ -1078,7 +1050,7 @@ export function WorkspaceClient({
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
                     >
                       {busyAction === "revision" && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <AmIcon name="spinner" cushion="none" size={14} className="animate-spin" />
                       )}
                       Gửi yêu cầu chỉnh sửa
                     </button>
@@ -1094,7 +1066,7 @@ export function WorkspaceClient({
                       value={disputeReason}
                       onChange={(e) => setDisputeReason(e.target.value)}
                       placeholder="Nêu rõ lý do nhờ sàn phân xử (tối thiểu 10 ký tự)..."
-                      className="w-full rounded-xl border border-rose-200 bg-white p-2.5 text-sm sm:text-xs"
+                      className="w-full rounded-xl border border-rose-200 bg-white p-2.5 text-base sm:text-xs"
                     />
                     <button
                       type="submit"
@@ -1102,7 +1074,7 @@ export function WorkspaceClient({
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
                     >
                       {busyAction === "dispute" && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <AmIcon name="spinner" cushion="none" size={14} className="animate-spin" />
                       )}
                       Giữ nguyên tiền &amp; Gửi sàn phân xử
                     </button>
@@ -1113,13 +1085,13 @@ export function WorkspaceClient({
 
           {order.isViewerClient &&
             ["IN_PROGRESS", "REVISION_REQUESTED"].includes(order.status) && (
-              <div className="rounded-2xl border border-[#DCE5FA] bg-white p-4 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
+              <div className="rounded-2xl border border-[#0B1528]/12 bg-white p-4 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
                 <button
                   type="button"
                   onClick={() => setShowDisputeBox((p) => !p)}
                   className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-rose-700 hover:underline"
                 >
-                  <AlertOctagon className="h-3.5 w-3.5" />
+                  <AmIcon name="alert-octagon" cushion="none" size={14} />
                   Báo sự cố / Nhờ sàn phân xử
                 </button>
                 {showDisputeBox && (
@@ -1131,7 +1103,7 @@ export function WorkspaceClient({
                       value={disputeReason}
                       onChange={(e) => setDisputeReason(e.target.value)}
                       placeholder="Mô tả sự cố (tối thiểu 10 ký tự)..."
-                      className="w-full rounded-xl border border-rose-200 p-2.5 text-sm sm:text-xs"
+                      className="w-full rounded-xl border border-rose-200 p-2.5 text-base sm:text-xs"
                     />
                     <button
                       type="submit"
@@ -1151,7 +1123,7 @@ export function WorkspaceClient({
               className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
             >
               <div className="flex items-center gap-1.5 text-sm font-bold text-amber-950">
-                <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
+                <AmIcon name="star-solid" cushion="none" size={16} className="text-amber-500" />
                 <span>Đánh giá người làm bài</span>
               </div>
               <div className="flex items-center gap-2">
@@ -1160,13 +1132,14 @@ export function WorkspaceClient({
                     key={s}
                     type="button"
                     onClick={() => setReviewStars(s)}
-                    className={`cursor-pointer rounded-xl border px-3 py-1 text-xs font-bold transition-transform duration-150 active:scale-[0.95] ${
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition-transform duration-150 active:scale-[0.95] ${
                       reviewStars >= s
                         ? "border-amber-400 bg-amber-400 text-slate-950"
-                        : "border-[#DCE5FA] bg-white text-slate-500"
+                        : "border-[#0B1528]/14 bg-white text-slate-500"
                     }`}
                   >
-                    {s}★
+                    <span>{s}</span>
+                    <AmIcon name="star-solid" cushion="none" size={12} />
                   </button>
                 ))}
               </div>
@@ -1177,15 +1150,15 @@ export function WorkspaceClient({
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
                 placeholder="Nhận xét về chất lượng bài làm và sự đúng hẹn..."
-                className="w-full rounded-xl border border-amber-200 bg-white p-2.5 text-sm sm:text-xs"
+                className="w-full rounded-xl border border-amber-200 bg-white p-2.5 text-base sm:text-xs"
               />
               <button
                 type="submit"
                 disabled={busyAction !== null}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2447E5] px-4 py-2 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+                className="am-btn-navy am-btn-sm"
               >
                 {busyAction === "review" && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={14} className="animate-spin" />
                 )}
                 Gửi đánh giá công khai
               </button>
@@ -1194,8 +1167,9 @@ export function WorkspaceClient({
 
           {order.review && (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs">
-              <div className="font-bold text-emerald-950">
-                Đánh giá của bạn: {order.review.stars}.0★
+              <div className="flex flex-wrap items-center gap-2 font-bold text-emerald-950">
+                <span>Đánh giá của bạn: {order.review.stars}.0/5</span>
+                <AmFiveStars size={12} />
               </div>
               <p className="mt-1 text-slate-700 break-words [overflow-wrap:anywhere]">
                 “{order.review.publicComment}”
@@ -1208,9 +1182,9 @@ export function WorkspaceClient({
             <>
               <form
                 onSubmit={handleHeartbeat}
-                className="space-y-3 rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
+                className="space-y-3 rounded-2xl border border-[#0B1528]/12 bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
               >
-                <div className="text-sm font-bold text-[#06162D]">
+                <div className="text-sm font-bold text-[#0B1528]">
                   Báo tiến độ giữa giờ
                 </div>
                 <div className="flex gap-2">
@@ -1219,8 +1193,8 @@ export function WorkspaceClient({
                     onClick={() => setHbStage(50)}
                     className={`flex-1 cursor-pointer rounded-xl border py-2 text-xs font-bold transition-transform duration-150 active:scale-[0.98] ${
                       hbStage === 50
-                        ? "border-[#2447E5] bg-[#2447E5] text-white"
-                        : "border-[#DCE5FA] bg-[#F3F7FE] text-slate-700"
+                        ? "border-[#0B2559] bg-[#0B2559] text-white"
+                        : "border-[#0B1528]/14 bg-[#F3F7FE] text-slate-700"
                     }`}
                   >
                     Lần 1 (50%)
@@ -1230,8 +1204,8 @@ export function WorkspaceClient({
                     onClick={() => setHbStage(80)}
                     className={`flex-1 cursor-pointer rounded-xl border py-2 text-xs font-bold transition-transform duration-150 active:scale-[0.98] ${
                       hbStage === 80
-                        ? "border-[#2447E5] bg-[#2447E5] text-white"
-                        : "border-[#DCE5FA] bg-[#F3F7FE] text-slate-700"
+                        ? "border-[#0B2559] bg-[#0B2559] text-white"
+                        : "border-[#0B1528]/14 bg-[#F3F7FE] text-slate-700"
                     }`}
                   >
                     Lần 2 (80%)
@@ -1243,15 +1217,15 @@ export function WorkspaceClient({
                   value={hbNote}
                   onChange={(e) => setHbNote(e.target.value)}
                   placeholder="VD: Đã chạy xong mô hình và bảng kết quả sơ bộ..."
-                  className="w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
+                  className="w-full rounded-xl border border-[#0B1528]/14 px-3 py-2 text-base sm:text-xs"
                 />
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-bold text-white transition-colors duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                  className="am-btn-navy w-full text-xs"
                 >
                   {busyAction === "heartbeat" && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <AmIcon name="spinner" cushion="none" size={14} className="animate-spin" />
                   )}
                   {busyAction === "heartbeat"
                     ? "Đang gửi báo cáo..."
@@ -1261,10 +1235,10 @@ export function WorkspaceClient({
 
               <form
                 onSubmit={handleUploadDeliverable}
-                className="space-y-3 rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
+                className="space-y-3 rounded-2xl border border-[#0B1528]/12 bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
               >
-                <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-                  <Upload className="h-4 w-4 text-[#2447E5]" />
+                <div className="flex items-center gap-2 text-sm font-bold text-[#0B1528]">
+                  <AmIcon name="upload-tray" cushion="none" size={16} className="text-[#12489B]" />
                   <span>Nộp bài làm cho khách xem trước</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-600">
@@ -1275,24 +1249,24 @@ export function WorkspaceClient({
                   required
                   accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.r,.py,.do,.sav,.zip"
                   onChange={(e) => setDeliverFile(e.target.files?.[0] ?? null)}
-                  className="block w-full rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-2 text-xs text-slate-700"
+                  className="block w-full rounded-xl border border-[#0B1528]/14 bg-[#F3F7FE] p-2 text-xs text-slate-700"
                 />
                 <textarea
                   rows={2}
                   value={deliverNote}
                   onChange={(e) => setDeliverNote(e.target.value)}
                   placeholder="Lời nhắn tóm tắt kết quả gửi tới khách..."
-                  className="w-full rounded-xl border border-[#DCE5FA] bg-white p-2.5 text-sm sm:text-xs"
+                  className="w-full rounded-xl border border-[#0B1528]/14 bg-white p-2.5 text-base sm:text-xs"
                 />
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                  className="am-btn-navy w-full text-xs"
                 >
                   {busyAction === "deliver" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                   ) : (
-                    <Upload className="h-4 w-4" />
+                    <AmIcon name="upload-tray" cushion="none" size={16} />
                   )}
                   {busyAction === "deliver"
                     ? "Đang xử lý & tạo bản xem trước..."

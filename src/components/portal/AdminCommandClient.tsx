@@ -3,32 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  CheckCircle2,
-  XCircle,
-  Shield,
-  Award,
-  ShieldAlert,
-  Gavel,
-  Landmark,
-  RefreshCw,
-  ArrowUpRight,
-  Zap,
-  Loader2,
-  Wallet,
-  Lock,
-  Coins,
-  Building2,
-  Copy,
-  Check,
-  Send,
-  Settings2,
-  UserCheck,
-  Download,
-  Code2,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { formatDateTimeVi, formatVndClient, TIER_LABELS } from "./formatters";
-import { IconCushion, PortalPage } from "./PortalHero";
+import { IconCushion, OrderStatusRingBadge, PortalPage } from "./PortalHero";
 import { NapasBankPicker } from "./NapasBankPicker";
 import { SeasonCalculatorPanel } from "./SeasonCalculatorPanel";
 
@@ -470,8 +447,8 @@ export function AdminCommandClient() {
   if (loading || !data) {
     return (
       <div className="wrap py-12">
-        <div className="v4-double-bezel-window flex items-center justify-center gap-2.5 p-12 text-sm font-semibold text-slate-600">
-          <Loader2 className="h-4 w-4 animate-spin text-[#2447E5]" />
+        <div className="am-portal-bezel flex items-center justify-center gap-2.5 p-12 text-sm font-semibold text-slate-600">
+          <AmIcon name="spinner" cushion="none" size={16} className="animate-spin text-[#12489B]" />
           Đang tải bảng điều khiển quản trị...
         </div>
       </div>
@@ -547,9 +524,9 @@ export function AdminCommandClient() {
           <button
             type="button"
             onClick={() => loadOverview()}
-            className="v4-btn-outline v4-btn-sm"
+            className="am-btn-soft am-btn-sm"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <AmIcon name="refresh-sync" cushion="none" size={14} />
             Làm mới số liệu
           </button>
         ),
@@ -563,10 +540,10 @@ export function AdminCommandClient() {
                     Tiền khách đang gửi giữ hộ
                   </span>
                   <IconCushion tone="sapphire" size="xs">
-                    <Lock className="h-3.5 w-3.5" />
+                    <AmIcon name="dual-lock" cushion="none" size={14} />
                   </IconCushion>
                 </div>
-                <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-[#06162D]">
+                <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-[#0B1528]">
                   {formatVndClient(b1)}
                 </div>
                 <div className="mt-1 text-xs text-slate-500">
@@ -580,7 +557,7 @@ export function AdminCommandClient() {
                     Tiền cọc cam kết của người làm
                   </span>
                   <IconCushion tone="amber" size="xs">
-                    <Shield className="h-3.5 w-3.5" />
+                    <AmIcon name="shield-plain" cushion="none" size={14} />
                   </IconCushion>
                 </div>
                 <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-amber-800">
@@ -597,7 +574,7 @@ export function AdminCommandClient() {
                     Phí trung gian sàn thu được
                   </span>
                   <IconCushion tone="emerald" size="xs">
-                    <Coins className="h-3.5 w-3.5" />
+                    <AmIcon name="coins-stack" cushion="none" size={14} />
                   </IconCushion>
                 </div>
                 <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-emerald-700">
@@ -614,10 +591,10 @@ export function AdminCommandClient() {
                     Thu nhập từ bài tự nhận làm
                   </span>
                   <IconCushion tone="slate" size="xs">
-                    <Building2 className="h-3.5 w-3.5" />
+                    <AmIcon name="building-floor" cushion="none" size={14} />
                   </IconCushion>
                 </div>
-                <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-[#06162D]">
+                <div className="mt-2 font-mono text-xl font-extrabold tabular-nums text-[#0B1528]">
                   {formatVndClient(b4)}
                 </div>
                 <div className="mt-1 text-xs text-slate-500">
@@ -627,19 +604,19 @@ export function AdminCommandClient() {
             </div>
 
             {/* Proportional Breakdown Bar */}
-            <div className="v4-double-bezel-window p-4">
+            <div className="am-portal-bezel p-4">
               <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
-                <span className="font-semibold text-[#06162D]">
+                <span className="font-semibold text-[#0B1528]">
                   Phân bổ tiền đang giữ &amp; doanh thu
                 </span>
-                <span className="font-mono font-bold tabular-nums text-[#06162D]">
+                <span className="font-mono font-bold tabular-nums text-[#0B1528]">
                   Tổng cộng: {formatVndClient(b1 + b2 + b3 + b4)}
                 </span>
               </div>
               <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
                   style={{ width: `${(b1 / sumAll) * 100}%` }}
-                  className="bg-[#2447E5] transition-[width] duration-300"
+                  className="bg-[#12489B] transition-[width] duration-300"
                   title={`Tiền khách gửi giữ hộ: ${formatVndClient(b1)}`}
                 />
                 <div
@@ -654,7 +631,7 @@ export function AdminCommandClient() {
                 />
                 <div
                   style={{ width: `${(b4 / sumAll) * 100}%` }}
-                  className="bg-slate-600 transition-[width] duration-300"
+                  className="bg-[#071636] transition-[width] duration-300"
                   title={`Thu nhập tự nhận làm: ${formatVndClient(b4)}`}
                 />
               </div>
@@ -673,10 +650,10 @@ export function AdminCommandClient() {
               type="button"
               onClick={() => setActiveTab(tab.key)}
               style={active ? { color: "#ffffff" } : undefined}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-[border-color,color,transform] duration-150 active:scale-[0.98] ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-[border-color,background-color,color,transform] duration-150 active:scale-[0.98] ${
                 active
-                  ? "border-[#2447E5] bg-[#2447E5] !text-white shadow-[0_2px_0_#1532B5]"
-                  : "border-[#DCE5FA] bg-white text-slate-700 hover:border-[#2447E5]/40 hover:bg-[#F3F7FE]"
+                  ? "border-[#0B2559] bg-[#0B2559] !text-white shadow-[0_2px_6px_rgba(7,22,54,0.2)]"
+                  : "border-[#0B1528]/14 bg-white text-slate-700 hover:border-[#12489B]/40 hover:bg-[#F3F7FE]"
               }`}
             >
               <span style={active ? { color: "#ffffff" } : undefined}>
@@ -689,7 +666,7 @@ export function AdminCommandClient() {
                       ? "bg-white/20 text-white"
                       : tab.key === "dlp" || tab.key === "disputes"
                         ? "bg-rose-50 text-rose-700"
-                        : "bg-indigo-50 text-[#2447E5]"
+                        : "bg-[#E8F1FE] text-[#12489B]"
                   }`}
                 >
                   {tab.badge}
@@ -709,9 +686,9 @@ export function AdminCommandClient() {
           }`}
         >
           {feedback.type === "ok" ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <AmIcon name="check-circle" cushion="none" size={16} className="shrink-0 text-emerald-600" />
           ) : (
-            <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <AmIcon name="x-circle" cushion="none" size={16} className="shrink-0 text-rose-600" />
           )}
           <span>{feedback.text}</span>
         </div>
@@ -803,7 +780,7 @@ export function AdminCommandClient() {
                         }
                         className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <AmIcon name="check-circle" cushion="none" size={14} />
                         Duyệt đăng lên sàn
                       </button>
 
@@ -818,9 +795,9 @@ export function AdminCommandClient() {
                             `Đội ngũ sàn đã tự nhận làm đơn #${o.orderCode}.`
                           )
                         }
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                        className="am-btn-navy am-btn-sm"
                       >
-                        <Zap className="h-3.5 w-3.5" />
+                        <AmIcon name="zap-bolt" cushion="none" size={14} />
                         Tự nhận làm đơn này
                       </button>
 
@@ -838,7 +815,7 @@ export function AdminCommandClient() {
                                 [o.orderCode]: e.target.value,
                               }))
                             }
-                            className="rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#06162D]"
+                            className="rounded-lg border border-[#0B1528]/14 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0B1528]"
                           >
                             {data.mentorsList?.map((m) => (
                               <option key={m.userId} value={m.userId}>
@@ -863,9 +840,9 @@ export function AdminCommandClient() {
                                 `Đã giao đơn #${o.orderCode} & gửi email xác nhận cho Khách hàng và Người làm bài.`
                               );
                             }}
-                            className="v4-btn-solid v4-btn-sm"
+                            className="am-btn-royal am-btn-sm"
                           >
-                            <UserCheck className="h-3.5 w-3.5" />
+                            <AmIcon name="user-check" cushion="none" size={14} />
                             Duyệt &amp; Giao cho Người làm bài
                           </button>
                         </div>
@@ -882,7 +859,7 @@ export function AdminCommandClient() {
                               [o.orderCode]: e.target.value,
                             }))
                           }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:w-64 sm:text-xs"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:outline-none sm:w-64 sm:text-xs"
                         />
                         <button
                           type="button"
@@ -901,7 +878,7 @@ export function AdminCommandClient() {
                           }
                           className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 active:scale-[0.98] disabled:opacity-50"
                         >
-                          <XCircle className="h-3.5 w-3.5" />
+                          <AmIcon name="x-circle" cushion="none" size={14} />
                           Từ chối &amp; Hoàn 100% tiền
                         </button>
                       </div>
@@ -915,8 +892,8 @@ export function AdminCommandClient() {
           {/* Open Orders Ready for In-House Takeover */}
           <div className="board-frame">
             <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-base font-bold text-[#06162D]">
-                Bài đang mở trên bảng tin — Chưa có người nhận ({data.openOrders.length})
+              <h2 className="text-base font-bold text-[#0B1528]">
+                Bài đang mở trên bảng tin · Chưa có người nhận ({data.openOrders.length})
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Nếu bài đang chờ lâu, đội ngũ sàn có thể nhận làm trực tiếp để kịp hạn cho khách.
@@ -995,9 +972,9 @@ export function AdminCommandClient() {
                                         `Đã giao đơn #${o.orderCode} & gửi email xác nhận cho Khách hàng và Người làm bài.`
                                       );
                                     }}
-                                    className="v4-btn-outline v4-btn-sm"
+                                    className="am-btn-soft am-btn-sm"
                                   >
-                                    <UserCheck className="h-3.5 w-3.5" />
+                                    <AmIcon name="user-check" cushion="none" size={14} />
                                     Giao Người làm
                                   </button>
                                 </div>
@@ -1013,7 +990,7 @@ export function AdminCommandClient() {
                                     `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
                                   )
                                 }
-                                className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                                className="am-btn-navy am-btn-sm"
                               >
                                 Tự nhận làm đơn này
                               </button>
@@ -1033,15 +1010,15 @@ export function AdminCommandClient() {
                         <span className="font-mono font-semibold text-slate-700">
                           #{o.orderCode}
                         </span>
-                        <span className="font-mono text-sm font-bold tabular-nums text-[#06162D]">
+                        <span className="font-mono text-sm font-bold tabular-nums text-[#0B1528]">
                           {formatVndClient(o.orderAmount)}
                         </span>
                       </div>
-                      <div className="text-sm font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
+                      <div className="text-sm font-semibold text-[#0B1528] break-words [overflow-wrap:anywhere]">
                         {o.title}
                       </div>
                       <div className="text-xs text-slate-500">
-                        {o.clientAlias} • {o.categoryName} • Hạn: {formatDateTimeVi(o.deadlineAt)}
+                        {o.clientAlias} · {o.categoryName} · Hạn: {formatDateTimeVi(o.deadlineAt)}
                       </div>
                       <button
                         type="button"
@@ -1054,7 +1031,7 @@ export function AdminCommandClient() {
                             `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
                           )
                         }
-                        className="w-full cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-semibold text-white hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                        className="am-btn-navy w-full text-xs"
                       >
                         Tự nhận làm đơn này
                       </button>
@@ -1068,7 +1045,7 @@ export function AdminCommandClient() {
           {/* Active Orders Table */}
           <div className="board-frame">
             <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="text-base font-bold text-[#06162D]">
+              <h2 className="text-base font-bold text-[#0B1528]">
                 Các bài đang thực hiện &amp; chờ khách xem ({data.activeOrders.length})
               </h2>
             </div>
@@ -1082,7 +1059,7 @@ export function AdminCommandClient() {
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-100 bg-[#F3F7FE] text-xs font-semibold text-slate-600">
-                        <th className="px-6 py-3">Mã bài</th>
+                        <th className="px-6 py-3">Mã bài &amp; Trạng thái</th>
                         <th className="px-6 py-3">Đề tài</th>
                         <th className="px-6 py-3">Người làm</th>
                         <th className="px-6 py-3">Tiến độ đã báo</th>
@@ -1092,15 +1069,18 @@ export function AdminCommandClient() {
                     <tbody className="divide-y divide-slate-100">
                       {data.activeOrders.map((o) => (
                         <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
-                          <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            #{o.orderCode}
+                          <td className="px-6 py-3.5 whitespace-nowrap">
+                            <div className="font-mono text-xs font-semibold text-[#0B1528]">
+                              #{o.orderCode}
+                            </div>
+                            <OrderStatusRingBadge status={o.status} className="mt-1" />
                           </td>
-                          <td className="max-w-sm px-6 py-3.5 font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
+                          <td className="max-w-sm px-6 py-3.5 font-semibold text-[#0B1528] break-words [overflow-wrap:anywhere]">
                             {o.title}
                           </td>
                           <td className="px-6 py-3.5 text-xs text-slate-600">
                             {o.fulfilledInHouse ? (
-                              <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-1 font-semibold text-[#2447E5]">
+                              <span className="inline-flex rounded-md bg-[#E8F1FE] px-2.5 py-1 font-semibold text-[#12489B]">
                                 Đội ngũ sàn tự làm
                               </span>
                             ) : (
@@ -1118,7 +1098,7 @@ export function AdminCommandClient() {
                               <strong className={o.heartbeat50DoneAt ? "text-emerald-700" : "text-slate-400"}>
                                 {o.heartbeat50DoneAt ? "Xong" : "Chưa"}
                               </strong>{" "}
-                              • 80%:{" "}
+                              · 80%:{" "}
                               <strong className={o.heartbeat80DoneAt ? "text-emerald-700" : "text-slate-400"}>
                                 {o.heartbeat80DoneAt ? "Xong" : "Chưa"}
                               </strong>
@@ -1127,10 +1107,10 @@ export function AdminCommandClient() {
                           <td className="px-6 py-3.5 text-right whitespace-nowrap">
                             <Link
                               href={`/workspace/${o.orderCode}`}
-                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                              className="am-btn-soft am-btn-sm text-xs"
                             >
-                              Vào phòng làm việc
-                              <ArrowUpRight className="h-3.5 w-3.5" />
+                              <span>Vào phòng làm việc</span>
+                              <AmIcon name="arrow-up-right" cushion="none" size={14} />
                             </Link>
                           </td>
                         </tr>
@@ -1143,21 +1123,18 @@ export function AdminCommandClient() {
                 <div className="divide-y divide-slate-100 md:hidden">
                   {data.activeOrders.map((o) => (
                     <div key={o.id} className="space-y-2 p-4 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-[#0B1528]">
                           #{o.orderCode}
                         </span>
-                        <span className="text-slate-500">
-                          50%: <strong>{o.heartbeat50DoneAt ? "Xong" : "Chưa"}</strong> • 80%:{" "}
-                          <strong>{o.heartbeat80DoneAt ? "Xong" : "Chưa"}</strong>
-                        </span>
+                        <OrderStatusRingBadge status={o.status} />
                       </div>
-                      <div className="text-sm font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
+                      <div className="text-sm font-semibold text-[#0B1528] break-words [overflow-wrap:anywhere]">
                         {o.title}
                       </div>
                       <div className="text-xs text-slate-600">
                         {o.fulfilledInHouse ? (
-                          <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-0.5 font-semibold text-[#2447E5]">
+                          <span className="inline-flex rounded-md bg-[#E8F1FE] px-2.5 py-0.5 font-semibold text-[#12489B]">
                             Đội ngũ sàn tự làm
                           </span>
                         ) : (
@@ -1170,10 +1147,10 @@ export function AdminCommandClient() {
                       </div>
                       <Link
                         href={`/workspace/${o.orderCode}`}
-                        className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                        className="am-btn-soft w-full text-xs"
                       >
-                        Vào phòng làm việc
-                        <ArrowUpRight className="h-3.5 w-3.5" />
+                        <span>Vào phòng làm việc</span>
+                        <AmIcon name="arrow-up-right" cushion="none" size={14} />
                       </Link>
                     </div>
                   ))}
@@ -1188,11 +1165,11 @@ export function AdminCommandClient() {
       {activeTab === "kyc" && (
         <div className="board-frame">
           <div className="flex items-center gap-2.5 border-b border-slate-100 px-6 py-4">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-[#2447E5]">
-              <Award className="h-4 w-4" />
-            </div>
+            <IconCushion tone="sapphire" size="xs">
+              <AmIcon name="award-medal" cushion="none" size={14} />
+            </IconCushion>
             <div>
-              <h2 className="text-base font-bold text-[#06162D]">
+              <h2 className="text-base font-bold text-[#0B1528]">
                 Hồ sơ bằng cấp &amp; Xác minh người làm ({data.mentors.length})
               </h2>
               <p className="text-xs text-slate-500">
@@ -1259,7 +1236,7 @@ export function AdminCommandClient() {
                               [m.userId]: e.target.value,
                             }))
                           }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
                         >
                           <option value="TIER_1_NOVICE">Mới tham gia (Đặt cọc 20%)</option>
                           <option value="TIER_2_VERIFIED">
@@ -1282,7 +1259,7 @@ export function AdminCommandClient() {
                             [m.userId]: e.target.value,
                           }))
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:outline-none sm:text-xs"
                       />
                       <div className="flex gap-2">
                         <button
@@ -1336,11 +1313,11 @@ export function AdminCommandClient() {
       {activeTab === "dlp" && (
         <div className="board-frame">
           <div className="flex items-center gap-2.5 border-b border-rose-100 bg-rose-50/60 px-6 py-4">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-100 text-rose-700">
-              <ShieldAlert className="h-4 w-4" />
-            </div>
+            <IconCushion tone="rose" size="xs">
+              <AmIcon name="shield-alert" cushion="none" size={14} />
+            </IconCushion>
             <div>
-              <h2 className="text-base font-bold text-[#06162D]">
+              <h2 className="text-base font-bold text-[#0B1528]">
                 Cảnh báo gửi số điện thoại / Zalo / giao dịch ngoài sàn ({data.dlpIncidents.length})
               </h2>
               <p className="text-xs text-slate-600">
@@ -1442,11 +1419,11 @@ export function AdminCommandClient() {
         <div className="space-y-6">
           <div className="board-frame">
             <div className="flex items-center gap-2.5 border-b border-slate-100 px-6 py-4">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-[#2447E5]">
-                <Gavel className="h-4 w-4" />
-              </div>
+              <IconCushion tone="sapphire" size="xs">
+                <AmIcon name="gavel-scale" cushion="none" size={14} />
+              </IconCushion>
               <div>
-                <h2 className="text-base font-bold text-[#06162D]">
+                <h2 className="text-base font-bold text-[#0B1528]">
                   Khiếu nại cần phân xử ({data.disputes.length})
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -1511,7 +1488,7 @@ export function AdminCommandClient() {
                                 [d.id]: e.target.value,
                               }))
                             }
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:outline-none sm:text-xs"
                           />
                           <div className="grid grid-cols-1 gap-2">
                             <button
@@ -1567,7 +1544,7 @@ export function AdminCommandClient() {
                                     resolution: "PAY_MENTOR",
                                     resolutionNote:
                                       disputeNotes[d.id] ||
-                                      "Bài làm đạt yêu cầu — trả tiền công và hoàn cọc cho người làm.",
+                                      "Bài làm đạt yêu cầu · trả tiền công và hoàn cọc cho người làm.",
                                   },
                                   `Đã hoàn tất trả tiền & mở khóa cọc cho người làm đơn #${d.orderCode}.`
                                 )
@@ -1590,7 +1567,7 @@ export function AdminCommandClient() {
                                   }))
                                 }
                                 title="Số tiền hoàn lại cho khách (đồng)"
-                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:outline-none sm:text-xs"
                               />
                               <button
                                 type="button"
@@ -1651,7 +1628,7 @@ export function AdminCommandClient() {
                       <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                         Trễ báo tiến độ mốc {hb.missedStage}
                       </span>{" "}
-                      <strong className="ml-1 font-mono text-[#06162D]">#{hb.orderCode}</strong> —{" "}
+                      <strong className="ml-1 font-mono text-[#0B1528]">#{hb.orderCode}</strong> ·{" "}
                       <span className="font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
                         {hb.title}
                       </span>
@@ -1836,12 +1813,12 @@ export function AdminCommandClient() {
       {/* TAB 5: MONEY BREAKDOWN, WITHDRAWALS & MANUAL BANK MATCHING */}
       {activeTab === "ledger" && (
         <div className="space-y-6">
-          <div className="v4-double-bezel-window">
+          <div className="am-portal-bezel">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-[#2447E5]">
-                <Landmark className="h-4 w-4" />
-              </div>
-              <h2 className="text-base font-bold text-[#06162D]">
+              <IconCushion tone="sapphire" size="xs">
+                <AmIcon name="landmark-bank" cushion="none" size={14} />
+              </IconCushion>
+              <h2 className="text-base font-bold text-[#0B1528]">
                 Tổng hợp các khoản tiền đang quản lý trên hệ thống
               </h2>
             </div>
@@ -1850,7 +1827,7 @@ export function AdminCommandClient() {
                 <div className="text-xs font-medium text-slate-500">
                   Số dư ví khả dụng của khách hàng
                 </div>
-                <div className="mt-1.5 font-mono text-lg font-bold tabular-nums text-[#06162D]">
+                <div className="mt-1.5 font-mono text-lg font-bold tabular-nums text-[#0B1528]">
                   {formatVndClient(data.ledgerSummary.clientAvailableBalance)}
                 </div>
               </div>
@@ -1858,7 +1835,7 @@ export function AdminCommandClient() {
                 <div className="text-xs font-medium text-slate-500">
                   Tiền người làm có thể rút về ngân hàng
                 </div>
-                <div className="mt-1.5 font-mono text-lg font-bold tabular-nums text-[#06162D]">
+                <div className="mt-1.5 font-mono text-lg font-bold tabular-nums text-[#0B1528]">
                   {formatVndClient(data.ledgerSummary.mentorPayableAvailable)}
                 </div>
               </div>
@@ -1877,11 +1854,11 @@ export function AdminCommandClient() {
           {/* Pending Mentor Withdrawals */}
           <div className="board-frame">
             <div className="flex items-center gap-2.5 border-b border-slate-100 px-6 py-4">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                <Wallet className="h-4 w-4" />
-              </div>
+              <IconCushion tone="emerald" size="xs">
+                <AmIcon name="wallet-vault" cushion="none" size={14} />
+              </IconCushion>
               <div>
-                <h2 className="text-base font-bold text-[#06162D]">
+                <h2 className="text-base font-bold text-[#0B1528]">
                   Yêu cầu rút tiền chờ duyệt ({data.pendingWithdrawals?.length ?? 0})
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -1905,7 +1882,7 @@ export function AdminCommandClient() {
                       className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center"
                     >
                       {/* Scannable Payout VietQR */}
-                      <div className="mx-auto flex flex-col items-center rounded-2xl border border-[#DCE5FA] bg-[#F3F7FE] p-3">
+                      <div className="mx-auto flex flex-col items-center rounded-2xl border border-[#0B1528]/12 bg-[#F3F7FE] p-3">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={qrSrc}
@@ -1920,30 +1897,30 @@ export function AdminCommandClient() {
                       {/* Details + Anti-Cheat + Copy */}
                       <div className="min-w-0 space-y-2 text-xs">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-extrabold text-[#06162D]">
+                          <span className="font-mono text-sm font-extrabold text-[#0B1528]">
                             {w.withdrawalCode || w.id.slice(-10).toUpperCase()}
                           </span>
                           <span className="font-semibold text-slate-700">
                             {w.userAlias}
                           </span>
                           {w.integrityValid ? (
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
-                              ✓ Chống gian lận: Hợp lệ
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
+                              <AmIcon name="check-mark" cushion="none" size={11} /> Chống gian lận: Hợp lệ
                             </span>
                           ) : (
-                            <span className="rounded-full border border-rose-300 bg-rose-100 px-2.5 py-0.5 text-[10.5px] font-bold text-rose-800">
-                              ⚠ Cảnh báo: Sai lệch dữ liệu STK/Số tiền!
+                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-100 px-2.5 py-0.5 text-[10.5px] font-bold text-rose-800">
+                              <AmIcon name="alert-triangle" cushion="none" size={12} /> Cảnh báo: Sai lệch dữ liệu STK/Số tiền!
                             </span>
                           )}
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
                               w.telegramSent
-                                ? "bg-[#EEF2FC] text-[#1D4ED8]"
+                                ? "bg-[#E8F1FE] text-[#12489B]"
                                 : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             {w.telegramSent
-                              ? "✓ Đã báo Telegram"
+                              ? "Đã báo Telegram"
                               : "Chưa gửi Telegram"}
                           </span>
                         </div>
@@ -1953,38 +1930,38 @@ export function AdminCommandClient() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-xl bg-[#F3F7FE] px-3 py-1.5 font-semibold text-[#06162D]">
+                          <span className="rounded-xl bg-[#F3F7FE] px-3 py-1.5 font-semibold text-[#0B1528]">
                             {w.bankName} ({w.bankCode || "NAPAS"}) · STK{" "}
                             <strong className="font-mono">{w.bankAccountNo}</strong>{" "}
-                            — {w.bankAccountHolder}
+                            · {w.bankAccountHolder}
                           </span>
                           <button
                             type="button"
                             onClick={() => copyText(`stk-${w.id}`, w.bankAccountNo)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#0B1528]/14 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                           >
                             {copiedKey === `stk-${w.id}` ? (
                               <>
-                                <Check className="h-3 w-3 text-emerald-600" /> Đã chép STK
+                                <AmIcon name="check-mark" cushion="none" size={12} className="text-emerald-600" /> Đã chép STK
                               </>
                             ) : (
                               <>
-                                <Copy className="h-3 w-3" /> Chép STK
+                                <AmIcon name="copy-clip" cushion="none" size={12} /> Chép STK
                               </>
                             )}
                           </button>
                           <button
                             type="button"
                             onClick={() => copyText(`memo-${w.id}`, w.addInfo)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#0B1528]/14 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                           >
                             {copiedKey === `memo-${w.id}` ? (
                               <>
-                                <Check className="h-3 w-3 text-emerald-600" /> Đã chép nội dung
+                                <AmIcon name="check-mark" cushion="none" size={12} className="text-emerald-600" /> Đã chép nội dung
                               </>
                             ) : (
                               <>
-                                <Copy className="h-3 w-3" /> Chép: {w.addInfo}
+                                <AmIcon name="copy-clip" cushion="none" size={12} /> Chép: {w.addInfo}
                               </>
                             )}
                           </button>
@@ -1993,7 +1970,7 @@ export function AdminCommandClient() {
                         <div className="text-[11px] text-slate-500">
                           Tạo lúc {formatDateTimeVi(w.createdAt)}
                           {w.reconciledBalanceBefore !== null
-                            ? ` • Số dư khớp sổ cái trước rút: ${formatVndClient(w.reconciledBalanceBefore)}`
+                            ? ` · Số dư khớp sổ cái trước rút: ${formatVndClient(w.reconciledBalanceBefore)}`
                             : ""}
                         </div>
                       </div>
@@ -2024,7 +2001,7 @@ export function AdminCommandClient() {
                               `/api/admin/withdrawals/${w.id}`,
                               {
                                 action: "REJECT",
-                                note: "Thông tin tài khoản ngân hàng chưa hợp lệ — hoàn về ví khả dụng.",
+                                note: "Thông tin tài khoản ngân hàng chưa hợp lệ · hoàn về ví khả dụng.",
                               },
                               `Đã từ chối yêu cầu rút và hoàn ${formatVndClient(w.amount)} về ví.`
                             )
@@ -2044,11 +2021,11 @@ export function AdminCommandClient() {
           {/* Unmatched Bank Transfers */}
           <div className="board-frame">
             <div className="flex items-center gap-2.5 border-b border-slate-100 px-6 py-4">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-700">
-                <Zap className="h-4 w-4" />
-              </div>
+              <IconCushion tone="amber" size="xs">
+                <AmIcon name="zap-bolt" cushion="none" size={14} />
+              </IconCushion>
               <div>
-                <h2 className="text-base font-bold text-[#06162D]">
+                <h2 className="text-base font-bold text-[#0B1528]">
                   Chuyển khoản lệch mã / thiếu mã chờ gán thủ công ({data.unmatchedPayments.length})
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -2093,7 +2070,7 @@ export function AdminCommandClient() {
                             <div className="inline-flex items-center gap-2">
                               <input
                                 type="text"
-                                placeholder="UE-261204-XXXX"
+                                placeholder="AM-261204-XXXX"
                                 value={matchOrderCodes[tx.id] ?? ""}
                                 onChange={(e) =>
                                   setMatchOrderCodes((p) => ({
@@ -2101,7 +2078,7 @@ export function AdminCommandClient() {
                                     [tx.id]: e.target.value,
                                   }))
                                 }
-                                className="w-40 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none"
+                                className="w-40 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:outline-none"
                               />
                               <button
                                 type="button"
@@ -2119,7 +2096,7 @@ export function AdminCommandClient() {
                                     `Đã gán giao dịch ${tx.externalTxId} vào đơn #${matchOrderCodes[tx.id]}.`
                                   )
                                 }
-                                className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                                className="am-btn-navy am-btn-sm"
                               >
                                 Gán vào đơn
                               </button>
@@ -2149,7 +2126,7 @@ export function AdminCommandClient() {
                       <div className="flex gap-2">
                         <input
                           type="text"
-                          placeholder="UE-261204-XXXX"
+                          placeholder="AM-261204-XXXX"
                           value={matchOrderCodes[tx.id] ?? ""}
                           onChange={(e) =>
                             setMatchOrderCodes((p) => ({
@@ -2157,7 +2134,7 @@ export function AdminCommandClient() {
                               [tx.id]: e.target.value,
                             }))
                           }
-                          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none"
+                          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -2173,7 +2150,7 @@ export function AdminCommandClient() {
                               `Đã gán giao dịch ${tx.externalTxId} vào đơn #${matchOrderCodes[tx.id]}.`
                             )
                           }
-                          className="shrink-0 cursor-pointer rounded-xl bg-[#2447E5] px-4 py-2 font-semibold text-white disabled:opacity-50"
+                          className="am-btn-navy am-btn-sm shrink-0"
                         >
                           Gán đơn
                         </button>
@@ -2198,9 +2175,9 @@ export function AdminCommandClient() {
             className="grid grid-cols-1 gap-6 lg:grid-cols-12"
           >
             {/* Shop Bank & Google Apps Script Bridge */}
-            <div className="v4-double-bezel-window space-y-4 lg:col-span-6">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#06162D]">
-                <Settings2 className="h-4 w-4 text-[#1D4ED8]" />
+            <div className="am-portal-bezel space-y-4 lg:col-span-6">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#0B1528]">
+                <AmIcon name="sliders-config" cushion="none" size={16} className="text-[#12489B]" />
                 <span>Tài khoản ngân hàng sàn &amp; Cầu nối Google Apps Script</span>
               </div>
 
@@ -2213,18 +2190,18 @@ export function AdminCommandClient() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold text-[#06162D]">
+                  <label className="block text-xs font-bold text-[#0B1528]">
                     Số tài khoản sàn
                   </label>
                   <input
                     type="text"
                     value={shopAccountNo}
                     onChange={(e) => setShopAccountNo(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-xs font-bold"
+                    className="mt-1 w-full rounded-xl border border-[#0B1528]/14 px-3 py-2 font-mono text-xs font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#06162D]">
+                  <label className="block text-xs font-bold text-[#0B1528]">
                     Tên chủ tài khoản sàn
                   </label>
                   <input
@@ -2233,21 +2210,21 @@ export function AdminCommandClient() {
                     onChange={(e) =>
                       setShopAccountHolder(e.target.value.toUpperCase())
                     }
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-xs font-bold uppercase"
+                    className="mt-1 w-full rounded-xl border border-[#0B1528]/14 px-3 py-2 text-xs font-bold uppercase"
                   />
                 </div>
               </div>
 
               <div className="space-y-2.5 rounded-xl bg-[#F3F7FE] p-4 text-xs">
                 <div>
-                  <label className="block font-bold text-[#06162D]">
+                  <label className="block font-bold text-[#0B1528]">
                     Khóa bí mật chữ ký HMAC (webhookSecret)
                   </label>
                   <input
                     type="text"
                     value={payPersonalWebhookSecret}
                     onChange={(e) => setPayPersonalWebhookSecret(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
@@ -2264,7 +2241,7 @@ export function AdminCommandClient() {
                           : "/api/webhooks/payment"
                       )
                     }
-                    className="shrink-0 cursor-pointer font-semibold text-[#1D4ED8] hover:underline"
+                    className="shrink-0 cursor-pointer font-semibold text-[#12489B] hover:underline"
                   >
                     {copiedKey === "wh-url" ? "Đã chép!" : "Chép URL"}
                   </button>
@@ -2272,13 +2249,13 @@ export function AdminCommandClient() {
               </div>
 
               {/* Primary Google Apps Script Bridge Card */}
-              <div className="space-y-3 rounded-2xl border border-[#1D4ED8]/25 bg-[#EEF2FC]/60 p-4 text-xs">
+              <div className="space-y-3 rounded-2xl border border-[#12489B]/20 bg-[#E8F1FE]/45 p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-extrabold text-[#06162D]">
-                    Cầu nối tự động Google Apps Script (Thay thế Cloudflare — Miễn phí 100%)
+                  <div className="font-extrabold text-[#0B1528]">
+                    Cầu nối tự động Google Apps Script (Thay thế Cloudflare · Miễn phí 100%)
                   </div>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
-                    ✓ Không cần server ngoài
+                    Không cần server ngoài
                   </span>
                 </div>
 
@@ -2287,15 +2264,15 @@ export function AdminCommandClient() {
                     type="button"
                     disabled={!gasBridgeScript}
                     onClick={() => copyText("gas-script", gasBridgeScript)}
-                    className="v4-btn-solid v4-btn-sm disabled:opacity-50"
+                    className="am-btn-navy am-btn-sm"
                   >
                     {copiedKey === "gas-script" ? (
                       <>
-                        <Check className="h-3.5 w-3.5" /> Đã sao chép mã Apps Script!
+                        <AmIcon name="check-mark" cushion="none" size={14} /> Đã sao chép mã Apps Script!
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" /> Sao chép mã Google Apps Script (Đã điền sẵn cấu hình)
+                        <AmIcon name="copy-clip" cushion="none" size={14} /> Sao chép mã Google Apps Script (Đã điền sẵn cấu hình)
                       </>
                     )}
                   </button>
@@ -2304,25 +2281,25 @@ export function AdminCommandClient() {
                     type="button"
                     disabled={!gasBridgeScript}
                     onClick={handleDownloadGasScript}
-                    className="v4-btn-outline v4-btn-sm disabled:opacity-50"
+                    className="am-btn-soft am-btn-sm"
                   >
-                    <Download className="h-3.5 w-3.5" /> Tải file .gs
+                    <AmIcon name="download-tray" cushion="none" size={14} /> Tải file .gs
                   </button>
 
                   <button
                     type="button"
                     disabled={!gasBridgeScript}
                     onClick={() => setShowGasCode((p) => !p)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#0B1528]/14 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <Code2 className="h-3.5 w-3.5" />{" "}
+                    <AmIcon name="code-brackets" cushion="none" size={14} />{" "}
                     {showGasCode ? "Ẩn mã nguồn" : "Xem mã nguồn (.gs)"}
                   </button>
                 </div>
 
                 <ol className="space-y-1.5 rounded-xl bg-white p-3.5 text-[11.5px] leading-relaxed text-slate-700">
                   <li>
-                    <strong>(1)</strong> Bấm <strong>Lưu cấu hình</strong> nếu vừa đổi STK/Secret → bấm nút <strong>Sao chép mã Google Apps Script</strong> ở trên.
+                    <strong>(1)</strong> Bấm <strong>Lưu cấu hình</strong> nếu vừa đổi STK/Secret, rồi bấm <strong>Sao chép mã Google Apps Script</strong> ở trên.
                   </li>
                   <li>
                     <strong>(2)</strong> Mở{" "}
@@ -2330,29 +2307,29 @@ export function AdminCommandClient() {
                       href="https://script.google.com"
                       target="_blank"
                       rel="noreferrer"
-                      className="font-bold text-[#1D4ED8] underline"
+                      className="font-bold text-[#12489B] underline"
                     >
                       script.google.com
                     </a>{" "}
-                    (dùng Gmail nhận thông báo ngân hàng) → tạo dự án mới và dán toàn bộ mã vào.
+                    (dùng Gmail nhận thông báo ngân hàng), tạo dự án mới và dán toàn bộ mã vào.
                   </li>
                   <li>
                     <strong>(3)</strong> Chọn hàm <code className="font-mono font-bold">installOneMinuteTrigger</code> rồi bấm <strong>Run</strong> (tự quét email biến động số dư ngân hàng mỗi 1 phút).
                   </li>
                   <li>
-                    <strong>(4)</strong> Bấm <strong>Deploy → Web app</strong> (Anyone), lấy link <code className="font-mono">/exec</code> dán vào ô <strong>Google Apps Script Web App URL</strong> bên cột Email để dùng chung 1 link cho cả gửi Email tự động &amp; nhận thông báo iPhone/Android tức thì!
+                    <strong>(4)</strong> Bấm <strong>Deploy &rarr; Web app</strong> (Anyone), lấy link <code className="font-mono">/exec</code> dán vào ô <strong>Google Apps Script Web App URL</strong> bên cột Email để dùng chung 1 link cho cả gửi Email tự động &amp; nhận thông báo iPhone/Android tức thì!
                   </li>
                 </ol>
 
                 {showGasCode && gasBridgeScript && (
-                  <pre className="max-h-72 overflow-auto rounded-xl border border-[#DCE5FA] bg-[#06162D] p-3 font-mono text-[11px] leading-relaxed text-slate-100">
+                  <pre className="max-h-72 overflow-auto rounded-xl border border-[#0B1528]/14 bg-[#071636] p-3 font-mono text-[11px] leading-relaxed text-slate-100">
                     <code>{gasBridgeScript}</code>
                   </pre>
                 )}
               </div>
 
               {/* Legacy Optional Self-Hosted Gateway */}
-              <details className="rounded-xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
+              <details className="rounded-xl border border-[#0B1528]/14 bg-white p-3.5 text-xs">
                 <summary className="cursor-pointer font-bold text-slate-700">
                   Tùy chọn nâng cao (nếu dùng cổng SePay / Server riêng)
                 </summary>
@@ -2366,7 +2343,7 @@ export function AdminCommandClient() {
                       value={payPersonalBaseUrl}
                       onChange={(e) => setPayPersonalBaseUrl(e.target.value)}
                       placeholder="https://pay.assignmart.forum (để trống nếu dùng VietQR chuẩn)"
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
                   <div>
@@ -2378,7 +2355,7 @@ export function AdminCommandClient() {
                       value={payPersonalApiKey}
                       onChange={(e) => setPayPersonalApiKey(e.target.value)}
                       placeholder="Apikey / Bearer..."
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
                 </div>
@@ -2386,27 +2363,27 @@ export function AdminCommandClient() {
             </div>
 
             {/* Telegram, Email & Google OAuth */}
-            <div className="v4-double-bezel-window space-y-4 lg:col-span-6">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#06162D]">
-                <Send className="h-4 w-4 text-[#1D4ED8]" />
+            <div className="am-portal-bezel space-y-4 lg:col-span-6">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#0B1528]">
+                <AmIcon name="send-paper" cushion="none" size={16} className="text-[#12489B]" />
                 <span>Telegram Bot Rút Tiền, Email &amp; Google OAuth</span>
               </div>
 
               <div className="space-y-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-[#06162D]">
+                  <span className="font-bold text-[#0B1528]">
                     Telegram Bot báo đơn rút tiền + ảnh VietQR
                   </span>
                   <button
                     type="button"
                     disabled={testingTg}
                     onClick={handleTestTelegram}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1532B5] disabled:opacity-50"
+                    className="am-btn-royal am-btn-sm text-[11px]"
                   >
                     {testingTg ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <AmIcon name="spinner" cushion="none" size={12} className="animate-spin" />
                     ) : (
-                      <Send className="h-3 w-3" />
+                      <AmIcon name="send-paper" cushion="none" size={12} />
                     )}
                     Gửi thử QR lên Telegram
                   </button>
@@ -2421,7 +2398,7 @@ export function AdminCommandClient() {
                       value={telegramBotToken}
                       onChange={(e) => setTelegramBotToken(e.target.value)}
                       placeholder="123456:ABC-DEF..."
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
                   <div>
@@ -2433,14 +2410,14 @@ export function AdminCommandClient() {
                       value={telegramChatId}
                       onChange={(e) => setTelegramChatId(e.target.value)}
                       placeholder="-100..."
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
                 </div>
               </div>
 
               <div className="space-y-3 rounded-xl bg-[#F3F7FE] p-4 text-xs">
-                <div className="font-bold text-[#06162D]">
+                <div className="font-bold text-[#0B1528]">
                   Cấu hình gửi Email thông báo đơn
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2453,7 +2430,7 @@ export function AdminCommandClient() {
                       value={resendApiKey}
                       onChange={(e) => setResendApiKey(e.target.value)}
                       placeholder="re_..."
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
                   <div>
@@ -2465,7 +2442,7 @@ export function AdminCommandClient() {
                       value={emailFrom}
                       onChange={(e) => setEmailFrom(e.target.value)}
                       placeholder="AssignMart <no-reply@assignmart.forum>"
-                      className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 text-xs"
                     />
                   </div>
                 </div>
@@ -2478,14 +2455,14 @@ export function AdminCommandClient() {
                     value={emailWebhookUrl}
                     onChange={(e) => setEmailWebhookUrl(e.target.value)}
                     placeholder="https://script.google.com/macros/s/.../exec"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2 font-mono text-xs"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
+              <div className="rounded-xl border border-[#0B1528]/14 bg-white p-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#06162D]">
+                  <span className="font-bold text-[#0B1528]">
                     Đăng nhập bằng Google (OAuth 2.0)
                   </span>
                   <span
@@ -2496,7 +2473,7 @@ export function AdminCommandClient() {
                     }`}
                   >
                     {googleOAuthConfigured
-                      ? "✓ Đã bật (.env)"
+                      ? "Đã bật (.env)"
                       : "Chưa cấu hình trong .env"}
                   </span>
                 </div>
@@ -2512,10 +2489,10 @@ export function AdminCommandClient() {
               <button
                 type="submit"
                 disabled={savingInt}
-                className="v4-btn-solid w-full"
+                className="am-btn-navy w-full"
               >
                 {savingInt ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
                 ) : null}
                 <span>
                   {savingInt ? "Đang lưu cấu hình..." : "Lưu cấu hình kết nối"}
@@ -2526,14 +2503,14 @@ export function AdminCommandClient() {
 
           {/* NotificationLog Table */}
           <div className="board-frame">
-            <div className="board-toolbar text-sm font-bold text-[#06162D]">
+            <div className="board-toolbar text-sm font-bold text-[#0B1528]">
               <span>Nhật ký gửi thông báo &amp; Cảnh báo an toàn ({integrationLogs.length})</span>
               <button
                 type="button"
                 onClick={loadIntegrations}
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#12489B] hover:underline"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Làm mới nhật ký
+                <AmIcon name="refresh-sync" cushion="none" size={14} /> Làm mới nhật ký
               </button>
             </div>
             {integrationLogs.length === 0 ? (
@@ -2559,7 +2536,7 @@ export function AdminCommandClient() {
                           {formatDateTimeVi(log.createdAt)}
                         </td>
                         <td className="px-5 py-2.5 whitespace-nowrap">
-                          <span className="rounded-full bg-[#EEF2FC] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#1D4ED8]">
+                          <span className="rounded-md bg-[#E8F1FE] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#12489B]">
                             {log.channel}
                           </span>{" "}
                           <span className="text-[11px] text-slate-500">
@@ -2570,8 +2547,8 @@ export function AdminCommandClient() {
                           {log.recipient}
                         </td>
                         <td className="max-w-md px-5 py-2.5">
-                          <div className="font-semibold text-[#06162D]">
-                            {log.subject || "—"}
+                          <div className="font-semibold text-[#0B1528]">
+                            {log.subject || "-"}
                           </div>
                           <div className="text-[11px] text-slate-500 break-words [overflow-wrap:anywhere]">
                             {log.bodyPreview}

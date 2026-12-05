@@ -1,5 +1,5 @@
-import { Navbar } from "@/components/forum/Navbar";
-import { Footer } from "@/components/forum/Footer";
+import { MegaNavbar } from "@/components/MegaNavbar";
+import { SiteFooter } from "@/components/SiteFooter";
 import { getCurrentUser } from "@/lib/auth";
 import { LoginForm } from "@/components/portal/LoginForm";
 
@@ -30,8 +30,8 @@ export default async function LoginPage({
       : undefined);
 
   return (
-    <div className="site-shell auth-page-shell flex min-h-screen flex-col">
-      <Navbar initialUser={user} />
+    <div className="site-shell auth-page-shell flex min-h-screen flex-col bg-[#FAFBFD]">
+      <MegaNavbar initialUser={user} />
       <main id="main-content" className="auth-main flex-1">
         <div className="wrap">
           <LoginForm
@@ -42,7 +42,7 @@ export default async function LoginPage({
           />
         </div>
       </main>
-      <Footer />
+      <SiteFooter />
     </div>
   );
 }

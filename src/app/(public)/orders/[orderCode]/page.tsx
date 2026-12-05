@@ -1,13 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  CheckCircle2,
-  Clock,
-  Eye,
-  Lock,
-  MessageSquareLock,
-  Star,
-} from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { formatVnd } from "@/lib/codes";
 import { getPublicOrderByCode } from "@/modules/orders/dto-mapper";
@@ -22,7 +14,7 @@ interface OrderDetailPageProps {
 }
 
 function formatDateTimeVi(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "Chưa có";
   return new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
     month: "2-digit",
@@ -173,7 +165,7 @@ export default async function PublicOrderDetailPage({
               <strong>{order.clientAlias}</strong> · Người thực hiện:{" "}
               <strong>{order.mentorAlias ?? "Đang mở tìm chuyên gia"}</strong> ·{" "}
               <span className="inline-flex items-center gap-1">
-                <Eye className="h-3.5 w-3.5" />
+                <AmIcon name="eye-open" cushion="none" size={14} />
                 {order.viewsCount} lượt xem
               </span>
             </p>
@@ -184,7 +176,7 @@ export default async function PublicOrderDetailPage({
                   href={`/workspace/${order.orderCode}`}
                   className="v4-btn-solid"
                 >
-                  <MessageSquareLock className="h-4 w-4" />
+                  <AmIcon name="chat-lock" cushion="none" size={16} />
                   <span>Mở phòng hợp tác ẩn danh</span>
                   <span className="v4-btn-arrow" aria-hidden="true">&rarr;</span>
                 </Link>
@@ -227,7 +219,7 @@ export default async function PublicOrderDetailPage({
             <div className="v4-double-bezel-window">
               <div className="v4-pipe-win-head">
                 <span className="inline-flex items-center gap-2 font-bold text-[#0B2559]">
-                  <Lock className="h-4 w-4 text-[#12489B]" />
+                  <AmIcon name="dual-lock" cushion="none" size={16} className="text-[#12489B]" />
                   <span>Đề bài gốc &amp; tài liệu đính kèm</span>
                 </span>
                 <span
@@ -290,9 +282,9 @@ export default async function PublicOrderDetailPage({
                         }`}
                       >
                         {step.done ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <AmIcon name="check-circle" cushion="none" size={14} />
                         ) : (
-                          <Clock className="h-3 w-3" />
+                          <AmIcon name="clock-guard" cushion="none" size={12} />
                         )}
                       </span>
                       <div className="flex flex-1 flex-wrap items-baseline justify-between gap-2">
@@ -319,7 +311,7 @@ export default async function PublicOrderDetailPage({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3>Nhận xét từ {order.clientAlias}</h3>
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-800">
-                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                      <AmIcon name="star-solid" cushion="none" size={14} className="text-amber-500" />
                       {order.review.stars.toFixed(1)} / 5.0
                     </span>
                   </div>
@@ -455,11 +447,15 @@ export default async function PublicOrderDetailPage({
                 <h3>Quyền lợi bảo vệ cho đơn này</h3>
                 <ul className="subpage-check-list">
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>Sàn chỉ chuyển tiền sau khi khách xem bản dấu mờ và đồng ý nhận bài.</span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>Tự động xóa tên thật ẩn trong file Word / PDF và chặn lộ SĐT riêng.</span>
                   </li>
                 </ul>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Phone, Landmark, Loader2, ArrowRight } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import type { SessionUser } from "@/lib/auth";
 import { PortalPage } from "./PortalHero";
 import {
@@ -44,7 +44,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
     }
     if (role === "MENTOR" && !checkMentorUsernameRules(username).isValid) {
       setError(
-        "Vui lòng nhập Username tiếng Anh hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
+        "Vui lòng nhập Username tiếng Anh hợp lệ (3-24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
       );
       return;
     }
@@ -109,7 +109,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
               onClick={() => setRole("CLIENT")}
               className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
                 role === "CLIENT"
-                  ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
+                  ? "border-[#12489B] bg-[#F3F7FE] ring-1 ring-[#12489B]"
                   : "border-[#DCE5FA] bg-white hover:bg-slate-50"
               }`}
             >
@@ -126,7 +126,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
               onClick={() => setRole("MENTOR")}
               className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
                 role === "MENTOR"
-                  ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
+                  ? "border-[#12489B] bg-[#F3F7FE] ring-1 ring-[#12489B]"
                   : "border-[#DCE5FA] bg-white hover:bg-slate-50"
               }`}
             >
@@ -145,7 +145,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             htmlFor="onb-phone"
             className="flex items-center gap-1.5 text-xs font-bold text-[#06162D]"
           >
-            <Phone className="h-3.5 w-3.5 text-[#1D4ED8]" />
+            <AmIcon name="phone-call" cushion="none" size={14} className="text-[#12489B]" />
             2. Số điện thoại liên hệ (bắt buộc)
           </label>
           <input
@@ -155,7 +155,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="VD: 0901234567"
-            className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+            className="min-h-[44px] w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-base text-[#0B2559] focus:border-[#12489B] focus:outline-none sm:text-sm"
           />
           <p className="text-[11.5px] text-slate-500">
             Chỉ Admin dùng liên lạc khi cần xử lý gấp hoặc xác minh rút tiền, tuyệt đối không hiển thị công khai.
@@ -179,7 +179,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                 <select
                   value={degreeLevel}
                   onChange={(e) => setDegreeLevel(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm text-[#06162D] sm:text-xs"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-base text-[#0B2559] sm:text-xs"
                 >
                   <option value="Cử nhân">Cử nhân</option>
                   <option value="Thạc sĩ">Thạc sĩ</option>
@@ -194,7 +194,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                   type="text"
                   value={specialties}
                   onChange={(e) => setSpecialties(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm text-[#06162D] sm:text-xs"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-base text-[#0B2559] sm:text-xs"
                 />
               </div>
             </div>
@@ -208,7 +208,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="VD: Chuyên xử lý SPSS, Stata và mô hình kinh tế lượng..."
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white p-2.5 text-sm text-[#06162D] sm:text-xs"
+                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white p-2.5 text-base text-[#0B2559] sm:text-xs"
               />
             </div>
           </div>
@@ -220,9 +220,9 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
               type="checkbox"
               checked={addBankNow}
               onChange={(e) => setAddBankNow(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#1D4ED8]"
+              className="h-4 w-4 rounded accent-[#12489B]"
             />
-            <Landmark className="h-3.5 w-3.5 text-[#1D4ED8]" />
+            <AmIcon name="landmark-bank" cushion="none" size={14} className="text-[#12489B]" />
             <span>Thêm sẵn tài khoản ngân hàng nhận tiền rút (không bắt buộc lúc này)</span>
           </label>
 
@@ -239,7 +239,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                     value={bankAccountNo}
                     onChange={(e) => setBankAccountNo(e.target.value)}
                     placeholder="VD: 1038889999"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm text-[#06162D] sm:text-xs"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-base text-[#0B2559] sm:text-xs"
                   />
                 </div>
                 <div>
@@ -251,7 +251,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                     value={bankAccountHolder}
                     onChange={(e) => setBankAccountHolder(e.target.value.toUpperCase())}
                     placeholder="VD: NGUYEN VAN A"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm uppercase text-[#06162D] sm:text-xs"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-base uppercase text-[#0B2559] sm:text-xs"
                   />
                 </div>
               </div>
@@ -261,18 +261,18 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <AmIcon name="shield-check" cushion="none" size={16} className="text-emerald-600" />
             Email đã gắn bảo mật: <strong className="text-[#06162D]">{user.email}</strong>
           </span>
 
           <button
             type="submit"
             disabled={busy}
-            className="v4-btn-solid disabled:opacity-60"
+            className="v4-btn-solid min-h-[44px] disabled:opacity-60"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {busy ? <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" /> : null}
             <span>{busy ? "Đang lưu hồ sơ..." : "Hoàn tất & Vào sàn"}</span>
-            <ArrowRight className="h-4 w-4" />
+            <AmIcon name="arrow-right" cushion="none" size={16} />
           </button>
         </div>
       </form>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, QrCode, ShieldCheck } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { formatVndClient } from "./formatters";
 
 interface VietQrBoxProps {
@@ -111,7 +111,7 @@ export function VietQrBox({
     <div className="escrow-voucher">
       <div className="voucher-crest">
         <div className="vc-left">
-          <QrCode className="h-3.5 w-3.5 text-[#12489B]" />
+          <AmIcon name="qr-code" cushion="none" size={14} className="text-[#12489B]" />
           <span>{title}</span>
         </div>
         <span className="vc-serial">{displayMemo}</span>
@@ -145,7 +145,7 @@ export function VietQrBox({
               <span className="amt-big">{formatVndClient(amount)}</span>
             </div>
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-semibold text-[#059669]">
-              <ShieldCheck className="h-3.5 w-3.5" /> Chuyển nhanh 24/7 · sàn tự nhận tiền
+              <AmIcon name="shield-check" cushion="none" size={14} /> Chuyển nhanh 24/7 · sàn tự nhận tiền
             </p>
             <p className="mt-3 text-xs leading-relaxed text-slate-500">
               Quét mã hoặc chép 3 dòng bên dưới vào app ngân hàng. Tiền được sàn giữ hộ, chỉ trả cho người làm khi bạn đồng ý nhận bài.
@@ -188,11 +188,11 @@ export function VietQrBox({
               >
                 {copiedField === row.key ? (
                   <span className="inline-flex items-center gap-1">
-                    <Check className="h-3.5 w-3.5" /> Đã chép!
+                    <AmIcon name="check-mark" cushion="none" size={14} /> Đã chép!
                   </span>
                 ) : (
                   <>
-                    <Copy className="h-3.5 w-3.5" /> {row.copyLabel}
+                    <AmIcon name="copy-clip" cushion="none" size={14} /> {row.copyLabel}
                   </>
                 )}
               </button>

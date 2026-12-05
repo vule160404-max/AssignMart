@@ -156,20 +156,23 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
   describe("extractPaymentCode()", () => {
     it("extracts lowercase payment code from messy Vietnamese VCB bank memo", () => {
       const code = extractPaymentCode(
-        "MBVCB.738291.091234.ueord839201 CT tu NGUYEN VAN A",
+        "MBVCB.738291.091234.amord839201 CT tu NGUYEN VAN A",
       );
-      expect(code).toBe("UEORD839201");
+      expect(code).toBe("AMORD839201");
+      expect(
+        extractPaymentCode("MBVCB.738291.091234.ueord839201 CT tu NGUYEN VAN A"),
+      ).toBe("UEORD839201");
     });
 
-    it("extracts UEWAL and UEORD across slash/comma/hyphen bank formats", () => {
-      expect(extractPaymentCode("FT2433912345/UEWAL551029")).toBe(
-        "UEWAL551029",
+    it("extracts AMWAL and AMORD across slash/comma/hyphen bank formats", () => {
+      expect(extractPaymentCode("FT2433912345/AMWAL551029")).toBe(
+        "AMWAL551029",
       );
       expect(
-        extractPaymentCode("TKThe :012345678, ueord99aabb22 thanh toan"),
-      ).toBe("UEORD99AABB22");
-      expect(extractPaymentCode("chuyen tien ueord-839201 gap")).toBe(
-        "UEORD839201",
+        extractPaymentCode("TKThe :012345678, amord99aabb22 thanh toan"),
+      ).toBe("AMORD99AABB22");
+      expect(extractPaymentCode("chuyen tien amord-839201 gap")).toBe(
+        "AMORD839201",
       );
     });
 
@@ -180,9 +183,9 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
       expect(extractPaymentCode("ck tnwal445566", "tn")).toBe("TNWAL445566");
     });
 
-    it("returns null for memos without a payment code (does not match UE-YYMMDD-XXXX order codes)", () => {
+    it("returns null for memos without a payment code (does not match AM-YYMMDD-XXXX order codes)", () => {
       expect(
-        extractPaymentCode("Chuyen khoan hoc phi UE-261204-8392"),
+        extractPaymentCode("Chuyen khoan hoc phi AM-261204-8392"),
       ).toBeNull();
       expect(extractPaymentCode("850.000d thanh toan dich vu")).toBeNull();
       expect(extractPaymentCode("")).toBeNull();
@@ -240,7 +243,7 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
         JSON.stringify({
           externalTransactionId: "VCB-999",
           amount: 850000,
-          rawDescription: "MBVCB.738291.ueord839201 CT tu NGUYEN VAN A",
+          rawDescription: "MBVCB.738291.amord839201 CT tu NGUYEN VAN A",
           paidAt: "2026-12-04T10:00:00.000Z",
           bankCode: "VCB",
         }),
@@ -248,7 +251,7 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
 
       expect(signal.externalTransactionId).toBe("VCB-999");
       expect(signal.amount).toBe(850000);
-      expect(signal.extractedCode).toBe("UEORD839201");
+      expect(signal.extractedCode).toBe("AMORD839201");
       expect(signal.bankCode).toBe("VCB");
       expect(signal.paidAt).toBeInstanceOf(Date);
 
@@ -536,7 +539,7 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
       expect(boostedOrder.escrowLockedAmount).toBe(1_000_000n);
     });
 
-    it("credits full amount to Wallet.availableBalance for TOPUP_WALLET (UEWAL...)", async () => {
+    it("credits full amount to Wallet.availableBalance for TOPUP_WALLET (AMWAL...)", async () => {
       const mentor = await createTestUser("MENTOR");
       const topupCode = generatePaymentCode("WALLET");
       const intent = await prisma.paymentIntent.create({
@@ -736,7 +739,7 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
         new Request("http://localhost/api/payments/simulate", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ paymentCode: "UEORD1234", amount: 500000 }),
+          body: JSON.stringify({ paymentCode: "AMORD1234", amount: 500000 }),
         }),
       );
       expect(unauthRes.status).toBe(401);

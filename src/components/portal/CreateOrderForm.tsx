@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { formatVndClient } from "./formatters";
 import { PortalPage } from "./PortalHero";
 
@@ -79,21 +79,21 @@ export function CreateOrderForm({
         title: "Đăng bài nhờ hỗ trợ,",
         accent: "mất 0đ phí đăng.",
         description:
-          "Nhập yêu cầu và mức chi phí bạn muốn trả. Ở bước 2, bạn gửi tiền để sàn giữ hộ — chỉ trả cho người làm khi bạn đã  ưng bài.",
+          "Nhập yêu cầu và mức chi phí bạn muốn trả. Ở bước 2, bạn gửi tiền để sàn giữ hộ - chỉ trả cho người làm khi bạn đã ưng bài.",
       }}
       className=""
     >
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(340px,0.88fr)]">
     <form
       onSubmit={handleSubmit}
-      className="v4-double-bezel-window space-y-5"
+      className="am-portal-bezel space-y-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-        <h2 className="text-lg font-extrabold tracking-tight text-[#06162D]">
+        <h2 className="text-lg font-extrabold tracking-tight text-[#0B1528]">
           Thông tin bài cần hỗ trợ
         </h2>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-          <ShieldCheck className="h-3.5 w-3.5" /> Sàn giữ tiền hộ 100%
+          <AmIcon name="shield-check" cushion="none" size={14} /> Sàn giữ tiền hộ 100%
         </span>
       </div>
 
@@ -111,7 +111,7 @@ export function CreateOrderForm({
           <select
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2.5 text-sm text-[#06162D] sm:text-xs"
+            className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
           >
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -128,7 +128,7 @@ export function CreateOrderForm({
           <select
             value={academicLevel}
             onChange={(e) => setAcademicLevel(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2.5 text-sm text-[#06162D] sm:text-xs"
+            className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
           >
             <option value="UNDERGRAD">Đại học</option>
             <option value="MASTER">Thạc sĩ / Cao học</option>
@@ -149,13 +149,13 @@ export function CreateOrderForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="VD: Phân tích hồi quy dữ liệu bảng Stata cho 30 ngân hàng thương mại"
-          className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none"
+          className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 px-3.5 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-sm"
         />
       </div>
 
       <div>
         <label className="block text-xs font-bold text-slate-700">
-          Mô tả ngắn gọn (hiển thị công khai — không ghi tên, trường, SĐT hay Zalo)
+          Mô tả ngắn gọn (hiển thị công khai · không ghi tên, trường, SĐT hay Zalo)
         </label>
         <textarea
           required
@@ -164,13 +164,13 @@ export function CreateOrderForm({
           value={publicSummary}
           onChange={(e) => setPublicSummary(e.target.value)}
           placeholder="Mô tả phạm vi phương pháp, phần mềm sử dụng (SPSS/Stata/R/Python) và kết quả bạn cần..."
-          className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+          className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 px-3.5 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
         />
       </div>
 
       <div className="rounded-xl bg-[#F3F7FE] p-4">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-          <Lock className="h-3.5 w-3.5 text-[#2447E5]" />
+          <AmIcon name="dual-lock" cushion="none" size={14} className="text-[#12489B]" />
           Yêu cầu chi tiết &amp; tài liệu (chỉ người nhận bài đã duyệt bằng mới xem được)
         </div>
         <textarea
@@ -180,10 +180,10 @@ export function CreateOrderForm({
           value={privateInstructions}
           onChange={(e) => setPrivateInstructions(e.target.value)}
           placeholder="Mô tả chi tiết biến nghiên cứu, giả thuyết, chuẩn trích dẫn (APA/IEEE), và các yêu cầu cụ thể..."
-          className="mt-2 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+          className="mt-2 w-full rounded-xl border border-[#0B1528]/14 bg-white px-3.5 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
         />
         <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-800">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <AmIcon name="alert-triangle" cushion="none" size={14} className="shrink-0" />
           <span>
             Không ghi SĐT, Email, Zalo hoặc link cá nhân vào đề bài. Khi trao đổi, file Word / PDF gửi lên sẽ được tự động xóa tên thật ẩn bên trong.
           </span>
@@ -202,7 +202,7 @@ export function CreateOrderForm({
             step={10000}
             value={orderAmount}
             onChange={(e) => setOrderAmount(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D]"
+            className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 px-3.5 py-2.5 font-mono text-base font-bold text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-sm"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
             {[500000, 850000, 1200000, 2500000].map((preset) => (
@@ -210,7 +210,7 @@ export function CreateOrderForm({
                 key={preset}
                 type="button"
                 onClick={() => setOrderAmount(String(preset))}
-                className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#2447E5] hover:text-[#2447E5]"
+                className="cursor-pointer rounded-full border border-[#0B1528]/14 bg-[#F3F7FE] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0B2559] hover:border-[#12489B] hover:text-[#12489B]"
               >
                 {formatVndClient(preset)}
               </button>
@@ -227,7 +227,7 @@ export function CreateOrderForm({
             required
             value={deadlineAt}
             onChange={(e) => setDeadlineAt(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] sm:text-xs"
+            className="mt-1.5 w-full rounded-xl border border-[#0B1528]/14 px-3.5 py-2.5 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-xs"
           />
           <div className="mt-2 text-[11px] text-slate-500">
             Người làm bài sẽ phải báo tiến độ giữa giờ để bảo đảm đúng hẹn.
@@ -236,7 +236,7 @@ export function CreateOrderForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
-        <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+        <AmIcon name="shield-check" cushion="none" size={16} className="shrink-0 text-emerald-700" />
         <span>
           Người nhận bài của bạn sẽ phải tự đặt cọc trước tối thiểu{" "}
           <strong className="font-mono tabular-nums">
@@ -250,11 +250,11 @@ export function CreateOrderForm({
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-5 py-3 text-sm font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+          className="am-btn-navy"
         >
-          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Đang tạo mã thanh toán..." : "Tiếp tục: Gửi tiền nhờ sàn giữ hộ"}
-          <ArrowRight className="h-4 w-4" />
+          {loading && <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />}
+          <span>{loading ? "Đang tạo mã thanh toán..." : "Tiếp tục: Gửi tiền nhờ sàn giữ hộ"}</span>
+          <AmIcon name="arrow-right" cushion="none" size={16} />
         </button>
       </div>
     </form>
@@ -264,7 +264,7 @@ export function CreateOrderForm({
       <div className="escrow-voucher">
         <div className="voucher-crest">
           <div className="vc-left">
-            <Lock className="h-3.5 w-3.5 text-[#12489B]" />
+            <AmIcon name="dual-lock" cushion="none" size={14} className="text-[#12489B]" />
             <span>Phiếu giữ tiền 2 cuống</span>
           </div>
           <span className="vc-serial">Bản xem trước</span>

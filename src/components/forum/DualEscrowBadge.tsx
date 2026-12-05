@@ -1,4 +1,4 @@
-import { Lock, ShieldCheck, ShieldAlert, Clock } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 
 function formatVndSafe(val: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(Math.trunc(val))}đ`;
@@ -29,12 +29,12 @@ export function DualEscrowBadge({
             title={`Khách đã gửi đủ 100% (${formatVndSafe(orderAmount)}) cho sàn giữ hộ`}
             className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
           >
-            <Lock className="h-3 w-3 shrink-0" />
+            <AmIcon name="dual-lock" cushion="none" size={12} className="shrink-0" />
             <span>Sàn đã giữ đủ tiền</span>
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-            <Clock className="h-3 w-3 shrink-0" />
+            <AmIcon name="clock-guard" cushion="none" size={12} className="shrink-0" />
             <span>Chờ gửi tiền giữ hộ</span>
           </span>
         )}
@@ -46,9 +46,9 @@ export function DualEscrowBadge({
                 ? "Đội ngũ của sàn trực tiếp thực hiện và đảm bảo đúng hẹn"
                 : `Người nhận bài đã đặt cọc cam kết đúng hẹn ${formatVndSafe(mentorBondAmount)}`
             }
-            className="inline-flex items-center gap-1 rounded-full border border-indigo-200/80 bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#3B49DF]"
+            className="inline-flex items-center gap-1 rounded-full border border-[#12489B]/20 bg-[#F3F7FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#12489B]"
           >
-            <ShieldCheck className="h-3 w-3 shrink-0" />
+            <AmIcon name="shield-check" cushion="none" size={12} className="shrink-0" />
             <span>
               {fulfilledInHouse ? "Đội ngũ của sàn" : "Đã đặt cọc cam kết"}
             </span>
@@ -56,9 +56,9 @@ export function DualEscrowBadge({
         ) : (
           <span
             title={`Người nhận bài cần đặt cọc cam kết đúng hẹn ${formatVndSafe(mentorBondAmount)}`}
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#F7F8FC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#FAFBFD] px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
           >
-            <ShieldAlert className="h-3 w-3 shrink-0 text-slate-400" />
+            <AmIcon name="shield-alert" cushion="none" size={12} className="shrink-0 text-slate-400" />
             <span className="tabular-nums">
               Cọc cam kết: {formatVndSafe(mentorBondAmount)}
             </span>
@@ -85,7 +85,7 @@ export function DualEscrowBadge({
                   : "bg-white text-slate-500"
               }`}
             >
-              <Lock className="h-4 w-4" />
+              <AmIcon name="dual-lock" cushion="none" size={16} />
             </span>
             <div>
               <div className="text-xs font-medium text-slate-600">Tiền khách gửi giữ hộ</div>
@@ -121,7 +121,7 @@ export function DualEscrowBadge({
       {/* Đầu 2: Tiền cọc cam kết đúng hẹn của người làm bài */}
       <div
         className={`rounded-xl p-4 ${
-          mentorBondLocked ? "bg-[#EEF0FF]/70" : "bg-[#F7F8FC]"
+          mentorBondLocked ? "bg-[#F3F7FE]" : "bg-[#FAFBFD]"
         }`}
       >
         <div className="flex items-start justify-between gap-2">
@@ -129,11 +129,11 @@ export function DualEscrowBadge({
             <span
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                 mentorBondLocked
-                  ? "bg-indigo-100 text-[#3B49DF]"
+                  ? "bg-[#E8F1FE] text-[#12489B]"
                   : "bg-white text-slate-500"
               }`}
             >
-              <ShieldCheck className="h-4 w-4" />
+              <AmIcon name="shield-check" cushion="none" size={16} />
             </span>
             <div>
               <div className="text-xs font-medium text-slate-600">
@@ -155,7 +155,7 @@ export function DualEscrowBadge({
           <span
             className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
               mentorBondLocked
-                ? "bg-[#3B49DF] text-white"
+                ? "bg-[#12489B] text-white"
                 : "bg-slate-200 text-slate-700"
             }`}
           >

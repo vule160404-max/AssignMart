@@ -483,7 +483,7 @@ export function toMentorDossierDto(user: any): MentorDossierDto {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recentReviews = (user.reviewsReceived ?? []).map((r: any) => ({
-    orderCode: r.order?.orderCode ?? "UE-HIDDEN",
+    orderCode: r.order?.orderCode ?? "AM-HIDDEN",
     orderTitle: r.order?.title ?? "Đơn hỗ trợ học thuật",
     categoryName: r.order?.category?.name ?? "Học thuật",
     stars: r.stars,

@@ -187,7 +187,7 @@ describe("Pay-Personal Integration, VietQR, NAPAS Banks & Anti-Cheat Guards", ()
         accountNumber: "0901234567",
         accountHolder: "ASSIGNMART ESCROW",
         amount: 500000,
-        addInfo: "UE UE-261205-1234",
+        addInfo: "AM AM-261205-1234",
       });
       expect(fallbackUrl).toContain(
         "https://img.vietqr.io/image/MB-0901234567-compact2.png",
@@ -307,7 +307,7 @@ describe("Pay-Personal Integration, VietQR, NAPAS Banks & Anti-Cheat Guards", ()
       const standardCredit = payPersonalAdapter.parsePayload(
         JSON.stringify({
           id: "STD-100",
-          order_id: "UEORD998877",
+          order_id: "AMORD998877",
           reference_code: "REF100",
           amount: 700000,
           bank_code: "VCB",
@@ -320,7 +320,7 @@ describe("Pay-Personal Integration, VietQR, NAPAS Banks & Anti-Cheat Guards", ()
       );
       expect(standardCredit.ignored).toBe(false);
       expect(standardCredit.amount).toBe(700000);
-      expect(standardCredit.extractedCode).toBe("UEORD998877");
+      expect(standardCredit.extractedCode).toBe("AMORD998877");
 
       const openApiDebit = payPersonalAdapter.parsePayload(
         JSON.stringify({

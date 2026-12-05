@@ -481,7 +481,7 @@ describe("Google Apps Script Pay-Personal Bridge", () => {
       const emailRes = await sendOrderClaimedClientEmail({
         clientEmail: "gastest-mail@example.com",
         orderId: "ord-gas-1",
-        orderCode: "UE-261205-1111",
+        orderCode: "AM-261205-1111",
         orderTitle: "Test GAS Email Bridge",
         mentorAlias: "Chuyên gia #M-018",
         deadlineAt: new Date(Date.now() + 86400_000),

@@ -42,7 +42,7 @@ export function extractWalletTopupPublicCode(rawMemo: string): string | null {
     return null;
   }
   const match = rawMemo.match(
-    /(?<![A-Z0-9])(?:NAPVI|TOPUP|UE\s+NAP)\s*[-_:.\s]*([KM])\s*-?\s*([A-Z0-9]{1,12})(?![A-Z0-9])/i,
+    /(?<![A-Z0-9])(?:NAPVI|TOPUP|AM\s+NAP|UE\s+NAP)\s*[-_:.\s]*([KM])\s*-?\s*([A-Z0-9]{1,12})(?![A-Z0-9])/i,
   );
   if (!match || !match[1] || !match[2]) {
     return null;
@@ -118,7 +118,7 @@ export async function processInboundPaymentSignal(
       };
     }
 
-    // 2. Lookup PaymentIntent by extracted UEORD/UEWAL code, or fallback via orderCode in memo
+    // 2. Lookup PaymentIntent by extracted AMORD/AMWAL (or legacy UEORD/UEWAL) code, or fallback via orderCode in memo
     let intent = normalizedCode
       ? await tx.paymentIntent.findUnique({
           where: { paymentCode: normalizedCode },

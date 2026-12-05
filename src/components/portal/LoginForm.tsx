@@ -3,14 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Lock,
-  ShieldCheck,
-  ArrowRight,
-  Loader2,
-  Phone,
-  Info,
-} from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import {
   MentorUsernameField,
   checkMentorUsernameRules,
@@ -104,7 +97,7 @@ export function LoginForm({
       }
       if (role === "MENTOR" && !checkMentorUsernameRules(username).isValid) {
         setError(
-          "Username tiếng Anh của Người làm bài chưa đúng quy tắc (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
+          "Username tiếng Anh của Người làm bài chưa đúng quy tắc (3-24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
         );
         return;
       }
@@ -237,7 +230,7 @@ export function LoginForm({
         <div className="mt-4 space-y-2">
           <a
             href="/api/auth/google"
-            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#DCE5FA] bg-white px-4 py-2.5 text-sm font-bold text-[#06162D] shadow-xs transition-[background-color,border-color] duration-150 hover:border-[#2447E5] hover:bg-[#F3F7FE]"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#0B1528]/14 bg-white px-4 py-2.5 text-sm font-bold text-[#0B1528] shadow-xs transition-[background-color,border-color,transform] duration-150 hover:border-[#12489B] hover:bg-[#F3F7FE] active:scale-[0.985]"
           >
             <GoogleGIcon />
             <span>Đăng nhập / Đăng ký bằng Google</span>
@@ -251,7 +244,7 @@ export function LoginForm({
         {googleSetupNotice && (
           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
             <div className="flex items-start gap-2">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <AmIcon name="info-circle" cushion="none" size={16} className="mt-0.5 shrink-0 text-amber-700" />
               <div>
                 <div className="font-bold">
                   Cần cấu hình khóa Google để bật đăng nhập 1-chạm
@@ -260,7 +253,7 @@ export function LoginForm({
                   Admin hãy thêm <code className="font-mono">GOOGLE_CLIENT_ID</code> và{" "}
                   <code className="font-mono">GOOGLE_CLIENT_SECRET</code> vào tệp{" "}
                   <code className="font-mono">.env</code> (xem hướng dẫn trong{" "}
-                  <strong>Bảng điều khiển Admin → Kết nối &amp; Thông báo</strong>). Trong lúc
+                  <strong>Bảng điều khiển Admin · Kết nối &amp; Thông báo</strong>). Trong lúc
                   chờ cấu hình, bạn có thể tạo tài khoản bằng Email hoặc chọn tài khoản
                   dùng thử bên cạnh.
                 </p>
@@ -356,7 +349,7 @@ export function LoginForm({
               <div className="auth-field">
                 <label htmlFor="login-phone">
                   <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                    <AmIcon name="phone-call" cushion="none" size={14} className="text-[#12489B]" />
                     Số điện thoại liên hệ (bắt buộc)
                   </span>
                 </label>
@@ -389,7 +382,7 @@ export function LoginForm({
                         id="login-degree"
                         value={degreeLevel}
                         onChange={(e) => setDegreeLevel(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-[rgba(11,21,40,0.14)] bg-white px-3 text-base text-[#06162D] focus:border-[#12489B] focus:outline-none sm:text-sm"
+                        className="min-h-[42px] w-full rounded-lg border border-[rgba(11,21,40,0.14)] bg-white px-3 text-base text-[#0B1528] focus:border-[#12489B] focus:outline-none sm:text-sm"
                       >
                         <option value="Cử nhân">Cử nhân</option>
                         <option value="Thạc sĩ">Thạc sĩ</option>
@@ -416,12 +409,12 @@ export function LoginForm({
           <button
             type="submit"
             disabled={loading}
-            className="v4-btn-solid auth-submit-btn disabled:opacity-60"
+            className="am-btn-navy auth-submit-btn"
           >
             {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
             ) : (
-              <Lock className="h-4 w-4" />
+              <AmIcon name="dual-lock" cushion="none" size={16} />
             )}
             {loading
               ? "Đang xác thực..."
@@ -443,9 +436,9 @@ export function LoginForm({
           đơn. Mọi bài đăng, phòng trao đổi chỉ hiện mã số ngẫu nhiên.
         </p>
 
-        <div className="mt-5 flex items-center gap-2 text-sm font-bold text-[#06162D]">
-          <ShieldCheck className="h-4 w-4 text-[#059669]" />
-          Dùng thử nhanh các vai trò{" "}
+        <div className="mt-5 flex items-center gap-2 text-sm font-bold text-[#0B1528]">
+          <AmIcon name="shield-check" cushion="xs" tone="emerald" size={14} />
+          <span>Dùng thử nhanh các vai trò</span>
           <span className="font-medium text-slate-500">(mật khẩu: password123)</span>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-2.5">
@@ -455,12 +448,12 @@ export function LoginForm({
               type="button"
               disabled={loading}
               onClick={() => handleDemoLogin(acc)}
-              className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[rgba(11,21,40,0.08)] bg-[#F7FAFF] px-4 py-3 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[rgba(18,72,155,0.3)] hover:bg-[#EEF2FC] active:scale-[0.99] disabled:opacity-50"
+              className="group flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#0B1528]/10 bg-[#FAFBFD] px-4 py-3 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[#12489B]/35 hover:bg-[#F3F7FE] active:scale-[0.985] disabled:opacity-50"
             >
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#06162D]">
+                <div className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#0B1528]">
                   <span>{acc.label}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#12489B] ring-1 ring-[rgba(18,72,155,0.18)]">
+                  <span className="rounded-md bg-[#E8F1FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#12489B]">
                     {acc.role}
                   </span>
                 </div>
@@ -471,7 +464,7 @@ export function LoginForm({
                   {acc.email}
                 </div>
               </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#12489B] transition-transform duration-150 group-hover:translate-x-0.5" />
+              <AmIcon name="arrow-right" cushion="none" size={16} className="shrink-0 text-[#12489B] transition-transform duration-150 group-hover:translate-x-0.5" />
             </button>
           ))}
         </div>

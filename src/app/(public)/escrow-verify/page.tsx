@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, CheckCircle2 } from "lucide-react";
 import { BRAND_CONFIG } from "@/config/brand";
 import { formatVnd } from "@/lib/codes";
 import {
@@ -17,7 +16,7 @@ interface EscrowVerifyPageProps {
 }
 
 function formatDateTimeVi(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "Chưa có";
   return new Intl.DateTimeFormat("vi-VN", {
     day: "2-digit",
     month: "2-digit",
@@ -157,7 +156,7 @@ export default async function EscrowVerifyPage({
               autoCapitalize="characters"
               autoCorrect="off"
               enterKeyHint="search"
-              placeholder="Nhập mã đơn (VD: UE-261204-...) hoặc mã chuyển khoản (UEORD...)"
+              placeholder="Nhập mã đơn (VD: AM-261204-...) hoặc mã chuyển khoản (AMORD...)"
               className="flex-1 rounded-xl border border-[#0B1528]/14 bg-[#FAFBFD] px-4 py-2.5 font-mono text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:bg-white focus:outline-none sm:text-sm"
             />
             <button type="submit" className="v4-btn-solid shrink-0 cursor-pointer">
@@ -263,7 +262,7 @@ export default async function EscrowVerifyPage({
           {rawCode && !receipt && (
             <div className="subpage-callout border-red-200 bg-red-50">
               <div className="flex items-start gap-3">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                <AmIcon name="alert-triangle" cushion="none" size={20} className="mt-0.5 shrink-0 text-red-600" />
                 <div className="subpage-callout-copy">
                   <strong className="text-red-900">
                     Không tìm thấy biên nhận giữ tiền cho mã &ldquo;{rawCode}&rdquo;
@@ -273,7 +272,7 @@ export default async function EscrowVerifyPage({
                     <span className="mono font-bold">
                       {BRAND_CONFIG.codePrefix}-YYMMDD-XXXX
                     </span>{" "}
-                    hoặc mã chuyển khoản <span className="mono font-bold">UEORD...</span>.
+                    hoặc mã chuyển khoản <span className="mono font-bold">AMORD...</span>.
                   </p>
                 </div>
               </div>
@@ -290,7 +289,7 @@ export default async function EscrowVerifyPage({
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#059669]">
-                          <BadgeCheck className="h-5 w-5" />
+                          <AmIcon name="badge-check" cushion="none" size={20} />
                           <span>Biên nhận giữ tiền hộ hợp lệ</span>
                         </div>
                         <Link
@@ -393,7 +392,7 @@ export default async function EscrowVerifyPage({
                                 }`}
                               >
                                 {isDone ? (
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <AmIcon name="check-circle" cushion="none" size={14} />
                                 ) : (
                                   item.step
                                 )}

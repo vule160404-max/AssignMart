@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 
 export interface CopyCodeButtonProps {
   value: string;
@@ -55,12 +55,12 @@ export function CopyCodeButton({
     >
       {copied ? (
         <>
-          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <AmIcon name="check-mark" cushion="none" size={14} className="shrink-0 text-emerald-600" />
           <span>Đã sao chép</span>
         </>
       ) : (
         <>
-          <Copy className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <AmIcon name="copy-clip" cushion="none" size={14} className="shrink-0 text-slate-400" />
           <span>{label}</span>
         </>
       )}

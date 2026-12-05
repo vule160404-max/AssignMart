@@ -496,9 +496,9 @@ export function CrystalToteLockHero() {
           >
             <defs>
               <radialGradient id="v4C1Halo" cx="50%" cy="54%" r="48%">
-                <stop offset="0%" stopColor="#2447E5" stopOpacity="0.13" />
-                <stop offset="60%" stopColor="#2447E5" stopOpacity="0.03" />
-                <stop offset="100%" stopColor="#2447E5" stopOpacity="0" />
+                <stop offset="0%" stopColor="#12489B" stopOpacity="0.13" />
+                <stop offset="60%" stopColor="#12489B" stopOpacity="0.03" />
+                <stop offset="100%" stopColor="#12489B" stopOpacity="0" />
               </radialGradient>
               <linearGradient
                 id="v4C1Glass"
@@ -542,7 +542,7 @@ export function CrystalToteLockHero() {
               cx="280"
               cy="248"
               r={initialFrame.rippleR}
-              stroke="#2447E5"
+              stroke="#12489B"
               strokeWidth="1.1"
               opacity={initialFrame.rippleOpacity}
             />
@@ -596,7 +596,7 @@ export function CrystalToteLockHero() {
                   y1="-10"
                   x2="18"
                   y2="-10"
-                  stroke="#2447E5"
+                  stroke="#12489B"
                   strokeWidth="1.9"
                   strokeLinecap="round"
                 />
@@ -612,7 +612,7 @@ export function CrystalToteLockHero() {
                 <text
                   x="-18"
                   y="19"
-                  fill="#2447E5"
+                  fill="#12489B"
                   fontSize="8.5"
                   fontWeight="700"
                 >
@@ -648,7 +648,7 @@ export function CrystalToteLockHero() {
                   y1="-6"
                   x2="-9"
                   y2="-12"
-                  stroke="#2447E5"
+                  stroke="#12489B"
                   strokeWidth="2.2"
                   strokeLinecap="round"
                 />
@@ -657,7 +657,7 @@ export function CrystalToteLockHero() {
                   y1="-6"
                   x2="0"
                   y2="-16"
-                  stroke="#2447E5"
+                  stroke="#12489B"
                   strokeWidth="2.2"
                   strokeLinecap="round"
                 />
@@ -666,14 +666,14 @@ export function CrystalToteLockHero() {
                   y1="-6"
                   x2="9"
                   y2="-19"
-                  stroke="#2447E5"
+                  stroke="#12489B"
                   strokeWidth="2.2"
                   strokeLinecap="round"
                 />
                 <text
                   x="-18"
                   y="21"
-                  fill="#2447E5"
+                  fill="#12489B"
                   fontSize="8.5"
                   fontWeight="700"
                 >
@@ -699,7 +699,7 @@ export function CrystalToteLockHero() {
                 <polyline
                   points="-16,-6 -6,-15 4,-9 15,-20"
                   fill="none"
-                  stroke="#2447E5"
+                  stroke="#12489B"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -716,7 +716,7 @@ export function CrystalToteLockHero() {
                 <text
                   x="-17"
                   y="20"
-                  fill="#2447E5"
+                  fill="#12489B"
                   fontSize="8.5"
                   fontWeight="700"
                 >
@@ -780,7 +780,7 @@ export function CrystalToteLockHero() {
               />
             </g>
 
-            <rect x="259" y="218" width="42" height="42" rx="13" fill="#2447E5" />
+            <rect x="259" y="218" width="42" height="42" rx="13" fill="#12489B" />
             <path
               d="M 280 232.5 L 276.2 243.5 H 278.7 L 280 239.8 L 281.3 243.5 H 283.8 L 280 232.5 Z"
               fill="#FFFFFF"
@@ -800,7 +800,7 @@ export function CrystalToteLockHero() {
               width={initialFrame.bar1Width}
               height="5"
               rx="2.5"
-              fill="#2447E5"
+              fill="#12489B"
             />
             <rect
               x="232"

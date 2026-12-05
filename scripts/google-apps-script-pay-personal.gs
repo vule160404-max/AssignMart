@@ -425,7 +425,7 @@ function cleanBankTransferMemo(text) {
   var memoMatch = text.match(/(?:noi dung|content|dien giai|memo|mo ta)[\s:]+([^\n]{3,220})/i);
   var rawMemo = memoMatch && memoMatch[1] ? memoMatch[1] : text;
 
-  // Giữ lại mã NAPVI / UE-... / UEORD / UEWAL, loại bỏ nhiễu NAPAS liên ngân hàng
+  // Giữ lại mã NAPVI / AM-... / AMORD / AMWAL (và UE* cũ), loại bỏ nhiễu NAPAS liên ngân hàng
   var cleaned = rawMemo
     .replace(/\bMBVCB\.\d+(?:\.\d+)*\.?/gi, " ")
     .replace(/\bBFTVG\.\d+(?:\.\d+)*\.?/gi, " ")

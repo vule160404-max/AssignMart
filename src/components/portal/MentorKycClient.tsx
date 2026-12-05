@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileBadge2, CheckCircle2, Clock, Upload, Loader2, Shield } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { formatDateTimeVi } from "./formatters";
 import { IconCushion, PortalPage } from "./PortalHero";
 
@@ -94,9 +94,9 @@ export function MentorKycClient({
   const statusText =
     status === "VERIFIED"
       ? "Đã duyệt bằng cấp"
-      : status === "REJECTED"
-        ? "Chưa đạt — vui lòng bổ sung"
-        : "Đang chờ duyệt";
+        : status === "REJECTED"
+          ? "Chưa đạt - vui lòng bổ sung"
+          : "Đang chờ duyệt";
 
   return (
     <PortalPage
@@ -122,9 +122,9 @@ export function MentorKycClient({
             }`}
           >
             {status === "VERIFIED" ? (
-              <CheckCircle2 className="h-4 w-4" />
+              <AmIcon name="check-circle" cushion="none" size={16} />
             ) : (
-              <Clock className="h-4 w-4" />
+              <AmIcon name="clock-guard" cushion="none" size={16} />
             )}
             <span>{statusText}</span>
           </div>
@@ -150,7 +150,7 @@ export function MentorKycClient({
       >
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3 text-sm font-bold text-[#06162D]">
           <IconCushion tone="sapphire" size="xs">
-            <FileBadge2 className="h-3.5 w-3.5" />
+            <AmIcon name="file-badge" cushion="none" size={14} />
           </IconCushion>
           <span>Thông tin học vấn &amp; Chứng từ đính kèm</span>
         </div>
@@ -163,7 +163,7 @@ export function MentorKycClient({
             <select
               value={degreeLevel}
               onChange={(e) => setDegreeLevel(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm sm:text-xs"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-base text-[#0B2559] sm:text-xs"
             >
               <option value="Cử nhân">Cử nhân</option>
               <option value="Thạc sĩ">Thạc sĩ</option>
@@ -177,7 +177,7 @@ export function MentorKycClient({
             <select
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm sm:text-xs"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-base text-[#0B2559] sm:text-xs"
             >
               <option value="DEGREE">Bằng tốt nghiệp Đại học / Sau Đại học</option>
               <option value="TRANSCRIPT">Bảng điểm / Xác nhận nghiên cứu</option>
@@ -196,20 +196,20 @@ export function MentorKycClient({
             required
             value={specialties}
             onChange={(e) => setSpecialties(e.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2 text-sm sm:text-xs"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2 text-base text-[#0B2559] sm:text-xs"
           />
         </div>
 
         <div>
           <label className="block text-xs font-bold text-slate-700">
-            Giới thiệu kinh nghiệm (giấu tên — không ghi tên thật hay SĐT)
+            Giới thiệu kinh nghiệm (giấu tên - không ghi tên thật hay SĐT)
           </label>
           <textarea
             rows={3}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
             placeholder="VD: 6 năm kinh nghiệm xử lý số liệu Stata/EViews và hướng dẫn đề cương Thạc sĩ Tài chính..."
-            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] p-3 text-sm sm:text-xs"
+            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] p-3 text-base text-[#0B2559] sm:text-xs"
           />
         </div>
 
@@ -223,7 +223,7 @@ export function MentorKycClient({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="VD: Đã đính kèm ảnh chụp bằng Thạc sĩ Kinh tế..."
-              className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2 text-sm sm:text-xs"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2 text-base text-[#0B2559] sm:text-xs"
             />
           </div>
           <div>
@@ -241,12 +241,12 @@ export function MentorKycClient({
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-5 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+          className="v4-btn-solid min-h-[44px] disabled:opacity-50"
         >
           {submitting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <AmIcon name="spinner" cushion="none" size={16} className="animate-spin" />
           ) : (
-            <Upload className="h-4 w-4" />
+            <AmIcon name="upload-tray" cushion="none" size={16} />
           )}
           {submitting ? "Đang gửi hồ sơ..." : "Gửi hồ sơ duyệt bằng cấp"}
         </button>

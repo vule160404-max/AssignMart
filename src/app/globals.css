@@ -3145,7 +3145,7 @@ section[id],
 
 .am-ic--sapphire {
   background-color: #EEF2FC;
-  color: #2447E5;
+  color: #12489B;
 }
 
 .am-ic--xs.am-ic--sapphire {
@@ -3218,7 +3218,7 @@ section[id],
 }
 
 .am-brand-v4--light .am-brand-v4__word i {
-  color: #2447E5;
+  color: #12489B;
 }
 
 .am-brand-v4--dark {
@@ -3314,7 +3314,7 @@ section[id],
 .am-nav-link-btn:hover,
 .am-nav-link-btn.is-open,
 .am-nav-link-btn.is-current {
-  color: #2447E5;
+  color: #12489B;
   background-color: #F5F8FE;
 }
 
@@ -3325,7 +3325,7 @@ section[id],
 .am-mega-item:focus-visible,
 .am-mob-acc__trigger:focus-visible,
 .am-mob-link:focus-visible {
-  outline: 2px solid #2447E5;
+  outline: 2px solid #12489B;
   outline-offset: 2px;
 }
 
@@ -3352,7 +3352,7 @@ section[id],
   border-radius: 8px;
   border: 1px solid rgba(36, 71, 229, 0.45);
   background: #FFFFFF;
-  color: #2447E5;
+  color: #12489B;
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -3368,7 +3368,7 @@ section[id],
 
 .am-btn-ghost-blue:hover {
   background: #F4F7FF;
-  border-color: #2447E5;
+  border-color: #12489B;
   transform: translateY(-1px);
 }
 
@@ -3380,7 +3380,7 @@ section[id],
   border-radius: 8px;
   border: none;
   border-bottom: 2.5px solid #1631AE;
-  background: #2447E5;
+  background: #12489B;
   color: #FFFFFF;
   font-family: inherit;
   font-size: 13px;
@@ -3395,7 +3395,7 @@ section[id],
 }
 
 .am-btn-fill-blue:hover {
-  background: #1D3ED4;
+  background: #0F3A7D;
   transform: translateY(-1px);
 }
 
@@ -3500,7 +3500,7 @@ section[id],
 }
 
 .am-mega-item:hover .am-ic--sapphire {
-  background-color: #2447E5;
+  background-color: #12489B;
   color: #FFFFFF;
 }
 
@@ -3536,7 +3536,7 @@ section[id],
 }
 
 .am-mega-footer__cta {
-  color: #2447E5;
+  color: #12489B;
   font-weight: 700;
   text-decoration: none;
   display: inline-flex;
@@ -3937,14 +3937,14 @@ section[id],
 /* ==========================================================================
    UNIESCROW COMPATIBILITY HELPERS (appended after AssignMart V4 foundation)
    Still used by portal screens and the previous landing components.
-   - Tokens live on :root (unlayered, additive — no AssignMart token is redefined).
+   - Tokens live on :root (unlayered, additive - no AssignMart token is redefined).
    - Element-level fallbacks sit in @layer base so they never override
      Tailwind utility classes (unlayered CSS beats every layer).
    ========================================================================== */
 :root {
   --bg-canvas: #F7F8FC;
   --bg-surface: #FFFFFF;
-  --brand-primary: #2447E5;
+  --brand-primary: #12489B;
   --brand-primary-hover: #1D3BC4;
   --brand-primary-soft: #EEF2FC;
   --border-subtle: #E4E7F1;
@@ -3969,7 +3969,7 @@ section[id],
   }
 
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid #2447E5;
+    outline: 2px solid #12489B;
     outline-offset: 2px;
   }
 }

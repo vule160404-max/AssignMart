@@ -18,15 +18,15 @@ async function main() {
   ];
 
   const SEEDED_ORDER_CODES = [
-    "UE-261204-1084",
-    "UE-261204-2109",
-    "UE-261204-3052",
-    "UE-261203-4410",
-    "UE-261202-5190",
-    "UE-261204-6820",
-    "UE-261129-7012",
-    "UE-261127-8805",
-    "UE-261125-9314",
+    "AM-261204-1084",
+    "AM-261204-2109",
+    "AM-261204-3052",
+    "AM-261203-4410",
+    "AM-261202-5190",
+    "AM-261204-6820",
+    "AM-261129-7012",
+    "AM-261127-8805",
+    "AM-261125-9314",
   ];
 
   const SEEDED_CATEGORY_SLUGS = [
@@ -517,8 +517,8 @@ async function main() {
   // Order 1: PUBLISHED_OPEN (Urgent < 24h, Econometrics Stata, Client 1, 1,200,000đ)
   const order1 = await prisma.order.create({
     data: {
-      orderCode: "UE-261204-1084",
-      paymentCode: "UEORD26121084",
+      orderCode: "AM-261204-1084",
+      paymentCode: "AMORD26121084",
       clientId: client1.id,
       categoryId: categories["thong-ke-kinh-te-luong"].id,
       academicLevel: "MASTER",
@@ -543,8 +543,8 @@ async function main() {
   // Order 2: PUBLISHED_OPEN (CS / Python ML, Client 2, 1,450,000đ)
   const order2 = await prisma.order.create({
     data: {
-      orderCode: "UE-261204-2109",
-      paymentCode: "UEORD26122109",
+      orderCode: "AM-261204-2109",
+      paymentCode: "AMORD26122109",
       clientId: client2.id,
       categoryId: categories["cntt-khoa-hoc-du-lieu"].id,
       academicLevel: "UNDERGRAD",
@@ -569,8 +569,8 @@ async function main() {
   // Order 3: PUBLISHED_OPEN (Academic Proofreading Scopus, Client 1, 950,000đ)
   const order3 = await prisma.order.create({
     data: {
-      orderCode: "UE-261204-3052",
-      paymentCode: "UEORD26123052",
+      orderCode: "AM-261204-3052",
+      paymentCode: "AMORD26123052",
       clientId: client1.id,
       categoryId: categories["ngon-ngu-dich-thuat"].id,
       academicLevel: "DOCTORAL",
@@ -595,8 +595,8 @@ async function main() {
   // Order 4: IN_PROGRESS (Claimed by Mentor 1 #M-018, Client 1, 1,800,000đ, 50% heartbeat done)
   const order4 = await prisma.order.create({
     data: {
-      orderCode: "UE-261203-4410",
-      paymentCode: "UEORD26124410",
+      orderCode: "AM-261203-4410",
+      paymentCode: "AMORD26124410",
       clientId: client1.id,
       mentorId: mentor1.id,
       fulfilledInHouse: false,
@@ -669,8 +669,8 @@ async function main() {
   // Order 5: DELIVERED_AWAITING_CLIENT (Mentor 2 #M-024 -> Client 2 #K-2048, 2,300,000đ)
   const order5 = await prisma.order.create({
     data: {
-      orderCode: "UE-261202-5190",
-      paymentCode: "UEORD26125190",
+      orderCode: "AM-261202-5190",
+      paymentCode: "AMORD26125190",
       clientId: client2.id,
       mentorId: mentor2.id,
       fulfilledInHouse: false,
@@ -726,8 +726,8 @@ async function main() {
   // Order 6: FUNDED_PENDING_APPROVAL (Waiting in Admin Queue! Client 1, 900,000đ)
   const order6 = await prisma.order.create({
     data: {
-      orderCode: "UE-261204-6820",
-      paymentCode: "UEORD26126820",
+      orderCode: "AM-261204-6820",
+      paymentCode: "AMORD26126820",
       clientId: client1.id,
       categoryId: categories["de-cuong-phuong-phap-nckh"].id,
       academicLevel: "MASTER",
@@ -751,8 +751,8 @@ async function main() {
   // Order 7: SETTLED (Completed by Mentor 1 #M-018 with 5★ review! 1,500,000đ)
   const order7 = await prisma.order.create({
     data: {
-      orderCode: "UE-261129-7012",
-      paymentCode: "UEORD26117012",
+      orderCode: "AM-261129-7012",
+      paymentCode: "AMORD26117012",
       clientId: client2.id,
       mentorId: mentor1.id,
       fulfilledInHouse: false,
@@ -799,8 +799,8 @@ async function main() {
   // Order 8: SETTLED In-House by Admin Ban Chuyên Môn (#M-001) with 5★ review! (2,000,000đ -> 100% In-House Revenue)
   const order8 = await prisma.order.create({
     data: {
-      orderCode: "UE-261127-8805",
-      paymentCode: "UEORD26118805",
+      orderCode: "AM-261127-8805",
+      paymentCode: "AMORD26118805",
       clientId: client1.id,
       mentorId: admin.id,
       fulfilledInHouse: true,
@@ -847,8 +847,8 @@ async function main() {
   // Order 9 (Bonus settled review for Mentor 2 #M-024 so both verified mentors have real order-linked reviews!)
   const order9 = await prisma.order.create({
     data: {
-      orderCode: "UE-261125-9314",
-      paymentCode: "UEORD26119314",
+      orderCode: "AM-261125-9314",
+      paymentCode: "AMORD26119314",
       clientId: client1.id,
       mentorId: mentor2.id,
       fulfilledInHouse: false,
@@ -900,7 +900,7 @@ async function main() {
         direction: "CREDIT",
         amount: 9_850_000n,
         balanceAfter: 9_850_000n,
-        referenceCode: "UEWAL9001122",
+        referenceCode: "AMWAL9001122",
         note: "Nạp tiền vào Ví qua chuyển khoản ngân hàng tự động (VietQR)",
         createdAt: hoursAgo(180),
       },
@@ -962,7 +962,7 @@ async function main() {
         direction: "CREDIT",
         amount: 6_250_000n,
         balanceAfter: 6_250_000n,
-        referenceCode: "UEWAL9002048",
+        referenceCode: "AMWAL9002048",
         note: "Nạp tiền vào Ví qua chuyển khoản ngân hàng tự động (VietQR)",
         createdAt: hoursAgo(160),
       },
@@ -1000,7 +1000,7 @@ async function main() {
         direction: "CREDIT",
         amount: 3_180_000n,
         balanceAfter: 3_180_000n,
-        referenceCode: "UEWAL9000018",
+        referenceCode: "AMWAL9000018",
         note: "Thù lao tích lũy & quỹ cọc khả dụng đã đối soát",
         createdAt: hoursAgo(120),
       },
@@ -1026,7 +1026,7 @@ async function main() {
         direction: "CREDIT",
         amount: 1_845_000n,
         balanceAfter: 1_845_000n,
-        referenceCode: "UEWAL9000024",
+        referenceCode: "AMWAL9000024",
         note: "Thù lao tích lũy & quỹ cọc khả dụng đã đối soát",
         createdAt: hoursAgo(120),
       },
@@ -1052,7 +1052,7 @@ async function main() {
         direction: "CREDIT",
         amount: 500_000n,
         balanceAfter: 500_000n,
-        referenceCode: "UEWAL9000099",
+        referenceCode: "AMWAL9000099",
         note: "Nạp quỹ đặt cọc khởi tạo tài khoản Chuyên gia",
         createdAt: hoursAgo(90),
       },
@@ -1197,7 +1197,7 @@ async function main() {
         academicLevel: "ALL",
         summary:
           "Giải thích cách Microsoft Word và PDF tự động lưu tên tài khoản máy tính của người soạn bên trong file, và cơ chế tự động xóa sạch tên ẩn trên AssignMart.",
-        contentMarkdown: `## 1. Vì sao gửi file Word trực tiếp dễ lộ tên thật?\nMọi tệp ` + "`.docx`, `.xlsx`, `.pptx`" + ` đều tự động lưu ngầm tên tài khoản máy tính của người tạo, tên người sửa cuối cùng và tên trường hoặc cơ quan bên trong phần thuộc tính tệp.\n\n## 2. Cơ chế tự động bảo vệ hai chiều trên AssignMart\n100% tệp đề bài của Khách gửi lên và tệp bài làm của Chuyên gia gửi về đều được hệ thống tự động xóa trắng toàn bộ thông tin cá nhân ẩn bên trong và đổi sang mã tên tệp trung lập ` + "`UE-ORD-XXXX_File.ext`" + ` trước khi người bên kia tải xuống.`,
+        contentMarkdown: `## 1. Vì sao gửi file Word trực tiếp dễ lộ tên thật?\nMọi tệp ` + "`.docx`, `.xlsx`, `.pptx`" + ` đều tự động lưu ngầm tên tài khoản máy tính của người tạo, tên người sửa cuối cùng và tên trường hoặc cơ quan bên trong phần thuộc tính tệp.\n\n## 2. Cơ chế tự động bảo vệ hai chiều trên AssignMart\n100% tệp đề bài của Khách gửi lên và tệp bài làm của Chuyên gia gửi về đều được hệ thống tự động xóa trắng toàn bộ thông tin cá nhân ẩn bên trong và đổi sang mã tên tệp trung lập ` + "`AM-ORD-XXXX_File.ext`" + ` trước khi người bên kia tải xuống.`,
         toolTags: JSON.stringify(["Giấu tên 2 chiều", "Bảo vệ file Word/PDF", "An toàn thông tin"]),
         readingMinutes: 6,
         viewsCount: 2340,

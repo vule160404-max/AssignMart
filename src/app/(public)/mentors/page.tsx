@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CheckCircle2, Search, Star } from "lucide-react";
 import { listVerifiedMentorDossiers } from "@/modules/orders/dto-mapper";
 import { AmIcon } from "@/components/icons/AmIcon";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
@@ -84,7 +83,7 @@ export default async function MentorsDirectoryPage({
               <input type="hidden" name="tier" value={activeTier} />
             )}
             <div className="relative flex-1 sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <AmIcon name="search-lens" cushion="none" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 name="q"
@@ -149,7 +148,7 @@ export default async function MentorsDirectoryPage({
 
                       <div className="mt-3 flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#059669]">
-                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                          <AmIcon name="check-circle" cushion="none" size={12} className="shrink-0" />
                           Đã duyệt bằng cấp
                         </span>
                         <span className="subpage-step-badge mb-0">
@@ -198,7 +197,7 @@ export default async function MentorsDirectoryPage({
                         <div>
                           <div className="text-[11px] text-slate-500">Đánh giá</div>
                           <strong className="mono inline-flex items-center gap-0.5 text-sm text-amber-700">
-                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                            <AmIcon name="star-solid" cushion="none" size={14} className="text-amber-500" />
                             {mentor.avgRating.toFixed(2)}
                           </strong>
                         </div>

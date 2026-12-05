@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import { VIETQR_BANKS, type VietQRBank } from "@/modules/payments/banks";
 
 export function NapasBankPicker({
@@ -40,13 +40,13 @@ export function NapasBankPicker({
       </label>
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <AmIcon name="search-lens" cushion="none" size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Tìm nhanh: VCB, MBBank, Techcombank, 970436..."
-          className="w-full rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] py-2 pl-9 pr-3 text-sm text-[#06162D] focus:border-[#1D4ED8] focus:bg-white focus:outline-none sm:text-xs"
+          className="w-full rounded-xl border border-[#0B1528]/14 bg-[#F3F7FE] py-2 pl-9 pr-3 text-base text-[#0B1528] focus:border-[#12489B] focus:bg-white focus:outline-none sm:text-xs"
         />
       </div>
 
@@ -68,11 +68,11 @@ export function NapasBankPicker({
           className="min-w-0 flex-1 rounded-xl border border-[#DCE5FA] bg-white px-3 py-2.5 text-sm font-semibold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
         >
           {filtered.length === 0 ? (
-            <option value={value}>Không tìm thấy — giữ {selected?.shortName ?? value}</option>
+            <option value={value}>Không tìm thấy - giữ {selected?.shortName ?? value}</option>
           ) : (
             filtered.map((b) => (
               <option key={b.code} value={b.code}>
-                {b.shortName} ({b.code} · BIN {b.bin}) — {b.name}
+                {b.shortName} ({b.code} · BIN {b.bin}) - {b.name}
               </option>
             ))
           )}

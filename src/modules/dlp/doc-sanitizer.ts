@@ -446,7 +446,7 @@ export async function generateWatermarkedPdfPreview(
   }
 
   const kind = resolveDocumentKind(mimeTypeOrExt) ?? "txt";
-  const safeOrderCode = toSafeAscii(orderCode) || "UE-ORDER";
+  const safeOrderCode = toSafeAscii(orderCode) || "AM-ORDER";
   const watermarkText = `ASSIGNMART PREVIEW - CHUA NGHIEM THU - ${safeOrderCode}`;
 
   if (kind === "pdf") {

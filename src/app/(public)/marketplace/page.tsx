@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { AmIcon } from "@/components/icons/AmIcon";
 import {
   getPlatformPublicStats,
   listForumCategories,
@@ -121,13 +121,13 @@ export default async function MarketplaceBoardPage({
               <input type="hidden" name="status" value={activeStatus} />
             )}
             <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <AmIcon name="search-lens" cushion="none" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 name="q"
                 defaultValue={activeQuery}
                 enterKeyHint="search"
-                placeholder="Tìm môn học, SPSS, Stata, Python hoặc mã đơn UE-..."
+                placeholder="Tìm môn học, SPSS, Stata, Python hoặc mã đơn AM-..."
                 className="w-full rounded-xl border border-[#0B1528]/14 bg-[#FAFBFD] py-2 pl-9 pr-3 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:bg-white focus:outline-none sm:text-sm"
               />
             </div>
@@ -145,7 +145,7 @@ export default async function MarketplaceBoardPage({
                 href="/marketplace"
                 className="v4-btn-outline v4-btn-sm inline-flex items-center gap-1"
               >
-                <X className="h-3.5 w-3.5" />
+                <AmIcon name="close-x" cushion="none" size={14} />
                 <span>Xóa lọc</span>
               </Link>
             )}

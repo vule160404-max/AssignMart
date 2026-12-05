@@ -12,7 +12,7 @@ function randomChars(length: number, alphabet: string): string {
 }
 
 /**
- * Generates an order code like "UE-261204-8392"
+ * Generates an order code like "AM-261204-8392"
  */
 export function generateOrderCode(date: Date = new Date()): string {
   const yy = String(date.getFullYear()).slice(-2);
@@ -24,7 +24,7 @@ export function generateOrderCode(date: Date = new Date()): string {
 
 /**
  * Generates a bank-memo-safe uppercase alphanumeric payment code:
- * e.g. "UEORD839201AB" or "UEWAL551029CD" (only A-Z and 0-9, no punctuation)
+ * e.g. "AMORD839201AB" or "AMWAL551029CD" (only A-Z and 0-9, no punctuation)
  */
 export function generatePaymentCode(kind: "ORDER" | "WALLET"): string {
   const kindTag = kind === "ORDER" ? "ORD" : "WAL";

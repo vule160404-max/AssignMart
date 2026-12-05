@@ -102,20 +102,26 @@ export default function RulesAndCharterPage() {
                 </div>
                 <ul className="subpage-check-list">
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Đặt mức giá mong muốn, gửi đủ 100% vào két sàn (phí dịch vụ 0đ).
                     </span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Hủy đơn trước khi có chuyên gia nhận hoặc sàn từ chối duyệt: hoàn 100% ngay về
                       ví.
                     </span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Nếu người làm bỏ dở hoặc trễ hạn: nhận lại 100% tiền gốc cộng 50% tiền cọc
                       phạt bồi thường.
@@ -133,20 +139,26 @@ export default function RulesAndCharterPage() {
                 </div>
                 <ul className="subpage-check-list">
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Chỉ nhận đơn đã có sẵn 100% tiền trong két sàn, không lo bị quỵt công.
                     </span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Nộp bài có bản xem trước đóng dấu mờ bảo vệ chất xám; bản gốc chỉ mở khi khách
                       đồng ý nhận bài.
                     </span>
                   </li>
                   <li>
-                    <span className="subpage-check-icon">✓</span>
+                    <span className="subpage-check-icon">
+                      <AmIcon name="check-mark" cushion="none" size={11} tone="emerald" />
+                    </span>
                     <span>
                       Nhận lại 100% tiền cọc cam kết cùng thù lao ngay sau khi hoàn tất.
                     </span>

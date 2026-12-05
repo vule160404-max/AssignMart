@@ -719,3 +719,116 @@
     padding: 96px 0;
   }
 }
+
+/* ==========================================================================
+   AssignMart V4 Oxford Sapphire Portal Primitives
+   ========================================================================== */
+.am-btn-navy,
+.am-btn-royal,
+.am-btn-soft {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.am-btn-navy {
+  background: #0B2559;
+  color: #FFFFFF;
+  border: 1px solid #071636;
+  box-shadow: 0 2px 6px rgba(7, 22, 54, 0.16), 0 1px 0 rgba(7, 22, 54, 0.32);
+}
+
+.am-btn-navy:hover:not(:disabled) {
+  background: #071636;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(7, 22, 54, 0.34);
+}
+
+.am-btn-royal {
+  background: #12489B;
+  color: #FFFFFF;
+  border: 1px solid #0B2559;
+  box-shadow: 0 2px 6px rgba(18, 72, 155, 0.2);
+}
+
+.am-btn-royal:hover:not(:disabled) {
+  background: #0B2559;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(18, 72, 155, 0.32);
+}
+
+.am-btn-soft {
+  background: #FFFFFF;
+  color: #0B2559;
+  border: 1px solid rgba(11, 21, 40, 0.14);
+  box-shadow: 0 1px 2px rgba(11, 21, 40, 0.04);
+}
+
+.am-btn-soft:hover:not(:disabled) {
+  background: #F3F7FE;
+  border-color: rgba(18, 72, 155, 0.34);
+  color: #12489B;
+}
+
+.am-btn-navy:active:not(:disabled),
+.am-btn-royal:active:not(:disabled),
+.am-btn-soft:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.975);
+}
+
+.am-btn-navy:disabled,
+.am-btn-royal:disabled,
+.am-btn-soft:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.am-btn-sm {
+  min-height: 36px;
+  padding: 6px 13px;
+  font-size: 12px;
+}
+
+@media (max-width: 639px) {
+  .am-btn-navy,
+  .am-btn-royal,
+  .am-btn-soft {
+    min-height: 44px;
+  }
+  .am-btn-sm {
+    min-height: 40px;
+  }
+}
+
+.am-portal-bezel {
+  background: #FFFFFF;
+  border: 1px solid rgba(11, 37, 89, 0.13);
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow:
+    0 0 0 5px rgba(232, 241, 254, 0.65),
+    0 18px 42px -18px rgba(7, 22, 54, 0.1);
+}
+
+@media (max-width: 639px) {
+  .am-portal-bezel {
+    padding: 16px;
+    border-radius: 16px;
+  }
+}

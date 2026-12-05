@@ -8,8 +8,8 @@
   --v4-bg: #FFFFFF;
   --v4-bg-soft: #F7F9FF;
   --v4-ink: #06162D;
-  --v4-blue: #2447E5;
-  --v4-blue-deep: #1532B5;
+  --v4-blue: #12489B;
+  --v4-blue-deep: #0B2559;
   --v4-slate: #5C6884;
   --v4-muted: #8A96B2;
   --v4-cushion: #EEF2FC;
@@ -113,7 +113,7 @@
 }
 
 .v4-btn-solid:hover {
-  background: #1D3ED4;
+  background: #0F3A7D;
   transform: translateY(-1px);
   box-shadow: 0 4px 0 var(--v4-blue-deep);
 }
@@ -206,7 +206,7 @@
   font-family: var(--v4-serif);
   font-style: italic;
   font-weight: 600;
-  color: #2447E5;
+  color: #12489B;
 }
 
 .v4-hero-sub {
