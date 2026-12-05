@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import sharp from "sharp";
 import { BRAND_CONFIG } from "@/config/brand";
 import { prisma } from "@/lib/db";
 import { formatVnd, toSafeVndNumber } from "@/lib/codes";
@@ -741,6 +742,77 @@ export async function sendOrderSettledMentorTelegram(params: {
   });
 }
 
+async function sendVietQrPhotoToTelegram(params: {
+  botToken: string;
+  chatId: string;
+  qrImageUrl: string;
+  captionHtml: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  let lastErr = "";
+
+  // 1. Fetch VietQR image server-side (img.vietqr.io returns SVG under .png URL and blocks Telegram's URL fetcher)
+  try {
+    const imgRes = await fetch(params.qrImageUrl, { cache: "no-store" });
+    if (imgRes.ok) {
+      const rawBuf = Buffer.from(await imgRes.arrayBuffer());
+      const pngBuf = await sharp(rawBuf, { density: 180 })
+        .flatten({ background: "#ffffff" })
+        .png()
+        .toBuffer();
+
+      const form = new FormData();
+      form.append("chat_id", params.chatId);
+      form.append("parse_mode", "HTML");
+      form.append("caption", params.captionHtml);
+      form.append(
+        "photo",
+        new Blob([new Uint8Array(pngBuf)], { type: "image/png" }),
+        "vietqr-payout.png"
+      );
+
+      const photoRes = await fetch(
+        `https://api.telegram.org/bot${params.botToken}/sendPhoto`,
+        {
+          method: "POST",
+          body: form,
+        }
+      );
+
+      if (photoRes.ok) {
+        return { ok: true };
+      }
+      lastErr = await photoRes.text().catch(() => "Telegram sendPhoto error");
+    } else {
+      lastErr = `VietQR HTTP ${imgRes.status}`;
+    }
+  } catch (err) {
+    lastErr =
+      err instanceof Error ? err.message : "VietQR PNG conversion error";
+  }
+
+  // 2. Fallback: send caption + clickable VietQR link via sendMessage
+  const msgRes = await fetch(
+    `https://api.telegram.org/bot${params.botToken}/sendMessage`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: params.chatId,
+        text: `${params.captionHtml}\n\n🔗 <a href="${params.qrImageUrl}">Mở ảnh VietQR quét thanh toán</a>`,
+        parse_mode: "HTML",
+      }),
+    }
+  );
+
+  if (msgRes.ok) {
+    return { ok: true };
+  }
+  const fallbackErr = await msgRes
+    .text()
+    .catch(() => lastErr || "Telegram HTTP error");
+  return { ok: false, error: fallbackErr };
+}
+
 export interface WithdrawalTelegramPayload {
   id: string;
   withdrawalCode?: string | null;
@@ -830,41 +902,15 @@ export async function sendWithdrawalTelegramAlert(
   }
 
   try {
-    const photoRes = await fetch(
-      `https://api.telegram.org/bot${cfg.botToken}/sendPhoto`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: cfg.chatId,
-          photo: qrImageUrl,
-          caption: captionHtml,
-          parse_mode: "HTML",
-        }),
-      }
-    );
+    const sendResult = await sendVietQrPhotoToTelegram({
+      botToken: cfg.botToken,
+      chatId: cfg.chatId,
+      qrImageUrl,
+      captionHtml,
+    });
 
-    let ok = photoRes.ok;
-    let errText = "";
-
-    if (!ok) {
-      const msgRes = await fetch(
-        `https://api.telegram.org/bot${cfg.botToken}/sendMessage`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: cfg.chatId,
-            text: `${captionHtml}\n\n🔗 <a href="${qrImageUrl}">Mở ảnh VietQR quét thanh toán</a>`,
-            parse_mode: "HTML",
-          }),
-        }
-      );
-      ok = msgRes.ok;
-      if (!ok) {
-        errText = await msgRes.text().catch(() => "Telegram HTTP error");
-      }
-    }
+    const ok = sendResult.ok;
+    const errText = sendResult.error ?? "";
 
     await prisma.notificationLog.create({
       data: {
@@ -955,23 +1001,16 @@ export async function sendTelegramTestAlert(override?: {
   }
 
   try {
-    const res = await fetch(
-      `https://api.telegram.org/bot${cfg.botToken}/sendPhoto`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: cfg.chatId,
-          photo: sampleQr,
-          caption:
-            "<b>✅ KẾT NỐI TELEGRAM THÀNH CÔNG — ASSIGNMART</b>\nBot đã sẵn sàng gửi mã VietQR rút tiền cho Quản trị viên & báo đơn hàng tức thì cho Khách / Người làm bài.",
-          parse_mode: "HTML",
-        }),
-      }
-    );
+    const sendResult = await sendVietQrPhotoToTelegram({
+      botToken: cfg.botToken,
+      chatId: cfg.chatId,
+      qrImageUrl: sampleQr,
+      captionHtml:
+        "<b>✅ KẾT NỐI TELEGRAM THÀNH CÔNG — ASSIGNMART</b>\nBot đã sẵn sàng gửi mã VietQR rút tiền cho Quản trị viên & báo đơn hàng tức thì cho Khách / Người làm bài.",
+    });
 
-    const ok = res.ok;
-    const errBody = ok ? "" : await res.text().catch(() => "Telegram error");
+    const ok = sendResult.ok;
+    const errBody = sendResult.error ?? "";
 
     await prisma.notificationLog.create({
       data: {
