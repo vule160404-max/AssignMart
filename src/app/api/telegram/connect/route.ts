@@ -2,9 +2,6 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
-  createOrderChannelInviteLinkForUser,
-  ensureUserTelegramLinkToken,
-  getTelegramNotificationConfig,
   pollTelegramUpdatesForUserLink,
   resolveTelegramBotUsername,
   sendUserOrderTelegramAlert,
@@ -14,10 +11,8 @@ import { apiErrorResponse } from "@/components/portal/api-error";
 export async function GET() {
   try {
     const session = await requireRole();
-    const [linkToken, botUsername, cfg, dbUser] = await Promise.all([
-      ensureUserTelegramLinkToken(session.id),
+    const [botUsername, dbUser] = await Promise.all([
       resolveTelegramBotUsername(),
-      getTelegramNotificationConfig(),
       prisma.user.findUnique({
         where: { id: session.id },
         select: {
@@ -33,12 +28,12 @@ export async function GET() {
 
     const webUsername =
       dbUser?.username || dbUser?.mentorProfile?.username || null;
-    const requiresUsername =
-      dbUser?.role !== "ADMIN" && !webUsername;
+    const requiresUsername = dbUser?.role !== "ADMIN" && !webUsername;
 
+    // Simple personal Bot link: user opens Bot -> taps Start -> types their web username
     const deepLinkUrl =
       !requiresUsername && botUsername
-        ? `https://t.me/${encodeURIComponent(botUsername)}?start=${encodeURIComponent(linkToken)}`
+        ? `https://t.me/${encodeURIComponent(botUsername)}`
         : null;
 
     return NextResponse.json({
@@ -51,8 +46,6 @@ export async function GET() {
       botConfigured: Boolean(botUsername),
       botUsername: botUsername ?? null,
       deepLinkUrl,
-      orderChannelConfigured: Boolean(cfg.publicChannelId),
-      orderChannelName: "AssignMart_Nhận Đơn",
     });
   } catch (err) {
     return apiErrorResponse(err);
@@ -100,30 +93,10 @@ export async function POST(request: Request) {
           ok: false,
           requiresUsername: true,
           error:
-            "Chỉ tài khoản đã đặt Username trên web mới được kích hoạt Telegram thông báo cá nhân và vào kênh AssignMart_Nhận Đơn.",
+            "Chỉ tài khoản đã đặt Username trên web mới được kích hoạt Telegram thông báo cá nhân.",
         },
         { status: 403 }
       );
-    }
-
-    if (action === "get_order_channel_invite") {
-      const invite = await createOrderChannelInviteLinkForUser(session.id);
-      if (!invite.ok || !invite.inviteLink) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              invite.error ||
-              "Chưa thể tạo link vào kênh AssignMart_Nhận Đơn lúc này.",
-          },
-          { status: 400 }
-        );
-      }
-      return NextResponse.json({
-        ok: true,
-        inviteLink: invite.inviteLink,
-        channelName: "AssignMart_Nhận Đơn",
-      });
     }
 
     if (action === "test_me") {
@@ -134,7 +107,7 @@ export async function POST(request: Request) {
         heading: `Tài khoản @${webUsername || session.publicCode} đã kết nối thành công!`,
         lines: [
           `• Đây là tin nhắn kiểm tra trực tiếp từ hệ thống AssignMart.`,
-          `• Mọi diễn biến mới của đơn hàng và ví sẽ được gửi tức thì về Telegram này.`,
+          `• Mọi diễn biến mới của đơn hàng và ví sẽ được gửi tức thì về Telegram cá nhân này.`,
         ],
         ctaLabel: "Quay lại bảng điều khiển →",
         ctaPath: session.role === "MENTOR" ? "/mentor" : "/client",

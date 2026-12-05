@@ -112,30 +112,42 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
       where: { key: "NOTIFICATION_CONFIG" },
     });
 
-    // 1. User WITHOUT web username MUST be blocked from linking Telegram
-    const blockedInbound = await handleInboundTelegramUpdate({
+    // 1. /start prompts user to enter their web username (does not auto-link yet)
+    const startInbound = await handleInboundTelegramUpdate({
       update_id: 991000,
       message: {
         chat: { id: 8877665544, type: "private" },
         from: { username: "sinhvien_bk" },
-        text: `/start ${token}`,
+        text: `/start`,
       },
     });
-    expect(blockedInbound.handled).toBe(true);
-    expect(blockedInbound.linkedUserId).toBeUndefined();
+    expect(startInbound.handled).toBe(true);
+    expect(startInbound.linkedUserId).toBeUndefined();
 
-    // 2. Once user sets web username, /start links successfully
+    // 2. Typing an unknown username does NOT link
+    const unknownUsernameInbound = await handleInboundTelegramUpdate({
+      update_id: 991001,
+      message: {
+        chat: { id: 8877665544, type: "private" },
+        from: { username: "sinhvien_bk" },
+        text: `nonexistent${tag}`,
+      },
+    });
+    expect(unknownUsernameInbound.handled).toBe(true);
+    expect(unknownUsernameInbound.linkedUserId).toBeUndefined();
+
+    // 3. Once user sets web username and types it into Bot chat, it links immediately
     await prisma.user.update({
       where: { id: user.id },
       data: { username: `client${tag}` },
     });
 
     const inbound = await handleInboundTelegramUpdate({
-      update_id: 991001,
+      update_id: 991002,
       message: {
         chat: { id: 8877665544, type: "private" },
         from: { username: "sinhvien_bk" },
-        text: `/start ${token}`,
+        text: `client${tag}`,
       },
     });
     expect(inbound.handled).toBe(true);

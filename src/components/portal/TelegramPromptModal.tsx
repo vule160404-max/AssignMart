@@ -198,7 +198,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
           }, 1600);
         } else if (!silent) {
           setHintError(
-            "Chưa nhận được tín hiệu Start từ Telegram. Hãy bấm nút Mở Telegram và nhấn Start (Bắt đầu) trong khung chat Bot rồi thử lại nhé!"
+            `Chưa nhận được xác nhận từ Telegram. Hãy bấm Start trong @${info?.botUsername || "AssignMart_Bot"} rồi nhắn đúng Username "${savedUsername || ""}" vào khung chat Bot nhé!`
           );
         }
       } finally {
@@ -346,9 +346,8 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 Tài khoản <strong>@{savedUsername}</strong> ({roleLabel} —{" "}
                 {user.displayAlias}){" "}
                 {info?.telegramUsername ? `↔ Telegram @${info.telegramUsername} ` : ""}
-                đã sẵn sàng nhận toàn bộ thông báo đơn hàng &amp; giao dịch tức
-                thì qua <strong>Telegram Bot</strong> (kèm quyền vào kênh{" "}
-                <strong>AssignMart_Nhận Đơn</strong>).
+                đã sẵn sàng nhận toàn bộ thông báo đơn hàng &amp; giao dịch ví
+                tức thì qua <strong>Telegram cá nhân</strong>.
               </p>
             </div>
           ) : (
@@ -367,11 +366,13 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                   Kết nối Telegram Bot để nhận thông báo đơn hàng tức thì!
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  AssignMart chỉ gửi thông báo qua <strong>Telegram</strong> (đã
-                  tắt hoàn toàn Email để tránh rác hộp thư). Đồng bộ{" "}
-                  <strong className="text-[#06162D]">@{savedUsername}</strong>{" "}
-                  với <strong>Telegram Bot</strong> để nhận báo đơn cá nhân &amp;
-                  vào kênh <strong>AssignMart_Nhận Đơn</strong>:
+                  AssignMart chỉ gửi thông báo qua <strong>Telegram cá nhân</strong>{" "}
+                  (đã tắt hoàn toàn Email để tránh rác hộp thư). Mở Bot, bấm{" "}
+                  <strong>Start</strong> rồi nhắn đúng Username{" "}
+                  <strong className="font-mono text-[#1D4ED8]">
+                    {savedUsername}
+                  </strong>{" "}
+                  vào khung chat để kích hoạt:
                 </p>
               </div>
 
@@ -438,18 +439,24 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     )}
                     <div className="space-y-2.5 text-xs">
                       <div className="font-bold text-[#06162D]">
-                        Chỉ mất 3 giây (1 chạm duy nhất):
+                        Chỉ 2 bước siêu đơn giản:
                       </div>
                       <p className="leading-relaxed text-slate-600">
-                        Bấm nút màu xanh bên dưới (hoặc quét mã QR bằng điện
-                        thoại), sau đó nhấn nút <strong>Start (Bắt đầu)</strong>{" "}
-                        trong Telegram{" "}
+                        <strong>1.</strong> Bấm nút bên dưới (hoặc quét QR) mở{" "}
                         {info.botUsername ? (
                           <code className="font-mono font-bold text-[#1D4ED8]">
                             @{info.botUsername}
                           </code>
-                        ) : null}
-                        .
+                        ) : (
+                          <strong>Telegram Bot</strong>
+                        )}{" "}
+                        và nhấn <strong>Start</strong>.
+                        <br />
+                        <strong>2.</strong> Nhắn đúng Username{" "}
+                        <code className="rounded bg-[#EEF2FC] px-1.5 py-0.5 font-mono font-bold text-[#1D4ED8]">
+                          {savedUsername}
+                        </code>{" "}
+                        vào khung chat Bot là xong!
                       </p>
                       <a
                         href={info.deepLinkUrl}
@@ -459,7 +466,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                         className="v4-btn-solid inline-flex w-full items-center justify-center gap-2 text-center"
                       >
                         <Send className="h-4 w-4" />
-                        <span>Mở Telegram &amp; Bấm Start ngay</span>
+                        <span>Mở Telegram Bot &amp; Nhập Username</span>
                         <ExternalLink className="h-3.5 w-3.5 opacity-80" />
                       </a>
                     </div>
@@ -469,8 +476,9 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     <div className="flex items-center justify-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-900">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
                       <span>
-                        Đang tự động chờ bạn bấm <strong>Start</strong> trên
-                        Telegram...
+                        Đang chờ bạn bấm <strong>Start</strong> và nhắn{" "}
+                        <strong className="font-mono">{savedUsername}</strong>{" "}
+                        trên Telegram...
                       </span>
                     </div>
                   )}
@@ -493,7 +501,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                       ) : (
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
-                      <span>Tôi đã bấm Start — Kiểm tra ngay</span>
+                      <span>Tôi đã nhắn Username — Kiểm tra ngay</span>
                     </button>
 
                     <button
@@ -509,9 +517,8 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
                   <p>
                     Hệ thống Bot Telegram đang được Quản trị viên kích hoạt. Bạn
-                    có thể quay lại kết nối Telegram bất cứ lúc nào trong mục{" "}
-                    <strong>Cài đặt ⚙️</strong> để nhận thông báo đơn hàng &amp;
-                    vào kênh <strong>AssignMart_Nhận Đơn</strong>.
+                    có thể quay lại kết nối Telegram cá nhân bất cứ lúc nào
+                    trong mục <strong>Cài đặt ⚙️</strong>.
                   </p>
                   <div className="flex justify-end">
                     <button

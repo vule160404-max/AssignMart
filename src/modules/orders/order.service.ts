@@ -32,7 +32,6 @@ import {
   sendOrderRejectedClientTelegram,
   sendOrderRevisionMentorTelegram,
   sendOrderSettledMentorTelegram,
-  sendPublicOrderHallBroadcast,
 } from "@/modules/notifications/telegram.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 
@@ -548,14 +547,6 @@ export async function approveOrderForForum(params: {
         orderCode: txOut.orderCode,
         orderTitle: txOut.title,
         orderAmount: txOut.orderAmount,
-      }),
-      sendPublicOrderHallBroadcast({
-        orderId: txOut.id,
-        orderCode: txOut.orderCode,
-        orderTitle: txOut.title,
-        categoryName: txOut.categoryName,
-        orderAmount: txOut.orderAmount,
-        deadlineAt: txOut.deadlineAt,
       }),
       recordUserActivity({
         userId: txOut.clientId,
