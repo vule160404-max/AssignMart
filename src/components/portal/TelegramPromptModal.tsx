@@ -346,8 +346,9 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 Tài khoản <strong>@{savedUsername}</strong> ({roleLabel} —{" "}
                 {user.displayAlias}){" "}
                 {info?.telegramUsername ? `↔ Telegram @${info.telegramUsername} ` : ""}
-                đã sẵn sàng nhận thông báo đơn hàng &amp; giao dịch tức thì qua
-                cả <strong>Telegram</strong> và <strong>Email</strong>.
+                đã sẵn sàng nhận toàn bộ thông báo đơn hàng &amp; giao dịch tức
+                thì qua <strong>Telegram Bot</strong> (kèm quyền vào kênh{" "}
+                <strong>AssignMart_Nhận Đơn</strong>).
               </p>
             </div>
           ) : (
@@ -366,11 +367,11 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                   Kết nối Telegram Bot để nhận thông báo đơn hàng tức thì!
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Đồng bộ tài khoản{" "}
-                  <strong className="text-[#06162D]">@{savedUsername}</strong> (
-                  {user.displayAlias}) với{" "}
-                  <strong>Telegram Bot của AssignMart</strong> để nhận tin nhắn
-                  báo ngay trên điện thoại (song song với Email):
+                  AssignMart chỉ gửi thông báo qua <strong>Telegram</strong> (đã
+                  tắt hoàn toàn Email để tránh rác hộp thư). Đồng bộ{" "}
+                  <strong className="text-[#06162D]">@{savedUsername}</strong>{" "}
+                  với <strong>Telegram Bot</strong> để nhận báo đơn cá nhân &amp;
+                  vào kênh <strong>AssignMart_Nhận Đơn</strong>:
                 </p>
               </div>
 
@@ -508,10 +509,9 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
                   <p>
                     Hệ thống Bot Telegram đang được Quản trị viên kích hoạt. Bạn
-                    vẫn nhận đầy đủ mọi thông báo đơn hàng qua Email{" "}
-                    <strong className="text-[#06162D]">{user.email}</strong> và
-                    có thể kết nối lại Telegram bất cứ lúc nào trong mục{" "}
-                    <strong>Cài đặt ⚙️</strong>.
+                    có thể quay lại kết nối Telegram bất cứ lúc nào trong mục{" "}
+                    <strong>Cài đặt ⚙️</strong> để nhận thông báo đơn hàng &amp;
+                    vào kênh <strong>AssignMart_Nhận Đơn</strong>.
                   </p>
                   <div className="flex justify-end">
                     <button

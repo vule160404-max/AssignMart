@@ -41,6 +41,9 @@ async function createVerifiedUserWithLedgerBalance(
       role,
       status: "ACTIVE",
       publicCode: `${role === "CLIENT" ? "K" : "M"}-AC${randSuffix}`,
+      username: `userac${randSuffix.toLowerCase()}`,
+      telegramChatId: `999${seq}`,
+      notifyTelegram: true,
       phone: `090${String(1000000 + seq).slice(-7)}`,
       emailVerified: true,
       onboardingCompleted: true,
@@ -321,7 +324,7 @@ describe("Anti-Cheat Withdrawal Guard, Validation & Admin Order Assignment", () 
     expect(validateVietnamesePhone("0123456789").valid).toBe(false);
   });
 
-  it("(h) assignOrderToMentorByAdmin transitions order to IN_PROGRESS and logs Client + Mentor email notifications", async () => {
+  it("(h) assignOrderToMentorByAdmin transitions order to IN_PROGRESS and logs Client + Mentor Telegram notifications", async () => {
     const admin = await createVerifiedUserWithLedgerBalance("ADMIN", 0);
     const client = await createVerifiedUserWithLedgerBalance("CLIENT", 2_000_000);
     const mentor = await createVerifiedUserWithLedgerBalance("MENTOR", 1_000_000);

@@ -100,6 +100,11 @@ async function dispatchEmailAndLog(params: {
   eventType: string;
   relatedOrderId?: string | null;
 }) {
+  // AssignMart operates on Telegram-only order notifications; customer/mentor emails are disabled by default.
+  if (process.env.ENABLE_EMAIL_NOTIFICATIONS !== "true") {
+    return { sent: false, status: "LOGGED_DEV" as const, provider: "DISABLED_TELEGRAM_ONLY" };
+  }
+
   const cfg = await getEmailProviderConfig();
 
   if (cfg.resendApiKey) {

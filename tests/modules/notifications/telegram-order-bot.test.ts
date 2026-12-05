@@ -58,7 +58,7 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     }
   });
 
-  it("links User.telegramChatId on /start am_tg_<token> and verifies HMAC webhook header", async () => {
+  it("blocks /start linking without web username, links once username is set, and verifies HMAC header", async () => {
     const tag = crypto.randomBytes(3).toString("hex");
     const user = await prisma.user.create({
       data: {
@@ -112,6 +112,24 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
       where: { key: "NOTIFICATION_CONFIG" },
     });
 
+    // 1. User WITHOUT web username MUST be blocked from linking Telegram
+    const blockedInbound = await handleInboundTelegramUpdate({
+      update_id: 991000,
+      message: {
+        chat: { id: 8877665544, type: "private" },
+        from: { username: "sinhvien_bk" },
+        text: `/start ${token}`,
+      },
+    });
+    expect(blockedInbound.handled).toBe(true);
+    expect(blockedInbound.linkedUserId).toBeUndefined();
+
+    // 2. Once user sets web username, /start links successfully
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { username: `client${tag}` },
+    });
+
     const inbound = await handleInboundTelegramUpdate({
       update_id: 991001,
       message: {
@@ -131,7 +149,7 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     expect(refreshed.notifyTelegram).toBe(true);
   });
 
-  it("dispatches both EMAIL and TELEGRAM alerts to Client & Mentor across order lifecycle", async () => {
+  it("dispatches TELEGRAM-only alerts (zero EMAIL) to Client & Mentor with web usernames across order lifecycle", async () => {
     const tag = crypto.randomBytes(3).toString("hex");
     const cat = await prisma.category.upsert({
       where: { slug: "thong-ke-kinh-te-luong" },
@@ -149,6 +167,7 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
         passwordHash: "hash",
         role: "CLIENT",
         publicCode: `K-C${tag.toUpperCase()}`,
+        username: `khach${tag}`,
         telegramChatId: "111222333",
         telegramUsername: "khach_dat_bai",
         notifyEmail: true,
@@ -162,6 +181,7 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
         passwordHash: "hash",
         role: "MENTOR",
         publicCode: `M-M${tag.toUpperCase()}`,
+        username: `mentor${tag}`,
         telegramChatId: "444555666",
         telegramUsername: "chuyen_gia_stata",
         notifyEmail: true,
@@ -207,14 +227,13 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     const hasLog = (channel: string, eventType: string) =>
       logs.some((l) => l.channel === channel && l.eventType === eventType);
 
+    expect(hasLog("TELEGRAM", "ORDER_FUNDED_CLIENT")).toBe(true);
     expect(hasLog("TELEGRAM", "ORDER_APPROVED_CLIENT")).toBe(true);
-    expect(hasLog("EMAIL", "ORDER_CLAIMED_CLIENT")).toBe(true);
     expect(hasLog("TELEGRAM", "ORDER_CLAIMED_CLIENT")).toBe(true);
-    expect(hasLog("EMAIL", "ORDER_ASSIGNED_MENTOR")).toBe(true);
     expect(hasLog("TELEGRAM", "ORDER_ASSIGNED_MENTOR")).toBe(true);
-    expect(hasLog("EMAIL", "ORDER_DELIVERED_CLIENT")).toBe(true);
     expect(hasLog("TELEGRAM", "ORDER_DELIVERED_CLIENT")).toBe(true);
-    expect(hasLog("EMAIL", "ORDER_SETTLED_MENTOR")).toBe(true);
     expect(hasLog("TELEGRAM", "ORDER_SETTLED_MENTOR")).toBe(true);
+    // Customer/Mentor Email notifications must be completely disabled (Telegram-only)
+    expect(logs.some((l) => l.channel === "EMAIL")).toBe(false);
   });
 });

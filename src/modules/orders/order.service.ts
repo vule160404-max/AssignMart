@@ -23,12 +23,6 @@ import { computeHeartbeatDeadlines } from "@/modules/orders/heartbeat.service";
 import { recalculateMentorReputation } from "@/modules/reputation/reputation.service";
 import { scanChatMessageForLeaks, stripVietnameseDiacritics } from "@/modules/dlp";
 import {
-  sendOrderAssignedMentorEmail,
-  sendOrderClaimedClientEmail,
-  sendOrderDeliveredClientEmail,
-  sendOrderSettledMentorEmail,
-} from "@/modules/notifications/email.service";
-import {
   sendDisputeOpenedTelegram,
   sendOrderApprovedClientTelegram,
   sendOrderAssignedMentorTelegram,
@@ -886,15 +880,6 @@ export async function claimOrderAsMentor(params: {
 
     try {
       await Promise.all([
-        sendOrderClaimedClientEmail({
-          clientEmail: txOut.clientEmail,
-          notifyEmail: txOut.clientNotifyEmail,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
-          deadlineAt: txOut.deadlineAt,
-        }),
         sendOrderClaimedClientTelegram({
           clientId: txOut.clientId,
           orderId: txOut.orderId,
@@ -902,17 +887,6 @@ export async function claimOrderAsMentor(params: {
           orderTitle: txOut.orderTitle,
           mentorAlias: txOut.mentorAlias,
           deadlineAt: txOut.deadlineAt,
-        }),
-        sendOrderAssignedMentorEmail({
-          mentorEmail: txOut.mentorEmail,
-          notifyEmail: txOut.mentorNotifyEmail,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          orderAmount: txOut.orderAmount,
-          platformFeeBps: txOut.platformFeeBps,
-          deadlineAt: txOut.deadlineAt,
-          assignedByAdmin: false,
         }),
         sendOrderAssignedMentorTelegram({
           mentorId: txOut.mentorId,
@@ -1109,27 +1083,16 @@ export async function claimOrderInHouseByAdmin(params: {
     });
 
     try {
-      await Promise.all([
-        sendOrderClaimedClientEmail({
-          clientEmail: txOut.clientEmail,
-          notifyEmail: txOut.clientNotifyEmail,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
-          deadlineAt: txOut.deadlineAt,
-        }),
-        sendOrderClaimedClientTelegram({
-          clientId: txOut.clientId,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
-          deadlineAt: txOut.deadlineAt,
-        }),
-      ]);
+      await sendOrderClaimedClientTelegram({
+        clientId: txOut.clientId,
+        orderId: txOut.orderId,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.orderTitle,
+        mentorAlias: txOut.mentorAlias,
+        deadlineAt: txOut.deadlineAt,
+      });
     } catch {
-      // Non-fatal: email failure never rolls back an In-House claim
+      // Non-fatal: Telegram failure never rolls back an In-House claim
     }
 
     return {
@@ -1344,15 +1307,6 @@ export async function assignOrderToMentorByAdmin(params: {
 
     try {
       await Promise.all([
-        sendOrderClaimedClientEmail({
-          clientEmail: txOut.clientEmail,
-          notifyEmail: txOut.clientNotifyEmail,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
-          deadlineAt: txOut.deadlineAt,
-        }),
         sendOrderClaimedClientTelegram({
           clientId: txOut.clientId,
           orderId: txOut.orderId,
@@ -1360,18 +1314,6 @@ export async function assignOrderToMentorByAdmin(params: {
           orderTitle: txOut.orderTitle,
           mentorAlias: txOut.mentorAlias,
           deadlineAt: txOut.deadlineAt,
-        }),
-        sendOrderAssignedMentorEmail({
-          mentorEmail: txOut.mentorEmail,
-          notifyEmail: txOut.mentorNotifyEmail,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          orderAmount: txOut.orderAmount,
-          platformFeeBps: txOut.platformFeeBps,
-          deadlineAt: txOut.deadlineAt,
-          assignedByAdmin: true,
-          adminNote: params.note,
         }),
         sendOrderAssignedMentorTelegram({
           mentorId: txOut.mentorId,
@@ -1383,6 +1325,27 @@ export async function assignOrderToMentorByAdmin(params: {
           deadlineAt: txOut.deadlineAt,
           assignedByAdmin: true,
           adminNote: params.note,
+        }),
+        recordUserActivity({
+          userId: txOut.clientId,
+          actorRole: "CLIENT",
+          actionType: "ORDER_ASSIGNED",
+          title: `Quản trị điều phối đơn #${txOut.orderCode}`,
+          detail: `Đề tài: ${txOut.orderTitle}`,
+          amountVnd: txOut.orderAmount,
+          relatedOrderId: txOut.orderId,
+          relatedOrderCode: txOut.orderCode,
+          counterpartyLabel: txOut.mentorAlias,
+        }),
+        recordUserActivity({
+          userId: txOut.mentorId,
+          actorRole: "MENTOR",
+          actionType: "ORDER_ASSIGNED",
+          title: `Được Quản trị giao đơn #${txOut.orderCode}`,
+          detail: `Đề tài: ${txOut.orderTitle}`,
+          amountVnd: txOut.orderAmount,
+          relatedOrderId: txOut.orderId,
+          relatedOrderCode: txOut.orderCode,
         }),
       ]);
     } catch {
@@ -1543,17 +1506,6 @@ export async function submitDeliverable(params: {
 
   try {
     await Promise.all([
-      ...(txResult.clientEmail
-        ? [
-            sendOrderDeliveredClientEmail({
-              clientEmail: txResult.clientEmail,
-              notifyEmail: txResult.clientNotifyEmail,
-              orderId: txResult.orderId,
-              orderCode: txResult.orderCode,
-              orderTitle: txResult.orderTitle,
-            }),
-          ]
-        : []),
       sendOrderDeliveredClientTelegram({
         clientId: txResult.clientId,
         orderId: txResult.orderId,
@@ -1683,18 +1635,6 @@ export async function acceptDeliverable(params: {
     try {
       const netPayout = txResult.settlement.mentorPayout ?? 0;
       await Promise.all([
-        ...(txResult.mentorEmail
-          ? [
-              sendOrderSettledMentorEmail({
-                mentorEmail: txResult.mentorEmail,
-                notifyEmail: txResult.mentorNotifyEmail,
-                orderId: txResult.orderId,
-                orderCode: txResult.orderCode,
-                orderTitle: txResult.orderTitle,
-                netPayout,
-              }),
-            ]
-          : []),
         sendOrderSettledMentorTelegram({
           mentorId: txResult.mentorId,
           orderId: txResult.orderId,

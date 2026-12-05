@@ -325,6 +325,56 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
   if (!update || typeof update !== "object") {
     return { handled: false };
   }
+  const cfg = await getTelegramNotificationConfig();
+  // Auto-detect "AssignMart_Nhận Đơn" channel ID when Admin adds bot & posts a message
+  const channelPost = (
+    update as {
+      channel_post?: {
+        chat?: { id?: number | string; title?: string; type?: string };
+      };
+    }
+  ).channel_post;
+  if (channelPost?.chat?.id && channelPost.chat.title) {
+    const lowerTitle = channelPost.chat.title.toLowerCase();
+    const isOrderChannel =
+      lowerTitle.includes("nhận đơn") ||
+      lowerTitle.includes("nhan don") ||
+      lowerTitle.includes("sảnh đơn");
+    const channelIdStr = String(channelPost.chat.id);
+    if (isOrderChannel && channelIdStr !== cfg.chatId) {
+      try {
+        const existingRow = await prisma.systemSetting.findUnique({
+          where: { key: "NOTIFICATION_CONFIG" },
+        });
+        const existingObj = existingRow?.value
+          ? (JSON.parse(existingRow.value) as Record<string, unknown>)
+          : {};
+        if (existingObj.telegramPublicChannelId !== channelIdStr) {
+          await prisma.systemSetting.upsert({
+            where: { key: "NOTIFICATION_CONFIG" },
+            update: {
+              value: JSON.stringify({
+                ...existingObj,
+                telegramPublicChannelId: channelIdStr,
+              }),
+            },
+            create: {
+              key: "NOTIFICATION_CONFIG",
+              value: JSON.stringify({
+                ...existingObj,
+                telegramPublicChannelId: channelIdStr,
+              }),
+              description: "Cấu hình Telegram Bot & Kênh AssignMart_Nhận Đơn",
+            },
+          });
+        }
+      } catch {
+        // Non-fatal auto-capture
+      }
+      return { handled: true };
+    }
+  }
+
   const msg = (update as { message?: Record<string, unknown> }).message;
   if (!msg || typeof msg !== "object") {
     return { handled: false };
@@ -348,7 +398,6 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
     return { handled: false };
   }
 
-  const cfg = await getTelegramNotificationConfig();
   const chatIdStr = String(chat.id);
   const tgUsername = from?.username?.trim() || null;
   const startToken = startMatch[1]?.trim() || "";
@@ -367,6 +416,29 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
     });
 
     if (user) {
+      const webUsername = user.username || user.mentorProfile?.username || null;
+
+      // STRICT RULE: Only accounts with a web Username can link personal Telegram Bot or join AssignMart_Nhận Đơn
+      if (!webUsername && user.role !== "ADMIN") {
+        if (cfg.botToken) {
+          await sendDirectTelegramHtmlMessage({
+            botToken: cfg.botToken,
+            chatId: chatIdStr,
+            html: [
+              `<b>⛔ CHƯA THỂ KẾT NỐI — CHƯA ĐẶT USERNAME TRÊN WEB</b>`,
+              `Tài khoản <b>#${escapeHtml(user.publicCode.replace(/^#+/, ""))}</b> chưa đặt Username trên AssignMart.`,
+              ``,
+              `• Hệ thống quy định <b>bắt buộc có Username trên web</b> trước khi kích hoạt Telegram thông báo cá nhân &amp; vào kênh <b>AssignMart_Nhận Đơn</b>.`,
+              `• Vui lòng quay lại web đặt Username, sau đó bấm <b>Start</b> lại nhé!`,
+            ].join("\n"),
+            ctaLabel: "Đặt Username trên AssignMart →",
+            ctaHref:
+              user.role === "MENTOR" ? `${appBase}/mentor` : `${appBase}/client`,
+          }).catch(() => undefined);
+        }
+        return { handled: true };
+      }
+
       await prisma.user.update({
         where: { id: user.id },
         data: {
@@ -376,7 +448,6 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
         },
       });
 
-      const webUsername = user.username || user.mentorProfile?.username || null;
       const roleName =
         user.role === "MENTOR"
           ? "Chuyên gia (Mentor)"
@@ -386,6 +457,17 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
       const identityLabel = webUsername
         ? `@${webUsername} — ${roleName} (#${user.publicCode.replace(/^#+/, "")})`
         : `${roleName} (#${user.publicCode.replace(/^#+/, "")})`;
+
+      // Generate a 1-time personal invite link to "AssignMart_Nhận Đơn" if channel is configured
+      let orderChannelInviteUrl: string | null = null;
+      if (cfg.botToken && cfg.publicChannelId) {
+        const invite = await createOrderChannelInviteLinkForUser(user.id).catch(
+          () => ({ ok: false, inviteLink: null })
+        );
+        if (invite.ok && invite.inviteLink) {
+          orderChannelInviteUrl = invite.inviteLink;
+        }
+      }
 
       if (cfg.botToken) {
         await sendDirectTelegramHtmlMessage({
@@ -398,12 +480,21 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
               ? [`• Telegram liên kết: <b>@${escapeHtml(tgUsername)}</b>`]
               : []),
             ``,
-            `• Từ bây giờ, mọi biến động nạp/rút tiền, duyệt đơn, nhận đơn, nộp bài xem trước, yêu cầu sửa hoặc giải ngân đều sẽ báo ngay tại đây (song song với Email).`,
-            `• Bạn có thể bật/tắt thông báo bất cứ lúc nào tại mục <b>Cài đặt ⚙️</b> trên web.`,
+            `• Toàn bộ thông báo nạp/rút tiền, duyệt đơn, nhận đơn, nộp bài xem trước, yêu cầu sửa và giải ngân đều sẽ gửi <b>trực tiếp tại đây trên Telegram</b> (không làm phiền qua Email).`,
+            ...(orderChannelInviteUrl
+              ? [
+                  `• Bạn đã được cấp quyền vào kênh <b>AssignMart_Nhận Đơn</b> (link riêng dùng 1 lần dành cho <b>@${escapeHtml(webUsername || user.publicCode)}</b>):`,
+                ]
+              : []),
           ].join("\n"),
-          ctaLabel: "Quay lại AssignMart →",
+          ctaLabel: orderChannelInviteUrl
+            ? "📢 Vào kênh AssignMart_Nhận Đơn →"
+            : "Quay lại AssignMart →",
           ctaHref:
-            user.role === "MENTOR" ? `${appBase}/mentor` : `${appBase}/client`,
+            orderChannelInviteUrl ||
+            (user.role === "MENTOR"
+              ? `${appBase}/mentor`
+              : `${appBase}/client`),
         }).catch(() => undefined);
       }
 
@@ -512,6 +603,85 @@ export async function pollTelegramUpdatesForUserLink(
   }
 }
 
+export async function createOrderChannelInviteLinkForUser(
+  userId: string
+): Promise<{
+  ok: boolean;
+  inviteLink: string | null;
+  error?: string;
+}> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      role: true,
+      publicCode: true,
+      username: true,
+      telegramChatId: true,
+      mentorProfile: { select: { username: true } },
+    },
+  });
+
+  const webUsername = user?.username || user?.mentorProfile?.username || null;
+  if (!user || (!webUsername && user.role !== "ADMIN")) {
+    return {
+      ok: false,
+      inviteLink: null,
+      error:
+        "Chỉ thành viên đã đặt Username trên web mới được cấp quyền vào kênh AssignMart_Nhận Đơn.",
+    };
+  }
+
+  const cfg = await getTelegramNotificationConfig();
+  if (!cfg.botToken || !cfg.publicChannelId) {
+    return {
+      ok: false,
+      inviteLink: null,
+      error: "Kênh AssignMart_Nhận Đơn chưa được gắn ID trên hệ thống.",
+    };
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${cfg.botToken}/createChatInviteLink`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: cfg.publicChannelId,
+          name: `@${webUsername || user.publicCode} (#${user.publicCode.replace(/^#+/, "")})`,
+          member_limit: 1,
+        }),
+      }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      result?: { invite_link?: string };
+      description?: string;
+    };
+    if (!res.ok || !data.ok || !data.result?.invite_link) {
+      return {
+        ok: false,
+        inviteLink: null,
+        error:
+          data.description ||
+          "Không thể tạo link mời vào kênh AssignMart_Nhận Đơn (hãy kiểm tra quyền Invite Users của Bot).",
+      };
+    }
+
+    return {
+      ok: true,
+      inviteLink: data.result.invite_link,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      inviteLink: null,
+      error: err instanceof Error ? err.message : "Lỗi mạng Telegram API",
+    };
+  }
+}
+
 export async function sendUserOrderTelegramAlert(params: {
   userId: string;
   eventType: string;
@@ -530,14 +700,23 @@ export async function sendUserOrderTelegramAlert(params: {
     where: { id: params.userId },
     select: {
       id: true,
+      role: true,
       publicCode: true,
+      username: true,
       telegramChatId: true,
       telegramUsername: true,
       notifyTelegram: true,
+      mentorProfile: { select: { username: true } },
     },
   });
 
-  if (!user || !user.telegramChatId || user.notifyTelegram === false) {
+  const webUsername = user?.username || user?.mentorProfile?.username || null;
+  if (
+    !user ||
+    (!webUsername && user.role !== "ADMIN") ||
+    !user.telegramChatId ||
+    user.notifyTelegram === false
+  ) {
     return { sent: false, skipped: true };
   }
 
