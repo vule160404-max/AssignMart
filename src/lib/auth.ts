@@ -1,0 +1,763 @@
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/db";
+import { generatePublicAlias, toSafeVndNumber } from "@/lib/codes";
+import { findBank } from "@/modules/payments/banks";
+import { normalizeAccountNumber } from "@/modules/payments/vietqr";
+
+export const SESSION_COOKIE_NAME = "uniescrow_session";
+
+export type UserRole = "CLIENT" | "MENTOR" | "ADMIN";
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  role: UserRole;
+  status: string;
+  publicCode: string;
+  displayAlias: string;
+  phone?: string | null;
+  emailVerified?: boolean;
+  avatarUrl?: string | null;
+  notifyEmail?: boolean;
+  onboardingCompleted?: boolean;
+  savedBankCode?: string | null;
+  savedBankBin?: string | null;
+  savedBankName?: string | null;
+  savedBankAccountNo?: string | null;
+  savedBankAccountHolder?: string | null;
+  mentorUsername?: string | null;
+  availableBalance: number;
+  lockedClientEscrow: number;
+  lockedMentorBond: number;
+  pendingClearance: number;
+  mentorProfile: {
+    username?: string | null;
+    verificationStatus: string;
+    tier: string;
+    degreeLevel: string;
+    verifiedBadgeLabel: string;
+    specialties: string[];
+    completedOrdersCount: number;
+    onTimeRate: number;
+    avgRating: number;
+    reputationScore: number;
+    isInHouse: boolean;
+  } | null;
+}
+
+export class AuthError extends Error {
+  public readonly statusCode: number;
+
+  constructor(message: string, statusCode = 401) {
+    super(message);
+    this.name = "AuthError";
+    this.statusCode = statusCode;
+  }
+}
+
+const RESERVED_USERNAMES = new Set([
+  "admin",
+  "root",
+  "support",
+  "assignmart",
+  "system",
+  "official",
+  "moderator",
+  "mod",
+  "uniescrow",
+]);
+
+/**
+ * Validates a Vietnamese mobile number (`0[35789]xxxxxxxx` or `+84[35789]xxxxxxxx`)
+ * and normalizes to 10-digit `0...` format.
+ */
+export function validateVietnamesePhone(raw: string): {
+  valid: boolean;
+  normalized?: string;
+  error?: string;
+} {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return {
+      valid: false,
+      error: "Vui lòng nhập số điện thoại di động hợp lệ.",
+    };
+  }
+  const compact = raw.trim().replace(/\s+/g, "");
+  const match = /^(?:0|\+84)([35789]\d{8})$/.exec(compact);
+  if (!match) {
+    return {
+      valid: false,
+      error:
+        "Số điện thoại không hợp lệ. Vui lòng nhập số di động Việt Nam 10 số (03x, 05x, 07x, 08x, 09x hoặc +84...).",
+    };
+  }
+  return {
+    valid: true,
+    normalized: `0${match[1]}`,
+  };
+}
+
+/**
+ * Validates strict English alphanumeric nickname for Mentors (`/^[a-zA-Z0-9]{3,24}$/`):
+ * zero Vietnamese accents, zero spaces, zero symbols, and blocks reserved words.
+ */
+export function validateMentorEnglishUsername(raw: string): {
+  valid: boolean;
+  normalized?: string;
+  error?: string;
+} {
+  if (typeof raw !== "string" || raw.length === 0) {
+    return {
+      valid: false,
+      error: "Vui lòng nhập biệt danh tiếng Anh viết liền (3–24 ký tự).",
+    };
+  }
+  if (/\s/.test(raw)) {
+    return {
+      valid: false,
+      error: "Biệt danh không được chứa khoảng trắng (ví dụ hợp lệ: minhkhoa98).",
+    };
+  }
+  if (/[^\x00-\x7F]/.test(raw)) {
+    return {
+      valid: false,
+      error: "Biệt danh chỉ dùng chữ cái tiếng Anh không dấu và chữ số (a-z, 0-9).",
+    };
+  }
+  if (raw.length < 3 || raw.length > 24) {
+    return {
+      valid: false,
+      error: "Biệt danh phải có độ dài từ 3 đến 24 ký tự.",
+    };
+  }
+  if (!/^[a-zA-Z0-9]{3,24}$/.test(raw)) {
+    return {
+      valid: false,
+      error: "Biệt danh không được chứa dấu gạch dưới, gạch ngang hay ký tự đặc biệt.",
+    };
+  }
+  const lower = raw.toLowerCase();
+  if (RESERVED_USERNAMES.has(lower)) {
+    return {
+      valid: false,
+      error: "Biệt danh này thuộc danh sách từ khóa hệ thống không được phép sử dụng.",
+    };
+  }
+  return {
+    valid: true,
+    normalized: lower,
+  };
+}
+
+function getSessionSecret(): string {
+  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+}
+
+export function createSignedSessionToken(userId: string): string {
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(userId)
+    .digest("hex");
+  return `${userId}.${sig}`;
+}
+
+export function verifySignedSessionToken(token: string | undefined | null): string | null {
+  if (!token || !token.includes(".")) {
+    return null;
+  }
+  const lastDot = token.lastIndexOf(".");
+  const userId = token.slice(0, lastDot);
+  const sig = token.slice(lastDot + 1);
+  if (!userId || !sig) {
+    return null;
+  }
+  const expected = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(userId)
+    .digest("hex");
+  const sigBuf = Buffer.from(sig, "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+  if (sigBuf.length !== expBuf.length) {
+    return null;
+  }
+  return crypto.timingSafeEqual(sigBuf, expBuf) ? userId : null;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 10);
+}
+
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+export async function setSessionCookie(userId: string): Promise<void> {
+  const cookieStore = await cookies();
+  const signed = createSignedSessionToken(userId);
+  cookieStore.set(SESSION_COOKIE_NAME, signed, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 14,
+  });
+}
+
+export async function clearSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+function formatDisplayAlias(role: string, publicCode: string): string {
+  const cleanCode = publicCode.trim().replace(/^#+/, "");
+  const codeWithHash = `#${cleanCode}`;
+  if (role === "ADMIN") {
+    return `Admin ${codeWithHash}`;
+  }
+  if (role === "MENTOR") {
+    return `Chuyên gia ${codeWithHash}`;
+  }
+  return `Khách hàng ${codeWithHash}`;
+}
+
+function parseSpecialtiesJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getSessionUserById(userId: string): Promise<SessionUser | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      wallet: true,
+      mentorProfile: true,
+    },
+  });
+
+  if (!user || user.status === "BANNED") {
+    return null;
+  }
+
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role as UserRole,
+    status: user.status,
+    publicCode: user.publicCode,
+    displayAlias: formatDisplayAlias(user.role, user.publicCode),
+    phone: user.phone ?? null,
+    emailVerified: user.emailVerified,
+    avatarUrl: user.avatarUrl ?? null,
+    notifyEmail: user.notifyEmail,
+    onboardingCompleted: user.onboardingCompleted,
+    savedBankCode: user.savedBankCode ?? null,
+    savedBankBin: user.savedBankBin ?? null,
+    savedBankName: user.savedBankName ?? null,
+    savedBankAccountNo: user.savedBankAccountNo ?? null,
+    savedBankAccountHolder: user.savedBankAccountHolder ?? null,
+    mentorUsername: user.mentorProfile?.username ?? null,
+    availableBalance: toSafeVndNumber(user.wallet?.availableBalance ?? 0n),
+    lockedClientEscrow: toSafeVndNumber(user.wallet?.lockedClientEscrow ?? 0n),
+    lockedMentorBond: toSafeVndNumber(user.wallet?.lockedMentorBond ?? 0n),
+    pendingClearance: toSafeVndNumber(user.wallet?.pendingClearance ?? 0n),
+    mentorProfile: user.mentorProfile
+      ? {
+          username: user.mentorProfile.username ?? null,
+          verificationStatus: user.mentorProfile.verificationStatus,
+          tier: user.mentorProfile.tier,
+          degreeLevel: user.mentorProfile.degreeLevel,
+          verifiedBadgeLabel: user.mentorProfile.verifiedBadgeLabel,
+          specialties: parseSpecialtiesJson(user.mentorProfile.specialties),
+          completedOrdersCount: user.mentorProfile.completedOrdersCount,
+          onTimeRate: user.mentorProfile.onTimeRate,
+          avgRating: user.mentorProfile.avgRating,
+          reputationScore: user.mentorProfile.reputationScore,
+          isInHouse: user.mentorProfile.isInHouse,
+        }
+      : null,
+  };
+}
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  try {
+    const cookieStore = await cookies();
+    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const userId = verifySignedSessionToken(rawToken);
+    if (!userId) {
+      return null;
+    }
+    return await getSessionUserById(userId);
+  } catch {
+    return null;
+  }
+}
+
+export async function requireRole(
+  roles?: ReadonlyArray<UserRole | string>
+): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) {
+    throw new AuthError("Vui lòng đăng nhập để tiếp tục.", 401);
+  }
+  if (roles && roles.length > 0 && !roles.includes(user.role)) {
+    throw new AuthError("Bạn không có quyền truy cập khu vực này.", 403);
+  }
+  return user;
+}
+
+export async function authenticateWithPassword(
+  email: string,
+  password: string
+): Promise<SessionUser> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+  if (!user) {
+    throw new AuthError("Email hoặc mật khẩu không chính xác.", 401);
+  }
+  if (user.status === "BANNED") {
+    throw new AuthError("Tài khoản đã bị khóa vĩnh viễn do vi phạm quy chế.", 403);
+  }
+  const ok = await verifyPassword(password, user.passwordHash);
+  if (!ok) {
+    throw new AuthError("Email hoặc mật khẩu không chính xác.", 401);
+  }
+  const sessionUser = await getSessionUserById(user.id);
+  if (!sessionUser) {
+    throw new AuthError("Không thể khởi tạo phiên đăng nhập.", 401);
+  }
+  return sessionUser;
+}
+
+async function generateUniquePublicCode(role: "CLIENT" | "MENTOR"): Promise<string> {
+  const count = await prisma.user.count({ where: { role } });
+  const baseSeq = role === "CLIENT" ? 3000 + count + 1 : 100 + count + 1;
+  let publicCode = generatePublicAlias(role, baseSeq);
+  const codeExists = await prisma.user.findUnique({ where: { publicCode } });
+  if (codeExists) {
+    publicCode = generatePublicAlias(role, baseSeq + crypto.randomInt(10, 9999));
+  }
+  return publicCode;
+}
+
+export async function registerUserAccount(params: {
+  email: string;
+  password: string;
+  role: "CLIENT" | "MENTOR";
+  phone?: string;
+  username?: string;
+  strictOnboarding?: boolean;
+  degreeLevel?: string;
+  specialties?: string[];
+}): Promise<SessionUser> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  if (!normalizedEmail || !normalizedEmail.includes("@")) {
+    throw new AuthError("Email không hợp lệ.", 400);
+  }
+  if (!params.password || params.password.length < 6) {
+    throw new AuthError("Mật khẩu phải có ít nhất 6 ký tự.", 400);
+  }
+
+  let normalizedPhone: string | null = null;
+  if (params.strictOnboarding || (params.phone && params.phone.trim())) {
+    const phoneCheck = validateVietnamesePhone(params.phone ?? "");
+    if (!phoneCheck.valid || !phoneCheck.normalized) {
+      throw new AuthError(phoneCheck.error || "Số điện thoại không hợp lệ.", 400);
+    }
+    normalizedPhone = phoneCheck.normalized;
+  }
+
+  let normalizedUsername: string | null = null;
+  if (
+    params.role === "MENTOR" &&
+    (params.strictOnboarding || (params.username !== undefined && params.username !== ""))
+  ) {
+    const userCheck = validateMentorEnglishUsername(params.username ?? "");
+    if (!userCheck.valid || !userCheck.normalized) {
+      throw new AuthError(userCheck.error || "Biệt danh không hợp lệ.", 400);
+    }
+    const existingUsername = await prisma.mentorProfile.findUnique({
+      where: { username: userCheck.normalized },
+    });
+    if (existingUsername) {
+      throw new AuthError("Biệt danh này đã có người sử dụng, vui lòng chọn tên khác.", 409);
+    }
+    normalizedUsername = userCheck.normalized;
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+  if (existing) {
+    throw new AuthError("Email này đã được đăng ký trên hệ thống.", 409);
+  }
+
+  const passwordHash = await hashPassword(params.password);
+  const publicCode = await generateUniquePublicCode(params.role);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        email: normalizedEmail,
+        passwordHash,
+        role: params.role,
+        status: "ACTIVE",
+        publicCode,
+        phone: normalizedPhone,
+        onboardingCompleted: true,
+        wallet: {
+          create: {
+            availableBalance: 0n,
+            lockedClientEscrow: 0n,
+            lockedMentorBond: 0n,
+            pendingClearance: 0n,
+          },
+        },
+        ...(params.role === "MENTOR"
+          ? {
+              mentorProfile: {
+                create: {
+                  username: normalizedUsername,
+                  verificationStatus: "PENDING",
+                  tier: "TIER_1_NOVICE",
+                  degreeLevel: params.degreeLevel || "Cử nhân",
+                  verifiedBadgeLabel: "Chờ duyệt bằng cấp",
+                  specialties: JSON.stringify(params.specialties ?? []),
+                },
+              },
+            }
+          : {}),
+      },
+    });
+    return user;
+  });
+
+  const sessionUser = await getSessionUserById(created.id);
+  if (!sessionUser) {
+    throw new AuthError("Lỗi khởi tạo tài khoản.", 500);
+  }
+  return sessionUser;
+}
+
+export async function authenticateOrCreateGoogleUser(params: {
+  googleId: string;
+  email: string;
+  name?: string;
+  avatarUrl?: string | null;
+  emailVerified?: boolean;
+}): Promise<SessionUser> {
+  const cleanGoogleId = params.googleId.trim();
+  const normalizedEmail = params.email.trim().toLowerCase();
+  if (!cleanGoogleId || !normalizedEmail || !normalizedEmail.includes("@")) {
+    throw new AuthError("Thông tin tài khoản Google không hợp lệ.", 400);
+  }
+
+  let existing = await prisma.user.findUnique({
+    where: { googleId: cleanGoogleId },
+  });
+  if (!existing) {
+    existing = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+  }
+
+  if (existing) {
+    if (existing.status === "BANNED") {
+      throw new AuthError("Tài khoản đã bị khóa do vi phạm quy định.", 403);
+    }
+    await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        googleId: existing.googleId || cleanGoogleId,
+        emailVerified: Boolean(params.emailVerified ?? true) || existing.emailVerified,
+        avatarUrl: params.avatarUrl ?? existing.avatarUrl,
+      },
+    });
+    const sessionUser = await getSessionUserById(existing.id);
+    if (!sessionUser) {
+      throw new AuthError("Không thể khởi tạo phiên đăng nhập Google.", 500);
+    }
+    return sessionUser;
+  }
+
+  const randomPasswordHash = await hashPassword(crypto.randomBytes(24).toString("hex"));
+  const publicCode = await generateUniquePublicCode("CLIENT");
+
+  const created = await prisma.$transaction(async (tx) => {
+    return tx.user.create({
+      data: {
+        email: normalizedEmail,
+        passwordHash: randomPasswordHash,
+        role: "CLIENT",
+        status: "ACTIVE",
+        publicCode,
+        googleId: cleanGoogleId,
+        emailVerified: Boolean(params.emailVerified ?? true),
+        avatarUrl: params.avatarUrl ?? null,
+        onboardingCompleted: false,
+        wallet: {
+          create: {
+            availableBalance: 0n,
+            lockedClientEscrow: 0n,
+            lockedMentorBond: 0n,
+            pendingClearance: 0n,
+          },
+        },
+      },
+    });
+  });
+
+  const sessionUser = await getSessionUserById(created.id);
+  if (!sessionUser) {
+    throw new AuthError("Lỗi khởi tạo tài khoản Google.", 500);
+  }
+  return sessionUser;
+}
+
+function validateOptionalBankFields(params: {
+  bankCode?: string;
+  bankAccountNo?: string;
+  bankAccountHolder?: string;
+}) {
+  const hasAny = Boolean(
+    params.bankCode?.trim() ||
+      params.bankAccountNo?.trim() ||
+      params.bankAccountHolder?.trim()
+  );
+  if (!hasAny) {
+    return null;
+  }
+  const bank = findBank(params.bankCode || "");
+  if (!bank) {
+    throw new AuthError("Ngân hàng không thuộc danh sách 42 ngân hàng NAPAS hỗ trợ.", 400);
+  }
+  const cleanAcc = normalizeAccountNumber(params.bankAccountNo || "");
+  if (!/^[A-Za-z0-9]{6,22}$/.test(cleanAcc)) {
+    throw new AuthError("Số tài khoản ngân hàng phải gồm 6–22 ký tự chữ hoặc số.", 400);
+  }
+  const cleanHolder = (params.bankAccountHolder || "").trim().toUpperCase();
+  if (cleanHolder.length < 3 || cleanHolder.length > 80) {
+    throw new AuthError("Tên chủ tài khoản ngân hàng phải từ 3 đến 80 ký tự.", 400);
+  }
+  return {
+    savedBankCode: bank.code,
+    savedBankBin: bank.bin,
+    savedBankName: bank.shortName,
+    savedBankAccountNo: cleanAcc,
+    savedBankAccountHolder: cleanHolder,
+  };
+}
+
+export async function completeUserOnboarding(params: {
+  userId: string;
+  role: "CLIENT" | "MENTOR";
+  phone: string;
+  username?: string;
+  degreeLevel?: string;
+  bio?: string;
+  specialties?: string[];
+  bankCode?: string;
+  bankAccountNo?: string;
+  bankAccountHolder?: string;
+}): Promise<SessionUser> {
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    include: { mentorProfile: true },
+  });
+  if (!user) {
+    throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
+  }
+
+  const phoneRes = validateVietnamesePhone(params.phone);
+  if (!phoneRes.valid || !phoneRes.normalized) {
+    throw new AuthError(phoneRes.error || "Số điện thoại không hợp lệ.", 400);
+  }
+
+  const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
+  let cleanUsername: string | null = null;
+
+  if (targetRole === "MENTOR") {
+    const uRes = validateMentorEnglishUsername(params.username ?? "");
+    if (!uRes.valid || !uRes.normalized) {
+      throw new AuthError(uRes.error || "Biệt danh không hợp lệ.", 400);
+    }
+    const conflict = await prisma.mentorProfile.findFirst({
+      where: {
+        username: uRes.normalized,
+        NOT: { userId: user.id },
+      },
+    });
+    if (conflict) {
+      throw new AuthError("Biệt danh này đã có người sử dụng, vui lòng chọn tên khác.", 409);
+    }
+    cleanUsername = uRes.normalized;
+  }
+
+  const bankData = validateOptionalBankFields({
+    bankCode: params.bankCode,
+    bankAccountNo: params.bankAccountNo,
+    bankAccountHolder: params.bankAccountHolder,
+  });
+
+  let nextPublicCode = user.publicCode;
+  if (user.role !== "ADMIN") {
+    if (targetRole === "MENTOR" && !user.publicCode.startsWith("M-")) {
+      nextPublicCode = await generateUniquePublicCode("MENTOR");
+    } else if (targetRole === "CLIENT" && !user.publicCode.startsWith("K-")) {
+      nextPublicCode = await generateUniquePublicCode("CLIENT");
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        role: user.role === "ADMIN" ? "ADMIN" : targetRole,
+        publicCode: nextPublicCode,
+        phone: phoneRes.normalized,
+        onboardingCompleted: true,
+        ...(bankData ?? {}),
+      },
+    });
+
+    if (targetRole === "MENTOR") {
+      await tx.mentorProfile.upsert({
+        where: { userId: user.id },
+        update: {
+          username: cleanUsername,
+          ...(params.degreeLevel ? { degreeLevel: params.degreeLevel.trim() } : {}),
+          ...(params.bio !== undefined ? { bio: params.bio.trim() } : {}),
+          ...(params.specialties
+            ? { specialties: JSON.stringify(params.specialties) }
+            : {}),
+        },
+        create: {
+          userId: user.id,
+          username: cleanUsername,
+          verificationStatus: "PENDING",
+          tier: "TIER_1_NOVICE",
+          degreeLevel: params.degreeLevel?.trim() || "Cử nhân",
+          verifiedBadgeLabel: "Chờ duyệt bằng cấp",
+          bio: params.bio?.trim() || "",
+          specialties: JSON.stringify(params.specialties ?? []),
+        },
+      });
+    }
+  });
+
+  const updated = await getSessionUserById(user.id);
+  if (!updated) {
+    throw new AuthError("Không thể cập nhật hồ sơ.", 500);
+  }
+  return updated;
+}
+
+export async function updateUserProfileAndBankSettings(params: {
+  userId: string;
+  phone?: string;
+  notifyEmail?: boolean;
+  username?: string;
+  bankCode?: string;
+  bankAccountNo?: string;
+  bankAccountHolder?: string;
+}): Promise<SessionUser> {
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    include: { mentorProfile: true },
+  });
+  if (!user) {
+    throw new AuthError("Không tìm thấy tài khoản.", 404);
+  }
+
+  let normalizedPhone: string | undefined;
+  if (params.phone !== undefined && params.phone.trim() !== "") {
+    const pRes = validateVietnamesePhone(params.phone);
+    if (!pRes.valid || !pRes.normalized) {
+      throw new AuthError(pRes.error || "Số điện thoại không hợp lệ.", 400);
+    }
+    normalizedPhone = pRes.normalized;
+  }
+
+  let normalizedUsername: string | undefined;
+  if (params.username !== undefined && params.username !== "") {
+    const uRes = validateMentorEnglishUsername(params.username);
+    if (!uRes.valid || !uRes.normalized) {
+      throw new AuthError(uRes.error || "Biệt danh không hợp lệ.", 400);
+    }
+    const conflict = await prisma.mentorProfile.findFirst({
+      where: {
+        username: uRes.normalized,
+        NOT: { userId: user.id },
+      },
+    });
+    if (conflict) {
+      throw new AuthError("Biệt danh này đã được sử dụng.", 409);
+    }
+    normalizedUsername = uRes.normalized;
+  }
+
+  const bankData = validateOptionalBankFields({
+    bankCode: params.bankCode,
+    bankAccountNo: params.bankAccountNo,
+    bankAccountHolder: params.bankAccountHolder,
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
+        ...(typeof params.notifyEmail === "boolean"
+          ? { notifyEmail: params.notifyEmail }
+          : {}),
+        ...(bankData ?? {}),
+      },
+    });
+
+    if (normalizedUsername !== undefined && user.mentorProfile) {
+      await tx.mentorProfile.update({
+        where: { userId: user.id },
+        data: { username: normalizedUsername },
+      });
+    }
+  });
+
+  const updated = await getSessionUserById(user.id);
+  if (!updated) {
+    throw new AuthError("Lỗi cập nhật thông tin tài khoản.", 500);
+  }
+  return updated;
+}
+
+export async function switchDemoPersonaByEmail(email: string): Promise<SessionUser> {
+  if (process.env.DISABLE_DEMO_SWITCH === "true") {
+    throw new AuthError("Chức năng chuyển đổi nhanh tài khoản dùng thử đã tắt.", 403);
+  }
+  const normalizedEmail = (email ?? "").trim().toLowerCase();
+  if (!normalizedEmail || !normalizedEmail.endsWith("@uniescrow.local")) {
+    throw new AuthError(
+      "Chỉ cho phép chuyển đổi nhanh các tài khoản dùng thử (@uniescrow.local).",
+      403
+    );
+  }
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+  if (!user) {
+    throw new AuthError(`Không tìm thấy tài khoản demo: ${normalizedEmail}`, 404);
+  }
+  await setSessionCookie(user.id);
+  const sessionUser = await getSessionUserById(user.id);
+  if (!sessionUser) {
+    throw new AuthError("Tài khoản không khả dụng.", 403);
+  }
+  return sessionUser;
+}

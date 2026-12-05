@@ -1,0 +1,82 @@
+import type { Metadata, Viewport } from "next";
+import { Be_Vietnam_Pro, JetBrains_Mono, Newsreader } from "next/font/google";
+import { BRAND_CONFIG } from "@/config/brand";
+import "./globals.css";
+import "@/styles/v4-home.css";
+import "@/styles/v4-subpages.css";
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const newsreader = Newsreader({
+  subsets: ["latin", "vietnamese"],
+  weight: ["500", "600"],
+  style: ["normal", "italic"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#06162D",
+};
+
+export const metadata: Metadata = {
+  metadataBase: new URL("https://assignmart.vn"),
+  title: {
+    default: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline} (Nhận bài từ 200k)`,
+    template: `%s | ${BRAND_CONFIG.name}`,
+  },
+  description:
+    "Chợ Assignment khóa cọc hai đầu nhận bài từ 200k (200.000đ). Khách gửi tiền sàn giữ, đọc ưng bài mới trả. Người nhận đặt cọc 15% giữ chữ tín, trễ hẹn đền ngay cho khách.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline}`,
+    description:
+      "Nhận bài từ 200k với cơ chế khóa cọc 2 đầu: khách gửi tiền sàn giữ đọc ưng bài mới trả, người nhận đặt cọc 15% cam kết đúng hạn.",
+    url: "/",
+    siteName: BRAND_CONFIG.name,
+    locale: "vi_VN",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline}`,
+    description:
+      "Chợ Assignment khóa cọc 2 đầu nhận bài từ 200k. Đọc bản xem trước ưng ý mới mở khóa trả tiền, bảo mật ẩn danh #K-xxxx và #M-xxxx.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html
+      lang="vi"
+      className={`${beVietnamPro.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
+    >
+      <body>{children}</body>
+    </html>
+  );
+}

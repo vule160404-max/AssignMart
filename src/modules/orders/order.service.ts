@@ -1,0 +1,1906 @@
+import type { Prisma } from "@prisma/client";
+import {
+  BRAND_CONFIG,
+  calculateRequiredMentorBond,
+  getTierFeeBps,
+} from "@/config/brand";
+import { prisma } from "@/lib/db";
+import {
+  formatVnd,
+  generateOrderCode,
+  generatePaymentCode,
+  toSafeVndNumber,
+} from "@/lib/codes";
+import {
+  lockClientOrderEscrow,
+  lockMentorBond,
+  refundClientOrderEscrow,
+  settleCompletedOrder,
+  slashMentorBond,
+  ensureWallet,
+} from "@/modules/ledger/escrow.service";
+import { computeHeartbeatDeadlines } from "@/modules/orders/heartbeat.service";
+import { recalculateMentorReputation } from "@/modules/reputation/reputation.service";
+import { scanChatMessageForLeaks, stripVietnameseDiacritics } from "@/modules/dlp";
+import {
+  sendOrderAssignedMentorEmail,
+  sendOrderClaimedClientEmail,
+} from "@/modules/notifications/email.service";
+
+export class OrderDomainError extends Error {
+  public readonly statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = "OrderDomainError";
+    this.statusCode = statusCode;
+  }
+}
+
+export class OrderAlreadyClaimedError extends OrderDomainError {
+  constructor(
+    message = "Đơn hàng này vừa được Chuyên gia khác nhận hoặc không còn ở trạng thái mở."
+  ) {
+    super(message, 409);
+    this.name = "OrderAlreadyClaimedError";
+  }
+}
+
+function toFiniteBigIntAmount(val: number | bigint, label: string): bigint {
+  if (typeof val === "bigint") {
+    return val;
+  }
+  if (typeof val !== "number" || !Number.isFinite(val)) {
+    throw new OrderDomainError(`${label} không phải số tiền hợp lệ.`, 400);
+  }
+  return BigInt(Math.round(val));
+}
+
+const SOLICITATION_CUE_REGEX =
+  /\b(?:lien\s+he|nhan|chat|ib|inbox|ket\s+ban|kb|add|goi|gui\s+qua|trao\s+doi\s+rieng|giao\s+dich\s+ngoai|ngoai\s+san|giam\s+phi)\b/i;
+
+function assertOrderTextNoContactLeak(
+  text: string,
+  fieldLabel: string,
+  strict = false
+) {
+  const scan = scanChatMessageForLeaks(text);
+  if (scan.allowed) {
+    return;
+  }
+  if (
+    !strict &&
+    scan.violations.length === 1 &&
+    scan.violations[0] === "SOCIAL_HANDLE"
+  ) {
+    const ascii = stripVietnameseDiacritics(text).toLowerCase();
+    const hasSolicitation =
+      SOLICITATION_CUE_REGEX.test(ascii) ||
+      /(?:^|\s)@[a-z][a-z0-9_]{2,31}\b/i.test(text) ||
+      /\bz[\s._-]+a[\s._-]+l[\s._-]+o\b/i.test(ascii) ||
+      /\bt[\s._-]+e[\s._-]+l[\s._-]+e\b/i.test(ascii);
+    if (!hasSolicitation) {
+      return;
+    }
+  }
+  throw new OrderDomainError(
+    `${fieldLabel} chứa thông tin liên hệ trái quy chế ẩn danh (${scan.violations.join(", ")}). Vui lòng xóa SĐT, Email, tài khoản mạng xã hội hoặc liên kết ngoài.`,
+    422
+  );
+}
+
+function stripLeadingHashes(code: string | null | undefined, fallback: string): string {
+  const clean = (code ?? "").trim().replace(/^#+/, "");
+  return clean || fallback;
+}
+// Per-order in-process queue so burst concurrent claims serialize cleanly on SQLite without SQLITE_BUSY
+const claimLocks = new Map<string, Promise<unknown>>();
+
+async function withOrderClaimSerialization<T>(
+  key: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = claimLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  claimLocks.set(
+    key,
+    previous.catch(() => undefined).then(() => current)
+  );
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (claimLocks.get(key) === current) {
+      claimLocks.delete(key);
+    }
+  }
+}
+
+async function findOrderByIdentifier(
+  db: Prisma.TransactionClient | typeof prisma,
+  ref: { orderId?: string; orderCode?: string }
+) {
+  if (ref.orderId) {
+    const byId = await db.order.findUnique({ where: { id: ref.orderId } });
+    if (byId) return byId;
+    const byCodeFallback = await db.order.findUnique({
+      where: { orderCode: ref.orderId },
+    });
+    if (byCodeFallback) return byCodeFallback;
+  }
+  if (ref.orderCode) {
+    const byCode = await db.order.findUnique({
+      where: { orderCode: ref.orderCode },
+    });
+    if (byCode) return byCode;
+  }
+  throw new OrderDomainError("Không tìm thấy đơn hàng.", 404);
+}
+
+export async function createOrderDraft(params: {
+  clientId: string;
+  categoryId?: string;
+  categorySlug?: string;
+  academicLevel?: string;
+  title: string;
+  publicSummary: string;
+  privateInstructions: string;
+  orderAmount: number | bigint;
+  deadlineAt: Date | string;
+}) {
+  const title = (params.title ?? "").trim();
+  const publicSummary = (params.publicSummary ?? "").trim();
+  const privateInstructions = (params.privateInstructions ?? "").trim();
+
+  if (title.length < 5) {
+    throw new OrderDomainError("Tiêu đề đơn hàng phải có ít nhất 5 ký tự.");
+  }
+  if (title.length > 240) {
+    throw new OrderDomainError("Tiêu đề đơn hàng không được vượt quá 240 ký tự.");
+  }
+  if (publicSummary.length < 10) {
+    throw new OrderDomainError("Tóm tắt công khai phải có ít nhất 10 ký tự.");
+  }
+  if (publicSummary.length > 2500) {
+    throw new OrderDomainError("Tóm tắt công khai không được vượt quá 2.500 ký tự.");
+  }
+  if (privateInstructions.length < 10) {
+    throw new OrderDomainError("Hướng dẫn chi tiết phải có ít nhất 10 ký tự.");
+  }
+  if (privateInstructions.length > 10000) {
+    throw new OrderDomainError("Hướng dẫn chi tiết không được vượt quá 10.000 ký tự.");
+  }
+
+  assertOrderTextNoContactLeak(title, "Tiêu đề đơn hàng", false);
+  assertOrderTextNoContactLeak(publicSummary, "Tóm tắt công khai", false);
+  assertOrderTextNoContactLeak(privateInstructions, "Hướng dẫn chi tiết", false);
+
+  const amountBig = toFiniteBigIntAmount(
+    params.orderAmount,
+    "Ngân sách đơn hàng"
+  );
+
+  if (amountBig < 50_000n) {
+    throw new OrderDomainError("Ngân sách đơn hàng tối thiểu là 50.000đ.");
+  }
+
+  const deadlineDate =
+    params.deadlineAt instanceof Date
+      ? params.deadlineAt
+      : new Date(params.deadlineAt);
+  if (Number.isNaN(deadlineDate.getTime())) {
+    throw new OrderDomainError("Hạn chót bàn giao không hợp lệ.");
+  }
+  if (deadlineDate.getTime() <= Date.now() + 30 * 60 * 1000) {
+    throw new OrderDomainError(
+      "Hạn chót bàn giao phải nằm trong tương lai (tối thiểu 30 phút).",
+      400
+    );
+  }
+
+  let category = params.categoryId
+    ? await prisma.category.findUnique({ where: { id: params.categoryId } })
+    : params.categorySlug
+      ? await prisma.category.findUnique({ where: { slug: params.categorySlug } })
+      : await prisma.category.findFirst({ orderBy: { sortOrder: "asc" } });
+
+  if (!category && params.categoryId) {
+    // Allow categorySlug accidentally passed as categoryId
+    category = await prisma.category.findUnique({
+      where: { slug: params.categoryId },
+    });
+  }
+
+  if (!category) {
+    throw new OrderDomainError("Chuyên mục học thuật không tồn tại.", 400);
+  }
+
+  const orderCode = generateOrderCode();
+  const paymentCode = generatePaymentCode("ORDER");
+  const defaultMentorBond = calculateRequiredMentorBond(
+    amountBig,
+    "TIER_2_VERIFIED"
+  );
+
+  return prisma.$transaction(async (tx) => {
+    await ensureWallet(tx, params.clientId);
+
+    const order = await tx.order.create({
+      data: {
+        orderCode,
+        paymentCode,
+        clientId: params.clientId,
+        categoryId: category.id,
+        academicLevel: params.academicLevel || "UNDERGRAD",
+        title,
+        publicSummary,
+        privateInstructions,
+        orderAmount: amountBig,
+        escrowLockedAmount: 0n,
+        platformFeeBps: BRAND_CONFIG.defaultPlatformFeeBps,
+        mentorBondAmount: defaultMentorBond,
+        mentorBondLocked: false,
+        status: "DRAFT_UNPAID",
+        deadlineAt: deadlineDate,
+      },
+    });
+
+    const intent = await tx.paymentIntent.create({
+      data: {
+        userId: params.clientId,
+        orderId: order.id,
+        paymentCode,
+        purpose: "FUND_ORDER",
+        expectedAmount: amountBig,
+        receivedAmount: 0n,
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+
+    return {
+      id: order.id,
+      orderCode: order.orderCode,
+      paymentCode: order.paymentCode,
+      paymentIntentId: intent.id,
+      status: order.status,
+      orderAmount: toSafeVndNumber(order.orderAmount),
+      mentorBondAmount: toSafeVndNumber(order.mentorBondAmount),
+      deadlineAt: order.deadlineAt.toISOString(),
+      createdAt: order.createdAt.toISOString(),
+    };
+  });
+}
+
+export async function fundOrderFromWallet(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.clientId !== params.clientId) {
+      throw new OrderDomainError("Bạn không phải chủ sở hữu đơn hàng này.", 403);
+    }
+    if (
+      order.status === "FUNDED_PENDING_APPROVAL" &&
+      order.escrowLockedAmount >= order.orderAmount
+    ) {
+      return {
+        id: order.id,
+        orderCode: order.orderCode,
+        status: order.status,
+        orderAmount: toSafeVndNumber(order.orderAmount),
+        escrowLockedAmount: toSafeVndNumber(order.escrowLockedAmount),
+      };
+    }
+    if (order.status !== "DRAFT_UNPAID") {
+      throw new OrderDomainError(
+        `Đơn hàng đang ở trạng thái ${order.status}, không thể nạp cọc lại.`
+      );
+    }
+
+    const shortfall = order.orderAmount - order.escrowLockedAmount;
+    if (shortfall > 0n) {
+      await lockClientOrderEscrow(
+        {
+          clientId: order.clientId,
+          orderId: order.id,
+          amount: shortfall,
+          referenceCode: order.paymentCode,
+          note: `Gửi đủ 100% tiền nhờ sàn giữ hộ cho đơn #${order.orderCode} từ số dư Ví`,
+        },
+        tx
+      );
+    }
+
+    const updatedOrder = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "FUNDED_PENDING_APPROVAL",
+      },
+    });
+
+    await tx.paymentIntent.updateMany({
+      where: {
+        orderId: order.id,
+        purpose: "FUND_ORDER",
+        status: { in: ["PENDING", "PARTIAL"] },
+      },
+      data: {
+        receivedAmount: order.orderAmount,
+        status: "COMPLETED",
+      },
+    });
+
+    await tx.publicActivityEvent.create({
+      data: {
+        eventType: "ORDER_FUNDED",
+        orderCode: order.orderCode,
+        amountVnd: order.orderAmount,
+        maskedMessage: `Khách vừa gửi đủ ${formatVnd(order.orderAmount)} nhờ sàn giữ hộ cho đơn #${order.orderCode} (${order.title.slice(0, 48)})`,
+      },
+    });
+
+    return {
+      id: updatedOrder.id,
+      orderCode: updatedOrder.orderCode,
+      status: updatedOrder.status,
+      orderAmount: toSafeVndNumber(updatedOrder.orderAmount),
+      escrowLockedAmount: toSafeVndNumber(updatedOrder.escrowLockedAmount),
+    };
+  });
+}
+
+export async function boostOrderBudget(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+  additionalAmount: number | bigint;
+}) {
+  const deltaBig = toFiniteBigIntAmount(
+    params.additionalAmount,
+    "Số tiền tăng ngân sách"
+  );
+
+  if (deltaBig < 20_000n) {
+    throw new OrderDomainError("Mức tăng ngân sách tối thiểu mỗi lần là 20.000đ.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.clientId !== params.clientId) {
+      throw new OrderDomainError("Bạn không có quyền điều chỉnh đơn này.", 403);
+    }
+    if (!["FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN"].includes(order.status)) {
+      throw new OrderDomainError(
+        "Chỉ có thể tăng ngân sách khi đơn chưa có Chuyên gia nhận."
+      );
+    }
+
+    await lockClientOrderEscrow(
+      {
+        clientId: order.clientId,
+        orderId: order.id,
+        amount: deltaBig,
+        note: `Nộp bổ sung tăng ngân sách đơn #${order.orderCode}`,
+      },
+      tx
+    );
+
+    const newTotal = order.orderAmount + deltaBig;
+    const newBond = calculateRequiredMentorBond(newTotal, "TIER_2_VERIFIED");
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        orderAmount: newTotal,
+        mentorBondAmount: newBond,
+      },
+    });
+
+    await tx.publicActivityEvent.create({
+      data: {
+        eventType: "ORDER_FUNDED",
+        orderCode: order.orderCode,
+        amountVnd: newTotal,
+        maskedMessage: `Khách vừa nâng tổng chi phí gửi sàn giữ hộ cho đơn #${order.orderCode} lên ${formatVnd(newTotal)}`,
+      },
+    });
+
+    return {
+      id: updated.id,
+      orderCode: updated.orderCode,
+      orderAmount: toSafeVndNumber(updated.orderAmount),
+      escrowLockedAmount: toSafeVndNumber(updated.escrowLockedAmount),
+      mentorBondAmount: toSafeVndNumber(updated.mentorBondAmount),
+    };
+  });
+}
+
+export async function approveOrderForForum(params: {
+  orderId?: string;
+  orderCode?: string;
+  adminId?: string;
+  approvalNote?: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+
+    if (
+      order.status !== "FUNDED_PENDING_APPROVAL" ||
+      order.escrowLockedAmount < order.orderAmount
+    ) {
+      throw new OrderDomainError(
+        "Từ chối duyệt đăng: Đơn hàng chưa được khóa đủ 100% tiền ký quỹ hoặc không ở trạng thái chờ duyệt."
+      );
+    }
+
+    const category = await tx.category.findUnique({
+      where: { id: order.categoryId },
+    });
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "PUBLISHED_OPEN",
+        approvalNote:
+          params.approvalNote ??
+          "Đã kiểm tra nội dung hợp lệ & xác nhận sàn đang giữ đủ 100% tiền.",
+      },
+    });
+
+    await tx.publicActivityEvent.create({
+      data: {
+        eventType: "ORDER_PUBLISHED",
+        orderCode: order.orderCode,
+        amountVnd: order.orderAmount,
+        maskedMessage: `Đơn #${order.orderCode} (${category?.name ?? "Học thuật"}) vừa mở tìm người nhận bài — Sàn đã giữ đủ ${formatVnd(order.orderAmount)}`,
+      },
+    });
+
+    return {
+      id: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      orderAmount: toSafeVndNumber(updated.orderAmount),
+    };
+  });
+}
+
+export async function rejectOrderAndRefund(params: {
+  orderId?: string;
+  orderCode?: string;
+  adminId?: string;
+  reason: string;
+}) {
+  if (!params.reason.trim()) {
+    throw new OrderDomainError("Vui lòng nêu rõ lý do từ chối duyệt đơn.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.status !== "FUNDED_PENDING_APPROVAL") {
+      throw new OrderDomainError(
+        "Chỉ có thể từ chối đơn đang chờ duyệt (FUNDED_PENDING_APPROVAL)."
+      );
+    }
+
+    const refund = await refundClientOrderEscrow(
+      {
+        orderId: order.id,
+        reason: `Hoàn 100% tiền ký quỹ do từ chối duyệt đăng: ${params.reason.trim()}`,
+      },
+      tx
+    );
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "REJECTED_REFUNDED",
+        approvalNote: params.reason.trim(),
+      },
+    });
+
+    return {
+      id: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      refundedAmount: refund.refundedAmount,
+    };
+  });
+}
+
+export async function cancelOpenOrderByClient(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+  reason?: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.clientId !== params.clientId) {
+      throw new OrderDomainError("Bạn không có quyền hủy đơn hàng này.", 403);
+    }
+
+    const transitioned = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        clientId: params.clientId,
+        mentorId: null,
+        status: {
+          in: ["DRAFT_UNPAID", "FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN"],
+        },
+      },
+      data: {
+        status: "CANCELLED_REFUNDED",
+      },
+    });
+
+    if (transitioned.count === 0) {
+      throw new OrderDomainError(
+        "Không thể hủy đơn vì đơn đã có Chuyên gia nhận hoặc đã xử lý trước đó.",
+        409
+      );
+    }
+
+    await tx.paymentIntent.updateMany({
+      where: {
+        orderId: order.id,
+        purpose: "FUND_ORDER",
+        status: { in: ["PENDING", "PARTIAL"] },
+      },
+      data: {
+        status: "EXPIRED",
+      },
+    });
+
+    let refundedAmount = 0;
+    if (order.escrowLockedAmount > 0n) {
+      const refund = await refundClientOrderEscrow(
+        {
+          orderId: order.id,
+          reason:
+            params.reason ??
+            `Khách hàng hủy đơn #${order.orderCode} trước khi có Chuyên gia nhận — Hoàn 100% tiền cọc`,
+        },
+        tx
+      );
+      refundedAmount = refund.refundedAmount;
+    }
+
+    return {
+      id: order.id,
+      orderCode: order.orderCode,
+      status: "CANCELLED_REFUNDED",
+      refundedAmount,
+    };
+  });
+}
+
+export async function claimOrderAsMentor(params: {
+  orderId?: string;
+  orderCode?: string;
+  mentorId: string;
+}) {
+  const target = await findOrderByIdentifier(prisma, params);
+
+  return withOrderClaimSerialization(target.id, async () => {
+    const txOut = await prisma.$transaction(async (tx) => {
+      const [order, mentor, client] = await Promise.all([
+        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
+        tx.user.findUnique({
+          where: { id: params.mentorId },
+          include: { mentorProfile: true },
+        }),
+        tx.user.findUniqueOrThrow({
+          where: { id: target.clientId },
+          select: { publicCode: true, email: true, notifyEmail: true },
+        }),
+      ]);
+
+      if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
+        throw new OrderDomainError("Tài khoản không phải là Chuyên gia hợp lệ.", 403);
+      }
+
+      if (mentor.status !== "ACTIVE") {
+        throw new OrderDomainError("Tài khoản Chuyên gia đang bị tạm khóa.", 403);
+      }
+
+      if (mentor.mentorProfile.verificationStatus !== "VERIFIED") {
+        throw new OrderDomainError(
+          "Chỉ Chuyên gia đã được xác thực bằng cấp (VERIFIED) mới được phép nhận đơn.",
+          403
+        );
+      }
+
+      if (order.clientId === mentor.id) {
+        throw new OrderDomainError("Không thể tự nhận đơn do chính mình đăng.", 400);
+      }
+
+      const requiredBond = calculateRequiredMentorBond(
+        order.orderAmount,
+        mentor.mentorProfile.tier,
+        mentor.mentorProfile.customBondBps
+      );
+      const feeBps = getTierFeeBps(
+        mentor.mentorProfile.tier,
+        mentor.mentorProfile.customFeeBps
+      );
+
+      const claimedAt = new Date();
+      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+        claimedAt,
+        order.deadlineAt
+      );
+
+      // Race-safe atomic state transition (clearing any stale rescue fields)
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: "PUBLISHED_OPEN",
+          mentorId: null,
+        },
+        data: {
+          status: "IN_PROGRESS",
+          mentorId: mentor.id,
+          fulfilledInHouse: false,
+          platformFeeBps: feeBps,
+          mentorBondAmount: requiredBond,
+          claimedAt,
+          heartbeat50DueAt,
+          heartbeat50DoneAt: null,
+          heartbeat50Note: null,
+          heartbeat80DueAt,
+          heartbeat80DoneAt: null,
+          heartbeat80Note: null,
+          deliveredAt: null,
+          deliveryNote: null,
+        },
+      });
+
+      if (claimed.count === 0) {
+        throw new OrderAlreadyClaimedError();
+      }
+
+      // Lock mentor security bond inside the exact same transaction (rolls back order claim on InsufficientBalanceError!)
+      const bondLock = await lockMentorBond(
+        {
+          mentorId: mentor.id,
+          orderId: order.id,
+          bondAmount: requiredBond,
+          referenceCode: order.orderCode,
+        },
+        tx
+      );
+
+      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+      const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
+      const clientAlias = `Khách hàng #${cleanClientCode}`;
+      const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
+        ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
+        : "";
+      const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
+
+      const room = await tx.chatRoom.upsert({
+        where: { orderId: order.id },
+        update: {
+          clientAlias,
+          mentorAlias,
+          isLocked: false,
+        },
+        create: {
+          orderId: order.id,
+          clientAlias,
+          mentorAlias,
+          isLocked: false,
+        },
+      });
+
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: mentor.id,
+          senderRole: "ADMIN_SYSTEM",
+          content: `Phòng trao đổi kín đã mở: ${clientAlias} (sàn đã giữ đủ 100% tiền) & ${mentorAlias} (đã đặt cọc cam kết đúng hẹn ${formatVnd(requiredBond)}). Hai bên trao đổi ẩn danh an toàn tại đây.`,
+        },
+      });
+
+      await tx.publicActivityEvent.create({
+        data: {
+          eventType: "BOND_LOCKED",
+          orderCode: order.orderCode,
+          amountVnd: requiredBond,
+          maskedMessage: `Đơn #${order.orderCode} đã có Chuyên gia #${cleanMentorCode} nhận làm và đặt cọc ${formatVnd(requiredBond)} cam kết đúng hẹn`,
+        },
+      });
+
+      return {
+        orderId: order.id,
+        orderCode: order.orderCode,
+        orderTitle: order.title,
+        orderAmount: order.orderAmount,
+        deadlineAt: order.deadlineAt,
+        clientEmail: client.email,
+        clientNotifyEmail: client.notifyEmail,
+        mentorEmail: mentor.email,
+        mentorNotifyEmail: mentor.notifyEmail,
+        mentorAlias,
+        status: "IN_PROGRESS",
+        mentorBondLocked: bondLock.lockedBond,
+        platformFeeBps: feeBps,
+        heartbeat50DueAt: heartbeat50DueAt.toISOString(),
+        heartbeat80DueAt: heartbeat80DueAt.toISOString(),
+      };
+    });
+
+    try {
+      await Promise.all([
+        sendOrderClaimedClientEmail({
+          clientEmail: txOut.clientEmail,
+          notifyEmail: txOut.clientNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
+        sendOrderAssignedMentorEmail({
+          mentorEmail: txOut.mentorEmail,
+          notifyEmail: txOut.mentorNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          orderAmount: txOut.orderAmount,
+          platformFeeBps: txOut.platformFeeBps,
+          deadlineAt: txOut.deadlineAt,
+          assignedByAdmin: false,
+        }),
+      ]);
+    } catch {
+      // Non-fatal: email provider failure never rolls back a committed order claim
+    }
+
+    return {
+      orderId: txOut.orderId,
+      orderCode: txOut.orderCode,
+      status: txOut.status,
+      mentorBondLocked: txOut.mentorBondLocked,
+      platformFeeBps: txOut.platformFeeBps,
+      heartbeat50DueAt: txOut.heartbeat50DueAt,
+      heartbeat80DueAt: txOut.heartbeat80DueAt,
+    };
+  });
+}
+
+export async function claimOrderInHouseByAdmin(params: {
+  orderId?: string;
+  orderCode?: string;
+  adminId: string;
+}) {
+  const target = await findOrderByIdentifier(prisma, params);
+
+  return withOrderClaimSerialization(target.id, async () => {
+    const txOut = await prisma.$transaction(async (tx) => {
+      const [order, admin, client] = await Promise.all([
+        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
+        tx.user.findUnique({
+          where: { id: params.adminId },
+          include: { mentorProfile: true },
+        }),
+        tx.user.findUniqueOrThrow({
+          where: { id: target.clientId },
+          select: { publicCode: true, email: true, notifyEmail: true },
+        }),
+      ]);
+
+      if (!admin || admin.role !== "ADMIN") {
+        throw new OrderDomainError(
+          "Chỉ Quản trị viên Ban Chuyên Môn mới có quyền nhận đơn nội bộ.",
+          403
+        );
+      }
+
+      if (order.clientId === admin.id) {
+        throw new OrderDomainError(
+          "Không thể nhận nội bộ đơn hàng do chính tài khoản này đăng.",
+          400
+        );
+      }
+
+      if (order.escrowLockedAmount < order.orderAmount) {
+        throw new OrderDomainError(
+          "Đơn hàng chưa đóng đủ 100% tiền ký quỹ, chưa thể nhận thực hiện."
+        );
+      }
+
+      // Ensure In-House Mentor Profile exists on Admin account (#M-001)
+      if (!admin.mentorProfile) {
+        await tx.mentorProfile.create({
+          data: {
+            userId: admin.id,
+            verificationStatus: "VERIFIED",
+            tier: "IN_HOUSE_ADMIN",
+            degreeLevel: "Ban Chuyên Môn",
+            verifiedBadgeLabel: "Ban Chuyên Môn Nội Bộ",
+            specialties: JSON.stringify(["Đa ngành", "Kiểm định học thuật"]),
+            isInHouse: true,
+          },
+        });
+      }
+
+      const claimedAt = new Date();
+      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+        claimedAt,
+        order.deadlineAt
+      );
+
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: { in: ["FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN"] },
+          mentorId: null,
+        },
+        data: {
+          status: "IN_PROGRESS",
+          mentorId: admin.id,
+          fulfilledInHouse: true,
+          platformFeeBps: 0,
+          mentorBondAmount: 0n,
+          mentorBondLocked: false,
+          claimedAt,
+          heartbeat50DueAt,
+          heartbeat50DoneAt: null,
+          heartbeat50Note: null,
+          heartbeat80DueAt,
+          heartbeat80DoneAt: null,
+          heartbeat80Note: null,
+          deliveredAt: null,
+          deliveryNote: null,
+        },
+      });
+
+      if (claimed.count === 0) {
+        throw new OrderAlreadyClaimedError();
+      }
+
+      const rawAdminCode = stripLeadingHashes(admin.publicCode, "M-001");
+      const inHouseCode = rawAdminCode.startsWith("M-")
+        ? rawAdminCode
+        : "M-001";
+      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+      const clientAlias = `Khách hàng #${cleanClientCode}`;
+      const mentorAlias = `Chuyên gia #${inHouseCode} • Ban Chuyên Môn`;
+
+      const room = await tx.chatRoom.upsert({
+        where: { orderId: order.id },
+        update: {
+          clientAlias,
+          mentorAlias,
+          isLocked: false,
+        },
+        create: {
+          orderId: order.id,
+          clientAlias,
+          mentorAlias,
+          isLocked: false,
+        },
+      });
+
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: admin.id,
+          senderRole: "ADMIN_SYSTEM",
+          content: `Đơn #${order.orderCode} đã được tiếp nhận bởi ${mentorAlias}. Toàn bộ quy trình trao đổi và bàn giao tuân thủ bảo mật ẩn danh 2 chiều.`,
+        },
+      });
+
+      await tx.publicActivityEvent.create({
+        data: {
+          eventType: "BOND_LOCKED",
+          orderCode: order.orderCode,
+          amountVnd: order.orderAmount,
+          maskedMessage: `${mentorAlias} vừa nhận hỗ trợ và cam kết đúng hẹn cho đơn #${order.orderCode}`,
+        },
+      });
+
+      return {
+        orderId: order.id,
+        orderCode: order.orderCode,
+        orderTitle: order.title,
+        deadlineAt: order.deadlineAt,
+        clientEmail: client.email,
+        clientNotifyEmail: client.notifyEmail,
+        mentorAlias,
+        heartbeat50DueAt: heartbeat50DueAt.toISOString(),
+        heartbeat80DueAt: heartbeat80DueAt.toISOString(),
+      };
+    });
+
+    try {
+      await sendOrderClaimedClientEmail({
+        clientEmail: txOut.clientEmail,
+        notifyEmail: txOut.clientNotifyEmail,
+        orderId: txOut.orderId,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.orderTitle,
+        mentorAlias: txOut.mentorAlias,
+        deadlineAt: txOut.deadlineAt,
+      });
+    } catch {
+      // Non-fatal: email failure never rolls back an In-House claim
+    }
+
+    return {
+      orderId: txOut.orderId,
+      orderCode: txOut.orderCode,
+      status: "IN_PROGRESS",
+      fulfilledInHouse: true,
+      mentorBondLocked: 0,
+      platformFeeBps: 0,
+      mentorAlias: txOut.mentorAlias,
+      heartbeat50DueAt: txOut.heartbeat50DueAt,
+      heartbeat80DueAt: txOut.heartbeat50DueAt ? txOut.heartbeat80DueAt : txOut.heartbeat80DueAt,
+    };
+  });
+}
+
+export async function assignOrderToMentorByAdmin(params: {
+  orderId?: string;
+  orderCode?: string;
+  mentorUserId: string;
+  adminUserId: string;
+  note?: string;
+}) {
+  const target = await findOrderByIdentifier(prisma, params);
+
+  return withOrderClaimSerialization(target.id, async () => {
+    const txOut = await prisma.$transaction(async (tx) => {
+      const [order, admin, mentor, client] = await Promise.all([
+        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
+        tx.user.findUnique({ where: { id: params.adminUserId } }),
+        tx.user.findUnique({
+          where: { id: params.mentorUserId },
+          include: { mentorProfile: true, wallet: true },
+        }),
+        tx.user.findUniqueOrThrow({
+          where: { id: target.clientId },
+          select: { publicCode: true, email: true, notifyEmail: true },
+        }),
+      ]);
+
+      if (!admin || admin.role !== "ADMIN") {
+        throw new OrderDomainError("Chỉ Admin mới có quyền điều phối gán đơn.", 403);
+      }
+      if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
+        throw new OrderDomainError("Tài khoản được gán không phải Chuyên gia hợp lệ.", 400);
+      }
+      if (mentor.status !== "ACTIVE" || mentor.mentorProfile.verificationStatus !== "VERIFIED") {
+        throw new OrderDomainError(
+          "Chỉ có thể gán đơn cho Chuyên gia đang hoạt động và đã duyệt bằng cấp.",
+          400
+        );
+      }
+      if (order.clientId === mentor.id) {
+        throw new OrderDomainError("Không thể gán đơn cho chính Khách hàng tạo đơn.", 400);
+      }
+      if (
+        !["FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN", "IN_PROGRESS"].includes(
+          order.status
+        )
+      ) {
+        throw new OrderDomainError(
+          `Không thể điều phối gán đơn đang ở trạng thái ${order.status}.`,
+          409
+        );
+      }
+      if (order.escrowLockedAmount < order.orderAmount) {
+        throw new OrderDomainError(
+          "Đơn hàng chưa gửi đủ 100% ngân sách tại sàn, chưa thể gán Chuyên gia."
+        );
+      }
+
+      // If reassigning from a previous unslashed mentor whose bond was locked, release old bond cleanly first
+      if (
+        order.mentorId &&
+        order.mentorId !== mentor.id &&
+        order.mentorBondLocked &&
+        order.mentorBondAmount > 0n
+      ) {
+        const oldMentorWallet = await ensureWallet(tx, order.mentorId);
+        await tx.wallet.update({
+          where: { id: oldMentorWallet.id },
+          data: {
+            lockedMentorBond: { decrement: order.mentorBondAmount },
+            availableBalance: { increment: order.mentorBondAmount },
+          },
+        });
+        await tx.ledgerEntry.create({
+          data: {
+            walletId: oldMentorWallet.id,
+            orderId: order.id,
+            entryType: "RELEASE_MENTOR_BOND",
+            bucket: "AVAILABLE",
+            direction: "CREDIT",
+            amount: order.mentorBondAmount,
+            balanceAfter: oldMentorWallet.availableBalance + order.mentorBondAmount,
+            referenceCode: order.orderCode,
+            note: `Hoàn cọc do Admin điều phối chuyển đơn #${order.orderCode}`,
+          },
+        });
+      }
+
+      const feeBps = getTierFeeBps(
+        mentor.mentorProfile.tier,
+        mentor.mentorProfile.customFeeBps
+      );
+      const requiredBond = calculateRequiredMentorBond(
+        order.orderAmount,
+        mentor.mentorProfile.tier,
+        mentor.mentorProfile.customBondBps
+      );
+
+      const mentorWallet = await ensureWallet(tx, mentor.id);
+      const canLockBond =
+        !(order.mentorId === mentor.id && order.mentorBondLocked) &&
+        mentorWallet.availableBalance >= requiredBond &&
+        requiredBond > 0n;
+
+      const claimedAt = new Date();
+      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+        claimedAt,
+        order.deadlineAt
+      );
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "IN_PROGRESS",
+          mentorId: mentor.id,
+          fulfilledInHouse: false,
+          platformFeeBps: feeBps,
+          mentorBondAmount: canLockBond ? requiredBond : 0n,
+          mentorBondLocked: false,
+          claimedAt,
+          approvalNote: params.note?.trim() || order.approvalNote,
+          heartbeat50DueAt,
+          heartbeat50DoneAt: null,
+          heartbeat50Note: null,
+          heartbeat80DueAt,
+          heartbeat80DoneAt: null,
+          heartbeat80Note: null,
+          deliveredAt: null,
+          deliveryNote: null,
+        },
+      });
+
+      let lockedBondNum = 0;
+      if (canLockBond) {
+        const locked = await lockMentorBond(
+          {
+            mentorId: mentor.id,
+            orderId: order.id,
+            bondAmount: requiredBond,
+            referenceCode: order.orderCode,
+            note: `Đặt cọc cam kết đúng hẹn (Admin điều phối đơn #${order.orderCode})`,
+          },
+          tx
+        );
+        lockedBondNum = locked.lockedBond;
+      }
+
+      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+      const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
+      const clientAlias = `Khách hàng #${cleanClientCode}`;
+      const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
+        ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
+        : "";
+      const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
+
+      const room = await tx.chatRoom.upsert({
+        where: { orderId: order.id },
+        update: { clientAlias, mentorAlias, isLocked: false },
+        create: { orderId: order.id, clientAlias, mentorAlias, isLocked: false },
+      });
+
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: admin.id,
+          senderRole: "ADMIN_SYSTEM",
+          content: `Ban điều phối đã phân công ${mentorAlias} phụ trách đơn #${order.orderCode}.${
+            params.note ? ` Ghi chú: ${params.note.trim()}` : ""
+          }`,
+        },
+      });
+
+      await tx.publicActivityEvent.create({
+        data: {
+          eventType: "BOND_LOCKED",
+          orderCode: order.orderCode,
+          amountVnd: order.orderAmount,
+          maskedMessage: `Đơn #${order.orderCode} đã được điều phối cho Chuyên gia #${cleanMentorCode} thực hiện`,
+        },
+      });
+
+      return {
+        orderId: order.id,
+        orderCode: order.orderCode,
+        orderTitle: order.title,
+        orderAmount: order.orderAmount,
+        deadlineAt: order.deadlineAt,
+        platformFeeBps: feeBps,
+        mentorBondLocked: lockedBondNum,
+        mentorAlias,
+        clientEmail: client.email,
+        clientNotifyEmail: client.notifyEmail,
+        mentorEmail: mentor.email,
+        mentorNotifyEmail: mentor.notifyEmail,
+      };
+    });
+
+    try {
+      await Promise.all([
+        sendOrderClaimedClientEmail({
+          clientEmail: txOut.clientEmail,
+          notifyEmail: txOut.clientNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          mentorAlias: txOut.mentorAlias,
+          deadlineAt: txOut.deadlineAt,
+        }),
+        sendOrderAssignedMentorEmail({
+          mentorEmail: txOut.mentorEmail,
+          notifyEmail: txOut.mentorNotifyEmail,
+          orderId: txOut.orderId,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.orderTitle,
+          orderAmount: txOut.orderAmount,
+          platformFeeBps: txOut.platformFeeBps,
+          deadlineAt: txOut.deadlineAt,
+          assignedByAdmin: true,
+          adminNote: params.note,
+        }),
+      ]);
+    } catch {
+      // Non-fatal
+    }
+
+    return {
+      orderId: txOut.orderId,
+      orderCode: txOut.orderCode,
+      status: "IN_PROGRESS",
+      mentorAlias: txOut.mentorAlias,
+      mentorBondLocked: txOut.mentorBondLocked,
+      platformFeeBps: txOut.platformFeeBps,
+    };
+  });
+}
+
+export async function submitHeartbeatCheckin(params: {
+  orderId?: string;
+  orderCode?: string;
+  actorId: string;
+  stage: 50 | 80 | "50" | "80";
+  note: string;
+}) {
+  const cleanNote = params.note.trim();
+  if (!cleanNote) {
+    throw new OrderDomainError("Vui lòng nhập ghi chú báo cáo tiến độ.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    const actor = await tx.user.findUnique({ where: { id: params.actorId } });
+    const isAuthorized =
+      order.mentorId === params.actorId || actor?.role === "ADMIN";
+
+    if (!isAuthorized) {
+      throw new OrderDomainError("Bạn không phải Chuyên gia phụ trách đơn này.", 403);
+    }
+
+    if (!["IN_PROGRESS", "REVISION_REQUESTED"].includes(order.status)) {
+      throw new OrderDomainError("Đơn hàng không ở trạng thái đang thực hiện.");
+    }
+
+    const stageNum = Number(params.stage);
+    if (stageNum !== 50 && stageNum !== 80) {
+      throw new OrderDomainError("Mốc tiến độ chỉ nhận giá trị 50 hoặc 80.");
+    }
+
+    const now = new Date();
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data:
+        stageNum === 50
+          ? { heartbeat50DoneAt: now, heartbeat50Note: cleanNote }
+          : { heartbeat80DoneAt: now, heartbeat80Note: cleanNote },
+    });
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.actorId,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[BÁO TIẾN ĐỘ ${stageNum}%] ${cleanNote}`,
+        },
+      });
+    }
+
+    return {
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      stage: stageNum,
+      doneAt: now.toISOString(),
+      note: cleanNote,
+    };
+  });
+}
+
+export async function submitDeliverable(params: {
+  orderId?: string;
+  orderCode?: string;
+  actorId: string;
+  deliveryNote?: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    const actor = await tx.user.findUnique({ where: { id: params.actorId } });
+    const isAuthorized =
+      order.mentorId === params.actorId || actor?.role === "ADMIN";
+
+    if (!isAuthorized) {
+      throw new OrderDomainError("Bạn không có quyền nộp bàn giao cho đơn này.", 403);
+    }
+
+    if (
+      ![
+        "IN_PROGRESS",
+        "REVISION_REQUESTED",
+        "SUBMITTED_QA_PENDING",
+        "DELIVERED_AWAITING_CLIENT",
+      ].includes(order.status)
+    ) {
+      throw new OrderDomainError(
+        `Không thể nộp bàn giao khi đơn ở trạng thái ${order.status}.`
+      );
+    }
+
+    const now = new Date();
+    // Ensure FINAL_DELIVERABLE files remain locked until client accepts, while WATERMARKED_PREVIEW stays unlocked
+    await tx.orderFile.updateMany({
+      where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
+      data: { isUnlockedForClient: false },
+    });
+    await tx.orderFile.updateMany({
+      where: { orderId: order.id, fileStage: "WATERMARKED_PREVIEW" },
+      data: { isUnlockedForClient: true },
+    });
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "DELIVERED_AWAITING_CLIENT",
+        deliveredAt: now,
+        deliveryNote:
+          params.deliveryNote?.trim() ||
+          "Đã gửi bài làm hoàn chỉnh (đã tự động xóa tên thật ẩn trong file) kèm Bản xem trước có chữ mờ bảo vệ.",
+        heartbeat50DoneAt: order.heartbeat50DoneAt ?? now,
+        heartbeat80DoneAt: order.heartbeat80DoneAt ?? now,
+      },
+    });
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.actorId,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[ĐÃ GỬI BÀI XEM TRƯỚC] Người nhận bài đã tải lên sản phẩm kèm Bản xem trước (có chữ mờ bảo vệ). Khách hàng vui lòng kiểm tra và bấm "Đồng ý nhận bài" để mở khóa tải file gốc.`,
+        },
+      });
+    }
+
+    return {
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      deliveredAt: now.toISOString(),
+    };
+  });
+}
+
+export async function acceptDeliverable(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    const actor = await tx.user.findUnique({ where: { id: params.clientId } });
+
+    if (order.clientId !== params.clientId && actor?.role !== "ADMIN") {
+      throw new OrderDomainError("Chỉ Khách hàng của đơn mới có quyền nghiệm thu.", 403);
+    }
+
+    if (
+      !["DELIVERED_AWAITING_CLIENT", "COMPLETED_WARRANTY_HOLD", "IN_PROGRESS"].includes(
+        order.status
+      )
+    ) {
+      throw new OrderDomainError(
+        `Đơn hàng ở trạng thái ${order.status}, chưa thể nghiệm thu.`
+      );
+    }
+
+    // Unlock all original clean FINAL_DELIVERABLE files for the Client
+    await tx.orderFile.updateMany({
+      where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
+      data: { isUnlockedForClient: true },
+    });
+
+    const now = new Date();
+    const warrantyEndsAt = new Date(
+      now.getTime() + BRAND_CONFIG.warrantyHours * 60 * 60 * 1000
+    );
+
+    const settlement = await settleCompletedOrder({ orderId: order.id }, tx);
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        acceptedAt: now,
+        warrantyEndsAt,
+      },
+    });
+
+    if (order.mentorId && !order.fulfilledInHouse) {
+      await recalculateMentorReputation(order.mentorId, tx);
+    }
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.clientId,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[ĐÃ HOÀN TẤT] Khách hàng đã đồng ý nhận bài đơn #${order.orderCode}. File gốc đã mở khóa tải xuống và sàn đã chuyển tiền đầy đủ cho người làm.`,
+        },
+      });
+    }
+
+    await tx.publicActivityEvent.create({
+      data: {
+        eventType: "ORDER_COMPLETED",
+        orderCode: order.orderCode,
+        amountVnd: order.orderAmount,
+        maskedMessage: `Đơn #${order.orderCode} vừa hoàn thành đúng hẹn (${formatVnd(order.orderAmount)}) — Khách đã nhận bài và trả tiền`,
+      },
+    });
+
+    return {
+      orderId: order.id,
+      orderCode: order.orderCode,
+      status: "SETTLED",
+      acceptedAt: now.toISOString(),
+      warrantyEndsAt: warrantyEndsAt.toISOString(),
+      settlement,
+    };
+  });
+}
+
+export async function autoAcceptExpiredDeliverables(referenceNow: Date = new Date()) {
+  const cutoff = new Date(
+    referenceNow.getTime() - BRAND_CONFIG.autoAcceptHours * 60 * 60 * 1000
+  );
+  const expiredOrders = await prisma.order.findMany({
+    where: {
+      status: "DELIVERED_AWAITING_CLIENT",
+      deliveredAt: { lt: cutoff },
+    },
+  });
+
+  const settledCodes: string[] = [];
+  for (const ord of expiredOrders) {
+    await acceptDeliverable({ orderId: ord.id, clientId: ord.clientId });
+    settledCodes.push(ord.orderCode);
+  }
+  return { count: settledCodes.length, settledCodes };
+}
+
+export async function requestRevision(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+  reason: string;
+}) {
+  const reason = params.reason.trim();
+  if (!reason) {
+    throw new OrderDomainError("Vui lòng mô tả nội dung cần chỉnh sửa.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.clientId !== params.clientId) {
+      throw new OrderDomainError("Bạn không phải Khách hàng của đơn này.", 403);
+    }
+    if (order.status !== "DELIVERED_AWAITING_CLIENT") {
+      throw new OrderDomainError(
+        "Chỉ có thể yêu cầu chỉnh sửa khi đơn đang chờ nghiệm thu."
+      );
+    }
+
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "REVISION_REQUESTED",
+        revisionCount: { increment: 1 },
+      },
+    });
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.clientId,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[YÊU CẦU CHỈNH SỬA #${updated.revisionCount}] ${reason}`,
+        },
+      });
+    }
+
+    return {
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      revisionCount: updated.revisionCount,
+    };
+  });
+}
+
+export async function openDispute(params: {
+  orderId?: string;
+  orderCode?: string;
+  openedById: string;
+  reason: string;
+}) {
+  const reason = params.reason.trim();
+  if (reason.length < 10) {
+    throw new OrderDomainError("Vui lòng mô tả chi tiết lý do khiếu nại (tối thiểu 10 ký tự).");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    const actor = await tx.user.findUnique({ where: { id: params.openedById } });
+    const isParty =
+      order.clientId === params.openedById ||
+      order.mentorId === params.openedById ||
+      actor?.role === "ADMIN";
+
+    if (!isParty) {
+      throw new OrderDomainError("Bạn không có quyền mở tranh chấp cho đơn này.", 403);
+    }
+
+    if (
+      !["IN_PROGRESS", "DELIVERED_AWAITING_CLIENT", "REVISION_REQUESTED"].includes(
+        order.status
+      )
+    ) {
+      throw new OrderDomainError(
+        `Không thể mở tranh chấp khi đơn ở trạng thái ${order.status}.`
+      );
+    }
+
+    const dispute = await tx.dispute.create({
+      data: {
+        orderId: order.id,
+        openedById: params.openedById,
+        reason,
+        status: "OPEN",
+      },
+    });
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: "DISPUTED",
+      },
+    });
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.openedById,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[ĐÓNG BĂNG TRANH CHẤP] Khiếu nại đã được chuyển lên Hội Đồng Trọng Tài Sàn. Cả hai khoản ký quỹ được phong tỏa an toàn chờ phân xử.`,
+        },
+      });
+    }
+
+    return {
+      disputeId: dispute.id,
+      orderId: order.id,
+      orderCode: order.orderCode,
+      status: "DISPUTED",
+      createdAt: dispute.createdAt.toISOString(),
+    };
+  });
+}
+
+export async function resolveDisputeByAdmin(params: {
+  disputeId: string;
+  adminId: string;
+  resolution: "REFUND_CLIENT" | "PAY_MENTOR" | "SPLIT";
+  slashBond?: boolean;
+  clientRefundAmount?: number;
+  resolutionNote: string;
+}) {
+  const note = params.resolutionNote.trim() || "Phán quyết của Ban Trọng Tài Sàn";
+
+  return prisma.$transaction(async (tx) => {
+    const dispute = await tx.dispute.findUnique({
+      where: { id: params.disputeId },
+      include: { order: true },
+    });
+
+    if (!dispute) {
+      throw new OrderDomainError("Không tìm thấy hồ sơ tranh chấp.", 404);
+    }
+    if (dispute.status !== "OPEN") {
+      throw new OrderDomainError("Tranh chấp này đã được phân xử trước đó.");
+    }
+
+    const order = dispute.order;
+    const now = new Date();
+
+    if (params.resolution === "REFUND_CLIENT") {
+      let bondSlashed = false;
+      if (params.slashBond && order.mentorId && order.mentorBondLocked && order.mentorBondAmount > 0n) {
+        await slashMentorBond(
+          {
+            orderId: order.id,
+            clientCompensationBps: 5000,
+            refundClientOrder: true,
+            reason: note,
+          },
+          tx
+        );
+        bondSlashed = true;
+      } else {
+        // Return mentor bond unslashed if locked, then refund client 100%
+        if (order.mentorId && order.mentorBondLocked && order.mentorBondAmount > 0n) {
+          const mentorWallet = await ensureWallet(tx, order.mentorId);
+          await tx.wallet.update({
+            where: { id: mentorWallet.id },
+            data: {
+              lockedMentorBond: { decrement: order.mentorBondAmount },
+              availableBalance: { increment: order.mentorBondAmount },
+            },
+          });
+          await tx.ledgerEntry.create({
+            data: {
+              walletId: mentorWallet.id,
+              orderId: order.id,
+              entryType: "RELEASE_MENTOR_BOND",
+              bucket: "AVAILABLE",
+              direction: "CREDIT",
+              amount: order.mentorBondAmount,
+              balanceAfter: mentorWallet.availableBalance + order.mentorBondAmount,
+              referenceCode: order.orderCode,
+              note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài đơn #${order.orderCode}`,
+            },
+          });
+        }
+        if (order.escrowLockedAmount > 0n) {
+          await refundClientOrderEscrow({ orderId: order.id, reason: note }, tx);
+        }
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "CANCELLED_REFUNDED",
+            mentorBondLocked: false,
+          },
+        });
+      }
+
+      const updatedDispute = await tx.dispute.update({
+        where: { id: dispute.id },
+        data: {
+          status: "RESOLVED_REFUND_CLIENT",
+          resolutionNote: note,
+          clientRefundAmount: order.orderAmount,
+          mentorPayoutAmount: 0n,
+          bondSlashed,
+          resolvedBy: params.adminId,
+          resolvedAt: now,
+        },
+      });
+
+      return {
+        disputeId: updatedDispute.id,
+        status: updatedDispute.status,
+        orderCode: order.orderCode,
+        bondSlashed,
+      };
+    }
+
+    if (params.resolution === "PAY_MENTOR") {
+      await tx.orderFile.updateMany({
+        where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
+        data: { isUnlockedForClient: true },
+      });
+
+      const settlement = await settleCompletedOrder({ orderId: order.id }, tx);
+      if (order.mentorId && !order.fulfilledInHouse) {
+        await recalculateMentorReputation(order.mentorId, tx);
+      }
+      const updatedDispute = await tx.dispute.update({
+        where: { id: dispute.id },
+        data: {
+          status: "RESOLVED_PAY_MENTOR",
+          resolutionNote: note,
+          clientRefundAmount: 0n,
+          mentorPayoutAmount: BigInt(settlement.mentorPayout),
+          bondSlashed: false,
+          resolvedBy: params.adminId,
+          resolvedAt: now,
+        },
+      });
+
+      return {
+        disputeId: updatedDispute.id,
+        status: updatedDispute.status,
+        orderCode: order.orderCode,
+        settlement,
+      };
+    }
+
+    // SPLIT resolution
+    const totalEscrow = order.escrowLockedAmount > 0n ? order.escrowLockedAmount : order.orderAmount;
+    if (
+      params.clientRefundAmount !== undefined &&
+      (typeof params.clientRefundAmount !== "number" ||
+        !Number.isFinite(params.clientRefundAmount))
+    ) {
+      throw new OrderDomainError("Số tiền hoàn chia tách không hợp lệ.", 400);
+    }
+    const clientRefundBig =
+      params.clientRefundAmount !== undefined
+        ? BigInt(Math.round(params.clientRefundAmount))
+        : totalEscrow / 2n;
+
+    if (clientRefundBig < 0n || clientRefundBig > totalEscrow) {
+      throw new OrderDomainError("Số tiền hoàn chia tách không hợp lệ.");
+    }
+
+    const remainderForMentorSide = totalEscrow - clientRefundBig;
+    if (clientRefundBig > 0n) {
+      await refundClientOrderEscrow(
+        {
+          orderId: order.id,
+          refundAmount: clientRefundBig,
+          reason: `Hoàn tiền một phần theo phán quyết trọng tài: ${note}`,
+        },
+        tx
+      );
+    }
+
+    let mentorNetPayout = 0n;
+    let splitBondSlashed = false;
+    if (remainderForMentorSide > 0n) {
+      const settlement = await settleCompletedOrder({ orderId: order.id }, tx);
+      mentorNetPayout = BigInt(settlement.mentorPayout);
+      if (order.mentorId && !order.fulfilledInHouse) {
+        await recalculateMentorReputation(order.mentorId, tx);
+      }
+    } else {
+      // 100% of client escrow was refunded in SPLIT; handle Mentor's locked bond cleanly!
+      if (
+        params.slashBond &&
+        order.mentorId &&
+        order.mentorBondLocked &&
+        order.mentorBondAmount > 0n
+      ) {
+        await slashMentorBond(
+          {
+            orderId: order.id,
+            clientCompensationBps: 5000,
+            refundClientOrder: false,
+            reason: note,
+          },
+          tx
+        );
+        splitBondSlashed = true;
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "CANCELLED_REFUNDED",
+            mentorBondAmount: 0n,
+            mentorBondLocked: false,
+          },
+        });
+      } else {
+        if (
+          order.mentorId &&
+          order.mentorBondLocked &&
+          order.mentorBondAmount > 0n
+        ) {
+          const mentorWallet = await ensureWallet(tx, order.mentorId);
+          await tx.wallet.update({
+            where: { id: mentorWallet.id },
+            data: {
+              lockedMentorBond: { decrement: order.mentorBondAmount },
+              availableBalance: { increment: order.mentorBondAmount },
+            },
+          });
+          await tx.ledgerEntry.create({
+            data: {
+              walletId: mentorWallet.id,
+              orderId: order.id,
+              entryType: "RELEASE_MENTOR_BOND",
+              bucket: "AVAILABLE",
+              direction: "CREDIT",
+              amount: order.mentorBondAmount,
+              balanceAfter:
+                mentorWallet.availableBalance + order.mentorBondAmount,
+              referenceCode: order.orderCode,
+              note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài SPLIT đơn #${order.orderCode}`,
+            },
+          });
+        }
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "CANCELLED_REFUNDED",
+            mentorBondLocked: false,
+          },
+        });
+      }
+    }
+
+    await tx.orderFile.updateMany({
+      where: { orderId: order.id, fileStage: "FINAL_DELIVERABLE" },
+      data: { isUnlockedForClient: true },
+    });
+
+    const updatedDispute = await tx.dispute.update({
+      where: { id: dispute.id },
+      data: {
+        status: "RESOLVED_SPLIT",
+        resolutionNote: note,
+        clientRefundAmount: clientRefundBig,
+        mentorPayoutAmount: mentorNetPayout,
+        bondSlashed: splitBondSlashed,
+        resolvedBy: params.adminId,
+        resolvedAt: now,
+      },
+    });
+
+    return {
+      disputeId: updatedDispute.id,
+      status: updatedDispute.status,
+      orderCode: order.orderCode,
+      clientRefundAmount: toSafeVndNumber(clientRefundBig),
+      mentorPayoutAmount: toSafeVndNumber(mentorNetPayout),
+    };
+  });
+}
+
+export async function submitOrderReview(params: {
+  orderId?: string;
+  orderCode?: string;
+  reviewerId: string;
+  stars: number;
+  qualityScore?: number;
+  timelinessScore?: number;
+  publicComment: string;
+}) {
+  if (typeof params.stars !== "number" || !Number.isFinite(params.stars)) {
+    throw new OrderDomainError("Điểm đánh giá sao không phải số hợp lệ.", 400);
+  }
+  const stars = Math.round(params.stars);
+  if (stars < 1 || stars > 5) {
+    throw new OrderDomainError("Điểm đánh giá sao phải từ 1 đến 5.");
+  }
+  if (
+    params.qualityScore !== undefined &&
+    (typeof params.qualityScore !== "number" || !Number.isFinite(params.qualityScore))
+  ) {
+    throw new OrderDomainError("Điểm chất lượng không hợp lệ.", 400);
+  }
+  if (
+    params.timelinessScore !== undefined &&
+    (typeof params.timelinessScore !== "number" ||
+      !Number.isFinite(params.timelinessScore))
+  ) {
+    throw new OrderDomainError("Điểm đúng hạn không hợp lệ.", 400);
+  }
+  const comment = (params.publicComment ?? "").trim();
+  if (comment.length < 5) {
+    throw new OrderDomainError("Nhận xét đánh giá phải có ít nhất 5 ký tự.");
+  }
+  if (comment.length > 2000) {
+    throw new OrderDomainError("Nhận xét đánh giá không được vượt quá 2.000 ký tự.");
+  }
+  assertOrderTextNoContactLeak(comment, "Nhận xét đánh giá công khai", true);
+
+  return prisma.$transaction(async (tx) => {
+    const order = await findOrderByIdentifier(tx, params);
+    if (order.clientId !== params.reviewerId) {
+      throw new OrderDomainError("Chỉ Khách hàng của đơn mới có quyền gửi đánh giá.", 403);
+    }
+    if (order.status !== "SETTLED") {
+      throw new OrderDomainError("Chỉ có thể đánh giá sau khi đơn hàng đã nghiệm thu hoàn tất.");
+    }
+    if (!order.mentorId) {
+      throw new OrderDomainError("Đơn hàng không có Chuyên gia để đánh giá.");
+    }
+
+    const existing = await tx.orderReview.findUnique({
+      where: { orderId: order.id },
+    });
+    if (existing) {
+      throw new OrderDomainError("Đơn hàng này đã được đánh giá trước đó.", 409);
+    }
+
+    const review = await tx.orderReview.create({
+      data: {
+        orderId: order.id,
+        reviewerId: params.reviewerId,
+        mentorId: order.mentorId,
+        stars,
+        qualityScore: params.qualityScore ?? stars,
+        timelinessScore: params.timelinessScore ?? stars,
+        publicComment: comment,
+      },
+    });
+
+    if (!order.fulfilledInHouse) {
+      await recalculateMentorReputation(order.mentorId, tx);
+    }
+
+    const mentorUser = await tx.user.findUnique({
+      where: { id: order.mentorId },
+      select: { publicCode: true },
+    });
+    const rawMentorCode = stripLeadingHashes(mentorUser?.publicCode, "M-001");
+    const maskedMentorCode = order.fulfilledInHouse
+      ? "M-001"
+      : rawMentorCode;
+
+    await tx.publicActivityEvent.create({
+      data: {
+        eventType: "ORDER_COMPLETED",
+        orderCode: order.orderCode,
+        amountVnd: order.orderAmount,
+        maskedMessage: `Chuyên gia #${maskedMentorCode} vừa hoàn thành bài đúng hẹn (#${order.orderCode}) — Khách đánh giá ${stars}.0★`,
+      },
+    });
+
+    return {
+      id: review.id,
+      orderCode: order.orderCode,
+      stars: review.stars,
+      qualityScore: review.qualityScore,
+      timelinessScore: review.timelinessScore,
+      publicComment: review.publicComment,
+      createdAt: review.createdAt.toISOString(),
+    };
+  });
+}
+
+export const claimOrder = claimOrderAsMentor;
+export const claimOrderByAdminInHouse = claimOrderInHouseByAdmin;

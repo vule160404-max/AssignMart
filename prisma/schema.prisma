@@ -1,0 +1,387 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String              @id @default(cuid())
+  email              String              @unique
+  passwordHash       String
+  role               String              @default("CLIENT") // CLIENT | MENTOR | ADMIN
+  status             String              @default("ACTIVE") // ACTIVE | SUSPENDED | BANNED
+  publicCode              String              @unique // K-xxxx | M-xxxx
+  phone                   String?
+  googleId                String?             @unique
+  emailVerified           Boolean             @default(false)
+  avatarUrl               String?
+  notifyEmail             Boolean             @default(true)
+  savedBankCode           String?
+  savedBankBin            String?
+  savedBankName           String?
+  savedBankAccountNo      String?
+  savedBankAccountHolder  String?
+  onboardingCompleted     Boolean             @default(true)
+  chatMutedUntil          DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  mentorProfile      MentorProfile?
+  kycDocuments       MentorKycDocument[]
+  wallet             Wallet?
+  clientOrders       Order[]             @relation("ClientOrders")
+  mentorOrders       Order[]             @relation("MentorOrders")
+  paymentIntents     PaymentIntent[]
+  withdrawalRequests WithdrawalRequest[]
+  reviewsGiven       OrderReview[]       @relation("ReviewsGiven")
+  reviewsReceived    OrderReview[]       @relation("ReviewsReceived")
+  openedDisputes     Dispute[]           @relation("OpenedDisputes")
+  chatMessages       ChatMessage[]
+  dlpIncidents       DlpIncident[]
+}
+
+model MentorProfile {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  username             String?  @unique
+  verificationStatus   String   @default("PENDING") // PENDING | VERIFIED | REJECTED
+  tier                 String   @default("TIER_1_NOVICE") // TIER_1_NOVICE | TIER_2_VERIFIED | TIER_3_ELITE | IN_HOUSE_ADMIN
+  degreeLevel          String   @default("Cử nhân")
+  verifiedBadgeLabel   String   @default("")
+  bio                  String   @default("")
+  specialties          String   @default("[]") // JSON array of specialty strings
+  completedOrdersCount Int      @default(0)
+  onTimeRate           Float    @default(100)
+  avgRating            Float    @default(5.0)
+  reputationScore      Int      @default(100)
+  customFeeBps         Int?
+  customBondBps        Int?
+  isInHouse            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model MentorKycDocument {
+  id                String    @id @default(cuid())
+  mentorId          String
+  mentor            User      @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+  docType           String    // ID_CARD | DEGREE | TRANSCRIPT | SAMPLE_WORK
+  privateStorageKey String
+  note              String    @default("")
+  idNumberHash      String?
+  status            String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedBy        String?
+  reviewNote        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime  @default(now())
+}
+
+model Wallet {
+  id                 String        @id @default(cuid())
+  userId             String        @unique
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  availableBalance   BigInt        @default(0)
+  lockedClientEscrow BigInt        @default(0)
+  lockedMentorBond   BigInt        @default(0)
+  pendingClearance   BigInt        @default(0)
+  updatedAt          DateTime      @updatedAt
+
+  ledgerEntries      LedgerEntry[]
+}
+
+model LedgerEntry {
+  id            String   @id @default(cuid())
+  walletId      String?
+  wallet        Wallet?  @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  orderId       String?
+  order         Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  entryType     String   // DEPOSIT_WEBHOOK | LOCK_ORDER_ESCROW | REFUND_ORDER_ESCROW | LOCK_MENTOR_BOND | RELEASE_MENTOR_BOND | SLASH_MENTOR_BOND | PAYOUT_EARNING | PLATFORM_FEE | IN_HOUSE_REVENUE | INCIDENT_FUND | COMPENSATION_CREDIT | WITHDRAWAL | WITHDRAWAL_REFUND
+  bucket        String   @default("AVAILABLE") // AVAILABLE | CLIENT_ESCROW | MENTOR_BOND | PLATFORM_FEE | IN_HOUSE_REVENUE | INCIDENT_FUND
+  direction     String   @default("CREDIT") // CREDIT | DEBIT
+  amount        BigInt
+  balanceAfter  BigInt   @default(0)
+  referenceCode  String?
+  idempotencyKey String?  @unique
+  note           String?
+  createdAt     DateTime @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([orderId])
+  @@index([entryType])
+}
+
+model PaymentIntent {
+  id             String               @id @default(cuid())
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId        String?
+  order          Order?               @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paymentCode    String               @unique
+  purpose        String               // FUND_ORDER | BOOST_ORDER | TOPUP_WALLET
+  expectedAmount BigInt
+  receivedAmount BigInt               @default(0)
+  status         String               @default("PENDING") // PENDING | COMPLETED | PARTIAL | EXPIRED
+  expiresAt      DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  transactions   PaymentTransaction[]
+}
+
+model PaymentTransaction {
+  id               String         @id @default(cuid())
+  externalTxId     String         @unique
+  paymentIntentId  String?
+  paymentIntent    PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+  orderId          String?
+  amount           BigInt
+  rawDescription   String
+  extractedCode    String?
+  bankCode         String?
+  matchStatus      String         // MATCHED | OVERPAID | UNDERPAID | UNMATCHED
+  rawPayload       String         @default("{}")
+  paidAt           DateTime       @default(now())
+  processedAt      DateTime       @default(now())
+  matchedByAdminId String?
+}
+
+model WithdrawalRequest {
+  id                      String    @id @default(cuid())
+  withdrawalCode          String?   @unique
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount                  BigInt
+  bankCode                String?
+  bankBin                 String?
+  bankName                String
+  bankAccountNoEncrypted  String
+  bankAccountHolder       String
+  status                  String    @default("PENDING") // PENDING | APPROVED_PAID | REJECTED
+  integrityHmac           String?
+  reconciledBalanceBefore Int?
+  telegramSent            Boolean   @default(false)
+  telegramError           String?
+  note                    String?
+  processedBy             String?
+  processedAt             DateTime?
+  createdAt               DateTime  @default(now())
+}
+
+model Category {
+  id              String           @id @default(cuid())
+  slug            String           @unique
+  name            String
+  description     String           @default("")
+  sortOrder       Int              @default(0)
+  icon            String           @default("BookOpen")
+  orders          Order[]
+  libraryArticles LibraryArticle[]
+}
+
+model Order {
+  id                  String          @id @default(cuid())
+  orderCode           String          @unique
+  paymentCode         String          @unique
+  clientId            String
+  client              User            @relation("ClientOrders", fields: [clientId], references: [id])
+  mentorId            String?
+  mentor              User?           @relation("MentorOrders", fields: [mentorId], references: [id])
+  fulfilledInHouse    Boolean         @default(false)
+  categoryId          String
+  category            Category        @relation(fields: [categoryId], references: [id])
+  academicLevel       String          @default("UNDERGRAD") // UNDERGRAD | MASTER | DOCTORAL | OTHER
+  title               String
+  publicSummary       String
+  privateInstructions String
+  orderAmount         BigInt
+  escrowLockedAmount  BigInt          @default(0)
+  platformFeeBps      Int             @default(2000)
+  mentorBondAmount    BigInt          @default(0)
+  mentorBondLocked    Boolean         @default(false)
+  status              String          @default("DRAFT_UNPAID")
+  approvalNote        String?
+  viewsCount          Int             @default(1)
+  deadlineAt          DateTime
+  claimedAt           DateTime?
+  heartbeat50DueAt    DateTime?
+  heartbeat50DoneAt   DateTime?
+  heartbeat50Note     String?
+  heartbeat80DueAt    DateTime?
+  heartbeat80DoneAt   DateTime?
+  heartbeat80Note     String?
+  deliveredAt         DateTime?
+  deliveryNote        String?
+  revisionCount       Int             @default(0)
+  acceptedAt          DateTime?
+  warrantyEndsAt      DateTime?
+  settledAt           DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  files               OrderFile[]
+  review              OrderReview?
+  disputes            Dispute[]
+  chatRoom            ChatRoom?
+  dlpIncidents        DlpIncident[]
+  paymentIntents      PaymentIntent[]
+  ledgerEntries       LedgerEntry[]
+
+  @@index([status, createdAt])
+  @@index([categoryId, status])
+  @@index([clientId])
+  @@index([mentorId])
+}
+
+model OrderFile {
+  id                  String        @id @default(cuid())
+  orderId             String
+  order               Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  uploadedById        String?
+  uploadedByRole      String        // CLIENT | MENTOR | ADMIN
+  fileStage           String        // PROMPT_ATTACHMENT | HEARTBEAT_PROOF | FINAL_DELIVERABLE | WATERMARKED_PREVIEW | CHAT_ATTACHMENT
+  sanitizedFilename   String
+  storageKey          String
+  mimeType            String
+  byteSize            Int
+  metadataStripped    Boolean       @default(false)
+  isUnlockedForClient Boolean       @default(false)
+  sourceDeliverableId String?
+  createdAt           DateTime      @default(now())
+
+  chatMessages        ChatMessage[]
+}
+
+model OrderReview {
+  id              String   @id @default(cuid())
+  orderId         String   @unique
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewerId      String
+  reviewer        User     @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  mentorId        String
+  mentor          User     @relation("ReviewsReceived", fields: [mentorId], references: [id])
+  stars           Int
+  qualityScore    Int      @default(5)
+  timelinessScore Int      @default(5)
+  publicComment   String
+  createdAt       DateTime @default(now())
+}
+
+model Dispute {
+  id                 String    @id @default(cuid())
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  openedById         String
+  openedBy           User      @relation("OpenedDisputes", fields: [openedById], references: [id])
+  reason             String
+  status             String    @default("OPEN") // OPEN | RESOLVED_REFUND_CLIENT | RESOLVED_PAY_MENTOR | RESOLVED_SPLIT
+  resolutionNote     String?
+  clientRefundAmount BigInt    @default(0)
+  mentorPayoutAmount BigInt    @default(0)
+  bondSlashed        Boolean   @default(false)
+  resolvedBy         String?
+  resolvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+}
+
+model ChatRoom {
+  id           String        @id @default(cuid())
+  orderId      String        @unique
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  clientAlias  String
+  mentorAlias  String
+  isLocked     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+
+  messages     ChatMessage[]
+  dlpIncidents DlpIncident[]
+}
+
+model ChatMessage {
+  id               String     @id @default(cuid())
+  roomId           String
+  room             ChatRoom   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId         String
+  sender           User       @relation(fields: [senderId], references: [id])
+  senderRole       String     // CLIENT | MENTOR | ADMIN_SYSTEM
+  content          String
+  attachmentFileId String?
+  attachmentFile   OrderFile? @relation(fields: [attachmentFileId], references: [id], onDelete: SetNull)
+  createdAt        DateTime   @default(now())
+
+  @@index([roomId, createdAt])
+}
+
+model DlpIncident {
+  id                String    @id @default(cuid())
+  roomId            String?
+  room              ChatRoom? @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  orderId           String?
+  order             Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  offenderUserId    String
+  offender          User      @relation(fields: [offenderUserId], references: [id], onDelete: Cascade)
+  rawBlockedContent String
+  normalizedSample  String    @default("")
+  matchedRule       String    // PHONE | EMAIL | SOCIAL_HANDLE | EXTERNAL_LINK | BANK_OFFPLATFORM | QR_IMAGE
+  strikeNumber      Int       @default(1)
+  reviewedByAdmin   Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+
+  @@index([offenderUserId, createdAt])
+}
+
+model PublicActivityEvent {
+  id            String   @id @default(cuid())
+  eventType     String   // ORDER_FUNDED | ORDER_PUBLISHED | ORDER_COMPLETED | MENTOR_VERIFIED | BOND_LOCKED
+  maskedMessage String
+  orderCode     String?
+  amountVnd     BigInt?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model LibraryArticle {
+  id              String    @id @default(cuid())
+  slug            String    @unique
+  title           String
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryName    String
+  academicLevel   String    @default("ALL")
+  summary         String
+  contentMarkdown String
+  toolTags        String    @default("[]") // JSON array
+  readingMinutes  Int       @default(8)
+  viewsCount      Int       @default(120)
+  publishedAt     DateTime  @default(now())
+}
+
+model SystemSetting {
+  key         String   @id
+  value       String
+  description String   @default("")
+  updatedAt   DateTime @updatedAt
+}
+
+model NotificationLog {
+  id                  String   @id @default(cuid())
+  channel             String
+  eventType           String
+  recipient           String
+  subject             String?
+  bodyPreview         String
+  status              String
+  provider            String
+  errorMessage        String?
+  relatedOrderId      String?
+  relatedWithdrawalId String?
+  createdAt           DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([relatedOrderId])
+  @@index([relatedWithdrawalId])
+}

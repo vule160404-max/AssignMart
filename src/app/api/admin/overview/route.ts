@@ -1,0 +1,312 @@
+import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { toSafeVndNumber } from "@/lib/codes";
+import { getPlatformLedgerSummary } from "@/modules/ledger/escrow.service";
+import { verifyWithdrawalIntegrity } from "@/modules/ledger/wallet.service";
+import { buildPayoutQrForWithdrawal } from "@/modules/payments/pay-personal-client";
+import { scanOverdueHeartbeats } from "@/modules/orders/heartbeat.service";
+import { apiErrorResponse } from "@/components/portal/api-error";
+
+export async function GET() {
+  try {
+    await requireRole(["ADMIN"]);
+
+    const [
+      ledgerSummary,
+      pendingOrders,
+      openOrders,
+      activeOrders,
+      overdueHeartbeats,
+      mentors,
+      dlpIncidents,
+      disputes,
+      unmatchedPayments,
+      pendingWithdrawals,
+      recentNotifications,
+    ] = await Promise.all([
+      getPlatformLedgerSummary(),
+      prisma.order.findMany({
+        where: { status: "FUNDED_PENDING_APPROVAL" },
+        include: {
+          category: true,
+          client: { select: { publicCode: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.order.findMany({
+        where: { status: "PUBLISHED_OPEN", mentorId: null },
+        include: {
+          category: true,
+          client: { select: { publicCode: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.order.findMany({
+        where: {
+          status: {
+            in: [
+              "IN_PROGRESS",
+              "DELIVERED_AWAITING_CLIENT",
+              "REVISION_REQUESTED",
+              "DISPUTED",
+            ],
+          },
+        },
+        include: {
+          category: true,
+          client: { select: { publicCode: true } },
+          mentor: { select: { publicCode: true } },
+        },
+        orderBy: { deadlineAt: "asc" },
+      }),
+      scanOverdueHeartbeats(),
+      prisma.user.findMany({
+        where: { role: "MENTOR" },
+        include: {
+          mentorProfile: true,
+          kycDocuments: {
+            orderBy: { createdAt: "desc" },
+            take: 3,
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.dlpIncident.findMany({
+        include: {
+          order: { select: { orderCode: true } },
+          offender: { select: { publicCode: true, role: true, chatMutedUntil: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.dispute.findMany({
+        include: {
+          order: {
+            select: {
+              id: true,
+              orderCode: true,
+              title: true,
+              orderAmount: true,
+              mentorBondAmount: true,
+              mentorBondLocked: true,
+              client: { select: { publicCode: true } },
+              mentor: { select: { publicCode: true } },
+            },
+          },
+          openedBy: { select: { publicCode: true, role: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+      prisma.paymentTransaction.findMany({
+        where: { matchStatus: "UNMATCHED" },
+        orderBy: { processedAt: "desc" },
+        take: 30,
+      }),
+      prisma.withdrawalRequest.findMany({
+        where: { status: "PENDING" },
+        include: {
+          user: { select: { publicCode: true, role: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.notificationLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+    ]);
+
+    const verifiedMentorsList = mentors
+      .filter(
+        (m) =>
+          m.status === "ACTIVE" &&
+          m.mentorProfile?.verificationStatus === "VERIFIED"
+      )
+      .map((m) => ({
+        userId: m.id,
+        publicCode: m.publicCode,
+        username: m.mentorProfile?.username ?? null,
+        degreeLevel: m.mentorProfile?.degreeLevel ?? "",
+        tier: m.mentorProfile?.tier ?? "TIER_1_NOVICE",
+        verifiedBadgeLabel: m.mentorProfile?.verifiedBadgeLabel ?? "",
+        completedOrdersCount: m.mentorProfile?.completedOrdersCount ?? 0,
+        avgRating: m.mentorProfile?.avgRating ?? 5,
+      }));
+
+    return NextResponse.json({
+      ok: true,
+      ledgerSummary,
+      pendingOrders: pendingOrders.map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        paymentCode: o.paymentCode,
+        title: o.title,
+        publicSummary: o.publicSummary,
+        privateInstructions: o.privateInstructions,
+        categoryName: o.category.name,
+        academicLevel: o.academicLevel,
+        clientAlias: `Khách #${o.client.publicCode}`,
+        orderAmount: toSafeVndNumber(o.orderAmount),
+        escrowLockedAmount: toSafeVndNumber(o.escrowLockedAmount),
+        deadlineAt: o.deadlineAt.toISOString(),
+        createdAt: o.createdAt.toISOString(),
+      })),
+      openOrders: openOrders.map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        title: o.title,
+        categoryName: o.category.name,
+        academicLevel: o.academicLevel,
+        clientAlias: `Khách #${o.client.publicCode}`,
+        orderAmount: toSafeVndNumber(o.orderAmount),
+        mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
+        deadlineAt: o.deadlineAt.toISOString(),
+      })),
+      activeOrders: activeOrders.map((o) => ({
+        id: o.id,
+        orderCode: o.orderCode,
+        title: o.title,
+        status: o.status,
+        categoryName: o.category.name,
+        clientAlias: `Khách #${o.client.publicCode.replace(/^#+/, "")}`,
+        mentorAlias: o.fulfilledInHouse
+          ? `Chuyên gia #${o.mentor?.publicCode?.replace(/^#+/, "").startsWith("M-") ? o.mentor.publicCode.replace(/^#+/, "") : "M-001"} • Ban Chuyên Môn`
+          : o.mentor
+            ? `Chuyên gia #${o.mentor.publicCode.replace(/^#+/, "")}`
+            : null,
+        fulfilledInHouse: o.fulfilledInHouse,
+        orderAmount: toSafeVndNumber(o.orderAmount),
+        mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
+        mentorBondLocked: o.mentorBondLocked,
+        heartbeat50DoneAt: o.heartbeat50DoneAt?.toISOString() ?? null,
+        heartbeat80DoneAt: o.heartbeat80DoneAt?.toISOString() ?? null,
+        deadlineAt: o.deadlineAt.toISOString(),
+      })),
+      overdueHeartbeats,
+      mentors: mentors.map((m) => ({
+        userId: m.id,
+        publicCode: m.publicCode,
+        username: m.mentorProfile?.username ?? null,
+        verificationStatus: m.mentorProfile?.verificationStatus ?? "PENDING",
+        tier: m.mentorProfile?.tier ?? "TIER_1_NOVICE",
+        degreeLevel: m.mentorProfile?.degreeLevel ?? "",
+        verifiedBadgeLabel: m.mentorProfile?.verifiedBadgeLabel ?? "",
+        bio: m.mentorProfile?.bio ?? "",
+        specialties: (() => {
+          try {
+            return JSON.parse(m.mentorProfile?.specialties ?? "[]");
+          } catch {
+            return [];
+          }
+        })(),
+        completedOrdersCount: m.mentorProfile?.completedOrdersCount ?? 0,
+        reputationScore: m.mentorProfile?.reputationScore ?? 100,
+        documents: m.kycDocuments.map((d) => ({
+          id: d.id,
+          docType: d.docType,
+          note: d.note,
+          status: d.status,
+          createdAt: d.createdAt.toISOString(),
+        })),
+      })),
+      dlpIncidents: dlpIncidents.map((inc) => ({
+        id: inc.id,
+        orderCode: inc.order?.orderCode ?? "N/A",
+        offenderAlias: `${inc.offender.role === "MENTOR" ? "Chuyên gia" : "Khách"} #${inc.offender.publicCode}`,
+        matchedRule: inc.matchedRule,
+        rawBlockedContent: inc.rawBlockedContent,
+        normalizedSample: inc.normalizedSample,
+        strikeNumber: inc.strikeNumber,
+        isCurrentlyMuted: Boolean(
+          inc.offender.chatMutedUntil && inc.offender.chatMutedUntil > new Date()
+        ),
+        createdAt: inc.createdAt.toISOString(),
+      })),
+      disputes: disputes.map((d) => ({
+        id: d.id,
+        orderId: d.order.id,
+        orderCode: d.order.orderCode,
+        orderTitle: d.order.title,
+        orderAmount: toSafeVndNumber(d.order.orderAmount),
+        mentorBondAmount: toSafeVndNumber(d.order.mentorBondAmount),
+        mentorBondLocked: d.order.mentorBondLocked,
+        clientAlias: `Khách #${d.order.client.publicCode.replace(/^#+/, "")}`,
+        mentorAlias: d.order.mentor
+          ? `Chuyên gia #${d.order.mentor.publicCode.replace(/^#+/, "")}`
+          : "N/A",
+        openedByAlias: `${
+          d.openedBy.role === "MENTOR"
+            ? "Chuyên gia"
+            : d.openedBy.role === "ADMIN"
+              ? "Admin"
+              : "Khách"
+        } #${d.openedBy.publicCode.replace(/^#+/, "")}`,
+        reason: d.reason,
+        status: d.status,
+        resolutionNote: d.resolutionNote,
+        clientRefundAmount: toSafeVndNumber(d.clientRefundAmount),
+        mentorPayoutAmount: toSafeVndNumber(d.mentorPayoutAmount),
+        bondSlashed: d.bondSlashed,
+        createdAt: d.createdAt.toISOString(),
+      })),
+      unmatchedPayments: unmatchedPayments.map((tx) => ({
+        id: tx.id,
+        externalTxId: tx.externalTxId,
+        amount: toSafeVndNumber(tx.amount),
+        rawDescription: tx.rawDescription,
+        extractedCode: tx.extractedCode,
+        bankCode: tx.bankCode,
+        paidAt: tx.paidAt.toISOString(),
+      })),
+      pendingWithdrawals: pendingWithdrawals.map((w) => {
+        const amountNum = toSafeVndNumber(w.amount);
+        const addInfo = w.withdrawalCode
+          ? `HOAN TIEN ${w.withdrawalCode}`
+          : `HOAN TIEN ${w.id.slice(-8).toUpperCase()}`;
+        let payoutQrUrl: string | null = null;
+        try {
+          payoutQrUrl = buildPayoutQrForWithdrawal({
+            bankCode: w.bankCode,
+            bankBin: w.bankBin,
+            bankName: w.bankName,
+            accountNumber: w.bankAccountNoEncrypted,
+            accountHolder: w.bankAccountHolder,
+            amount: amountNum,
+            addInfo,
+          }).qrImageUrl;
+        } catch {
+          payoutQrUrl = null;
+        }
+
+        return {
+          id: w.id,
+          withdrawalCode: w.withdrawalCode ?? null,
+          userAlias: `#${w.user.publicCode.replace(/^#+/, "")} (${
+            w.user.role === "MENTOR" ? "Chuyên gia" : "Khách"
+          })`,
+          amount: amountNum,
+          bankCode: w.bankCode ?? null,
+          bankBin: w.bankBin ?? null,
+          bankName: w.bankName,
+          bankAccountNo: w.bankAccountNoEncrypted,
+          bankAccountHolder: w.bankAccountHolder,
+          addInfo,
+          payoutQrUrl,
+          telegramSent: w.telegramSent,
+          telegramError: w.telegramError ?? null,
+          reconciledBalanceBefore: w.reconciledBalanceBefore ?? null,
+          integrityValid: verifyWithdrawalIntegrity(w),
+          createdAt: w.createdAt.toISOString(),
+        };
+      }),
+      mentorsList: verifiedMentorsList,
+      recentNotifications: recentNotifications.map((n) => ({
+        ...n,
+        createdAt: n.createdAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    return apiErrorResponse(err);
+  }
+}

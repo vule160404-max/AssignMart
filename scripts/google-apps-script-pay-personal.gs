@@ -1,0 +1,517 @@
+/**
+ * ============================================================================
+ * AssignMart_PayPersonal_GAS.gs — Cầu nối Tự động Gmail & Email Web App
+ * Ported từ kiến trúc ptn1411/pay-personal sang Google Apps Script (Miễn phí 100%)
+ * ============================================================================
+ *
+ * HƯỚNG DẪN CÀI ĐẶT NHANH (4 BƯỚC):
+ * 1. Mở https://script.google.com -> Dự án mới -> Dán toàn bộ mã này vào Code.gs.
+ * 2. Chọn hàm "installOneMinuteTrigger" ở thanh công cụ -> Bấm "Run" (Chạy)
+ *    và cấp quyền Gmail + Mail + UrlFetchApp (tự động quét email mỗi 1 phút).
+ * 3. (Tùy chọn) Chọn hàm "testConnectionToAssignMart" -> Bấm "Run" để kiểm tra
+ *    chữ ký HMAC kết nối tới AssignMart mà không cộng tiền giả.
+ * 4. Bấm "Deploy" -> "New deployment" -> Chọn "Web app" (Execute as: Me,
+ *    Who has access: Anyone) -> Copy link /exec dán vào Admin AssignMart để
+ *    dùng chung cho cả Gửi Email tự động & Nhận Push từ iPhone/Android!
+ */
+
+var ASSIGNMART_BASE_URL = "https://your-assignmart-domain.example.com";
+var WEBHOOK_SECRET = "uniescrow-hmac-secret-2026";
+var SHOP_BANK_CODE = "MB";
+var SHOP_ACCOUNT_NO = "0901234567";
+var SHOP_ACCOUNT_HOLDER = "ASSIGNMART ESCROW";
+var PROCESSED_LABEL = "AssignMart-Processed";
+var PROCESSED_IDS_KEY = "PROCESSED_MSG_IDS";
+var MAX_TRACKED_MSG_IDS = 200;
+
+var BANK_SENDERS = [
+  { code: "CAKE", domains: ["cake.vn"], keywords: ["cake by vpbank", "cake"] },
+  { code: "ACB", domains: ["acb.com.vn"], keywords: ["acb", "a chau"] },
+  { code: "TIMO", domains: ["timo.vn"], keywords: ["timo"] },
+  { code: "VCB", domains: ["vietcombank.com.vn"], keywords: ["vietcombank", "vcb"] },
+  { code: "MB", domains: ["mbbank.com.vn"], keywords: ["mbbank", "mb bank", "quan doi"] },
+  { code: "TCB", domains: ["techcombank.com.vn"], keywords: ["techcombank", "tcb"] },
+  { code: "TPB", domains: ["tpb.vn"], keywords: ["tpbank", "tien phong"] },
+  { code: "VPB", domains: ["vpbank.com.vn"], keywords: ["vpbank"] },
+  { code: "BIDV", domains: ["bidv.com.vn"], keywords: ["bidv"] },
+  { code: "ICB", domains: ["vietinbank.vn"], keywords: ["vietinbank", "ctg"] },
+  { code: "STB", domains: ["sacombank.com.vn"], keywords: ["sacombank"] },
+  { code: "VBA", domains: ["agribank.com.vn"], keywords: ["agribank"] },
+  { code: "VIB", domains: ["vib.com.vn"], keywords: ["vib"] },
+  { code: "OCB", domains: ["ocb.com.vn"], keywords: ["ocb", "phuong dong"] },
+  { code: "HDB", domains: ["hdbank.com.vn"], keywords: ["hdbank", "hd bank"] },
+  { code: "MSB", domains: ["msb.com.vn"], keywords: ["msb", "maritime"] },
+  { code: "SHB", domains: ["shb.com.vn"], keywords: ["shb"] }
+];
+
+/**
+ * Trigger chạy mỗi 1 phút: quét Gmail tìm biến động số dư tiền vào & đẩy webhook.
+ */
+function scanBankEmailsTrigger() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    Logger.log("[AssignMart GAS] Đang có tiến trình quét khác chạy, bỏ qua lượt này.");
+    return;
+  }
+
+  try {
+    var label = getOrCreateProcessedLabel();
+    var query =
+      "newer_than:2d -label:" +
+      PROCESSED_LABEL +
+      " (from:(cake.vn OR acb.com.vn OR timo.vn OR vietcombank.com.vn OR mbbank.com.vn OR techcombank.com.vn OR tpb.vn OR vpbank.com.vn OR bidv.com.vn OR vietinbank.vn OR sacombank.com.vn OR agribank.com.vn OR vib.com.vn OR ocb.com.vn OR hdbank.com.vn OR msb.com.vn OR shb.com.vn) OR subject:(bien dong so du OR thong bao giao dich OR giao dich thanh cong OR nhan tien))";
+
+    var threads = GmailApp.search(query, 0, 30);
+    if (!threads || threads.length === 0) {
+      return;
+    }
+
+    var props = PropertiesService.getScriptProperties();
+    var processedIds = loadProcessedMessageIds(props);
+    var processedMap = {};
+    for (var p = 0; p < processedIds.length; p++) {
+      processedMap[processedIds[p]] = true;
+    }
+
+    for (var t = 0; t < threads.length; t++) {
+      var thread = threads[t];
+      var messages = thread.getMessages();
+      var allMessagesHandled = true;
+
+      for (var m = 0; m < messages.length; m++) {
+        var msg = messages[m];
+        var msgId = msg.getId();
+        if (processedMap[msgId]) {
+          continue;
+        }
+
+        var sender = msg.getFrom() || "";
+        var subject = msg.getSubject() || "";
+        var body = msg.getBody() || msg.getPlainBody() || "";
+        var parsed = parseBankNotificationText(sender, subject, body, msg.getDate(), msgId);
+
+        if (!parsed) {
+          processedIds.push(msgId);
+          processedMap[msgId] = true;
+          continue;
+        }
+
+        if (parsed.transferType !== "in" || parsed.transferAmount <= 0) {
+          Logger.log("[AssignMart GAS] Bỏ qua giao dịch tiền ra/debit: " + msgId);
+          processedIds.push(msgId);
+          processedMap[msgId] = true;
+          continue;
+        }
+
+        var res = postToAssignMartWebhook(parsed);
+        if (res.ok) {
+          processedIds.push(msgId);
+          processedMap[msgId] = true;
+        } else {
+          allMessagesHandled = false;
+          Logger.log(
+            "[AssignMart GAS] Gửi webhook thất bại cho " +
+              msgId +
+              " -> HTTP " +
+              res.statusCode +
+              ": " +
+              res.rawText
+          );
+        }
+      }
+
+      if (allMessagesHandled) {
+        thread.addLabel(label);
+      }
+    }
+
+    if (processedIds.length > MAX_TRACKED_MSG_IDS) {
+      processedIds = processedIds.slice(processedIds.length - MAX_TRACKED_MSG_IDS);
+    }
+    props.setProperty(PROCESSED_IDS_KEY, JSON.stringify(processedIds));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Gửi tín hiệu webhook đã ký HMAC-SHA256 về AssignMart (/api/webhooks/payment).
+ */
+function postToAssignMartWebhook(tx) {
+  var ts = String(Math.floor(Date.now() / 1000));
+  var payloadObj = {
+    id: tx.id,
+    gateway: tx.gateway || SHOP_BANK_CODE,
+    transactionDate: tx.transactionDate || new Date().toISOString(),
+    accountNumber: tx.accountNumber || SHOP_ACCOUNT_NO,
+    content: tx.content || "",
+    description: tx.description || "",
+    transferType: tx.transferType || "in",
+    transferAmount: Number(tx.transferAmount || 0),
+    referenceCode: tx.referenceCode || tx.id
+  };
+
+  var payloadJson = JSON.stringify(payloadObj);
+  var tsSigHex = computeHmacHex(ts + "." + payloadJson, WEBHOOK_SECRET);
+  var bodySigHex = computeHmacHex(payloadJson, WEBHOOK_SECRET);
+
+  var url = ASSIGNMART_BASE_URL + "/api/webhooks/payment";
+  var response = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      "X-SePay-Signature": "sha256=" + tsSigHex,
+      "X-SePay-Timestamp": ts,
+      "X-Signature": "sha256=" + bodySigHex
+    },
+    payload: payloadJson,
+    muteHttpExceptions: true
+  });
+
+  var statusCode = response.getResponseCode();
+  var rawText = response.getContentText() || "";
+  var parsedJson = null;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch (err) {
+    parsedJson = null;
+  }
+
+  var isSuccess = statusCode === 200 && parsedJson && parsedJson.success === true;
+  return {
+    ok: Boolean(isSuccess),
+    statusCode: statusCode,
+    rawText: rawText,
+    data: parsedJson
+  };
+}
+
+/**
+ * Web App Endpoint 2-trong-1:
+ *  1) action === "send_email" (hoặc { to, subject, html }): gửi Email qua Gmail/MailApp.
+ *  2) action === "bank_push": nhận thông báo biến động từ iPhone Shortcuts / Android Notification Forwarder.
+ */
+function doPost(e) {
+  var payload = {};
+  try {
+    var raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
+    payload = JSON.parse(raw);
+  } catch (err) {
+    return jsonResponse({ ok: false, error: "INVALID_JSON" });
+  }
+
+  var providedSecret = String(
+    (payload && payload.secret) ||
+      (e && e.parameter && e.parameter.secret) ||
+      ""
+  );
+
+  if (!constantTimeEqual(providedSecret, WEBHOOK_SECRET)) {
+    return jsonResponse({ ok: false, error: "INVALID_SECRET" });
+  }
+
+  var action = String((payload && payload.action) || "").trim().toLowerCase();
+
+  if (action === "bank_push") {
+    var sender = String(payload.sender || "");
+    var title = String(payload.title || "");
+    var text = String(payload.text || payload.content || "");
+    var pushId = String(payload.id || ("PUSH-" + Date.now()));
+
+    var parsedPush = parseBankNotificationText(sender, title, text, new Date(), pushId);
+    if (!parsedPush || parsedPush.transferType !== "in" || parsedPush.transferAmount <= 0) {
+      return jsonResponse({
+        ok: true,
+        ignored: true,
+        reason: "OUTGOING_OR_UNRECOGNIZED_PUSH"
+      });
+    }
+
+    var webhookRes = postToAssignMartWebhook(parsedPush);
+    return jsonResponse({
+      ok: webhookRes.ok,
+      action: "bank_push",
+      statusCode: webhookRes.statusCode,
+      webhook: webhookRes.data
+    });
+  }
+
+  if (action === "send_email" || (payload.to && payload.subject)) {
+    var to = String(payload.to || "").trim();
+    var subject = String(payload.subject || "").trim();
+    var html = String(payload.html || "");
+    var textBody = String(payload.text || subject);
+
+    if (!to || !subject) {
+      return jsonResponse({ ok: false, error: "MISSING_TO_OR_SUBJECT" });
+    }
+
+    MailApp.sendEmail({
+      to: to,
+      subject: subject,
+      htmlBody: html || undefined,
+      body: textBody,
+      name: "AssignMart"
+    });
+
+    return jsonResponse({
+      ok: true,
+      action: "send_email",
+      to: to
+    });
+  }
+
+  return jsonResponse({ ok: false, error: "UNSUPPORTED_ACTION" });
+}
+
+/**
+ * Cài đặt Trigger tự động chạy mỗi 1 phút (Bấm Run 1 lần duy nhất).
+ */
+function installOneMinuteTrigger() {
+  getOrCreateProcessedLabel();
+  var existing = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].getHandlerFunction() === "scanBankEmailsTrigger") {
+      ScriptApp.deleteTrigger(existing[i]);
+    }
+  }
+  ScriptApp.newTrigger("scanBankEmailsTrigger")
+    .timeBased()
+    .everyMinutes(1)
+    .create();
+
+  Logger.log("[AssignMart GAS] Đã cài đặt Trigger quét email ngân hàng mỗi 1 phút.");
+}
+
+/**
+ * Kiểm tra kết nối tới AssignMart bằng tín hiệu ping an toàn (transferType: "out", amount: 0).
+ */
+function testConnectionToAssignMart() {
+  var pingTx = {
+    id: "GAS-TEST-" + Date.now(),
+    gateway: SHOP_BANK_CODE,
+    transactionDate: new Date().toISOString(),
+    accountNumber: SHOP_ACCOUNT_NO,
+    content: "AssignMart GAS bridge ping test",
+    description: "AssignMart GAS bridge connection test",
+    transferType: "out",
+    transferAmount: 0,
+    referenceCode: "GAS-TEST"
+  };
+
+  var res = postToAssignMartWebhook(pingTx);
+  if (res.ok && res.data && res.data.ignored === true) {
+    Logger.log("[AssignMart GAS] TEST PASS: Kết nối & chữ ký HMAC hợp lệ! " + res.rawText);
+  } else {
+    Logger.log("[AssignMart GAS] TEST FAIL (HTTP " + res.statusCode + "): " + res.rawText);
+  }
+  return res;
+}
+
+// ============================================================================
+// BỘ PHÂN TÍCH EMAIL & THÔNG BÁO NGÂN HÀNG VIỆT NAM (ptn1411/pay-personal)
+// ============================================================================
+
+function parseBankNotificationText(sender, subject, rawBody, occurredAt, fallbackId) {
+  var plainText = stripHtmlToPlainText(String(subject || "") + "\n" + String(rawBody || ""));
+  if (!plainText || plainText.length < 10) {
+    return null;
+  }
+
+  var gateway = detectBankCode(sender, plainText);
+  var transferType = detectTransferDirection(plainText);
+  var amount = extractVndAmount(plainText);
+
+  if (amount <= 0) {
+    return null;
+  }
+
+  var memo = cleanBankTransferMemo(plainText);
+  var refMatch = plainText.match(/(?:FT\d{8,}|BFTVG\.?\d+|MBVCB\.\d+\.\d+|Ref[:\s#]*[A-Z0-9-]{6,}|Ma\s*GD[:\s#]*[A-Z0-9-]{4,})/i);
+  var referenceCode = refMatch ? refMatch[0].replace(/\s+/g, "") : fallbackId;
+
+  return {
+    id: fallbackId || referenceCode || ("GAS-" + Date.now()),
+    gateway: gateway,
+    transactionDate: (occurredAt instanceof Date ? occurredAt : new Date()).toISOString(),
+    accountNumber: extractAccountNumberFromText(plainText) || SHOP_ACCOUNT_NO,
+    content: memo,
+    description: plainText.slice(0, 500),
+    transferType: transferType,
+    transferAmount: amount,
+    referenceCode: referenceCode
+  };
+}
+
+function detectBankCode(sender, text) {
+  var haystack = (String(sender || "") + " " + String(text || "")).toLowerCase();
+  for (var i = 0; i < BANK_SENDERS.length; i++) {
+    var bank = BANK_SENDERS[i];
+    for (var d = 0; d < bank.domains.length; d++) {
+      if (haystack.indexOf(bank.domains[d]) !== -1) {
+        return bank.code;
+      }
+    }
+  }
+  var norm = removeVietnameseAccents(haystack);
+  for (var j = 0; j < BANK_SENDERS.length; j++) {
+    var b = BANK_SENDERS[j];
+    for (var k = 0; k < b.keywords.length; k++) {
+      if (norm.indexOf(b.keywords[k]) !== -1) {
+        return b.code;
+      }
+    }
+  }
+  return SHOP_BANK_CODE;
+}
+
+function detectTransferDirection(text) {
+  var norm = removeVietnameseAccents(text).toLowerCase();
+
+  if (
+    /(?:^|\s)-\s*[0-9.,]{3,}\s*(?:vnd|d|dong)?(?:\s|$)/i.test(norm) ||
+    /(?:ghi no|so tien ghi no|giam|tru tien|chuyen tien di|rut tien|thanh toan hoa don|debit)/i.test(norm)
+  ) {
+    // Kiểm tra xem có phải thông báo vừa có dấu + rõ ràng không (tránh nhầm từ "trừ" trong mô tả)
+    if (!/(?:^|\s)\+\s*[0-9.,]{3,}/i.test(norm) && !/(?:ghi co|so tien ghi co|tien vao|nhan duoc)/i.test(norm)) {
+      return "out";
+    }
+    if (/(?:ghi no|so tien ghi no|chuyen tien di|rut tien|debit)/i.test(norm)) {
+      return "out";
+    }
+  }
+
+  if (
+    /(?:^|\s)\+\s*[0-9.,]{3,}/i.test(norm) ||
+    /(?:ghi co|so tien ghi co|tang|nhan tien|nhan duoc|cong tien|tien vao|credit)/i.test(norm)
+  ) {
+    return "in";
+  }
+
+  return "in";
+}
+
+function extractVndAmount(text) {
+  var norm = removeVietnameseAccents(text);
+  var prioritized = norm.match(
+    /(?:so tien|amount|gia tri|bien dong|tang|giam|ghi co|ghi no)[\s:]*[+-]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})\s*(?:vnd|d|dong)?/i
+  );
+  if (prioritized && prioritized[1]) {
+    var val = parseInt(prioritized[1].replace(/[.,]/g, ""), 10);
+    if (!isNaN(val) && val > 0) return val;
+  }
+
+  var signedMatch = norm.match(/[+-]\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})\s*(?:vnd|d|dong)?/i);
+  if (signedMatch && signedMatch[1]) {
+    var signedVal = parseInt(signedMatch[1].replace(/[.,]/g, ""), 10);
+    if (!isNaN(signedVal) && signedVal > 0) return signedVal;
+  }
+
+  var currencyMatch = norm.match(/([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})\s*(?:vnd|vnđ)/i);
+  if (currencyMatch && currencyMatch[1]) {
+    var curVal = parseInt(currencyMatch[1].replace(/[.,]/g, ""), 10);
+    if (!isNaN(curVal) && curVal > 0) return curVal;
+  }
+
+  return 0;
+}
+
+function extractAccountNumberFromText(text) {
+  var m = text.match(/(?:tk|tai khoan|account|stk)[\s:]*([0-9]{6,20})/i);
+  return m && m[1] ? m[1] : "";
+}
+
+function cleanBankTransferMemo(text) {
+  var memoMatch = text.match(/(?:noi dung|content|dien giai|memo|mo ta)[\s:]+([^\n]{3,220})/i);
+  var rawMemo = memoMatch && memoMatch[1] ? memoMatch[1] : text;
+
+  // Giữ lại mã NAPVI / UE-... / UEORD / UEWAL, loại bỏ nhiễu NAPAS liên ngân hàng
+  var cleaned = rawMemo
+    .replace(/\bMBVCB\.\d+(?:\.\d+)*\.?/gi, " ")
+    .replace(/\bBFTVG\.\d+(?:\.\d+)*\.?/gi, " ")
+    .replace(/\bFT\d{8,}\b/gi, " ")
+    .replace(/\b(?:Ref|Trace|Ma\s*GD)[:\s#]*[A-Z0-9-]+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return cleaned.slice(0, 240);
+}
+
+function stripHtmlToPlainText(html) {
+  return String(html || "")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+}
+
+function removeVietnameseAccents(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D");
+}
+
+function computeHmacHex(input, secret) {
+  var bytes = Utilities.computeHmacSha256Signature(
+    String(input),
+    String(secret),
+    Utilities.Charset.UTF_8
+  );
+  var hex = "";
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    var h = b.toString(16);
+    hex += h.length === 1 ? "0" + h : h;
+  }
+  return hex;
+}
+
+function constantTimeEqual(a, b) {
+  var strA = String(a || "");
+  var strB = String(b || "");
+  var maxLen = Math.max(strA.length, strB.length);
+  var diff = strA.length ^ strB.length;
+  for (var i = 0; i < maxLen; i++) {
+    var ca = i < strA.length ? strA.charCodeAt(i) : 0;
+    var cb = i < strB.length ? strB.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+function getOrCreateProcessedLabel() {
+  return (
+    GmailApp.getUserLabelByName(PROCESSED_LABEL) ||
+    GmailApp.createLabel(PROCESSED_LABEL)
+  );
+}
+
+function loadProcessedMessageIds(props) {
+  try {
+    var raw = props.getProperty(PROCESSED_IDS_KEY);
+    if (!raw) return [];
+    var arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}

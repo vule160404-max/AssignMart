@@ -1,0 +1,95 @@
+import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { apiErrorResponse } from "@/components/portal/api-error";
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ userId: string }> }
+) {
+  try {
+    const admin = await requireRole(["ADMIN"]);
+    const { userId } = await context.params;
+    const body = await request.json().catch(() => null);
+    if (!body || !["APPROVE", "REJECT"].includes(body.action)) {
+      return NextResponse.json(
+        { ok: false, error: "Hành động KYC phải là APPROVE hoặc REJECT." },
+        { status: 400 }
+      );
+    }
+
+    const mentor = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { mentorProfile: true },
+    });
+
+    if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
+      return NextResponse.json(
+        { ok: false, error: "Không tìm thấy hồ sơ Chuyên gia." },
+        { status: 404 }
+      );
+    }
+
+    const now = new Date();
+    const validTiers = ["TIER_1_NOVICE", "TIER_2_VERIFIED", "TIER_3_ELITE"];
+    const nextTier = validTiers.includes(body.tier)
+      ? body.tier
+      : mentor.mentorProfile.tier || "TIER_2_VERIFIED";
+    const note =
+      typeof body.note === "string" && body.note.trim()
+        ? body.note.trim()
+        : body.action === "APPROVE"
+          ? "Đã xác thực bằng cấp học thuật"
+          : "Hồ sơ bằng cấp chưa đạt yêu cầu xác minh";
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const isApprove = body.action === "APPROVE";
+      const badgeLabel = isApprove
+        ? typeof body.verifiedBadgeLabel === "string" &&
+          body.verifiedBadgeLabel.trim()
+          ? body.verifiedBadgeLabel.trim()
+          : `${mentor.mentorProfile!.degreeLevel} Xác thực`
+        : "Bị từ chối xác thực";
+
+      const profile = await tx.mentorProfile.update({
+        where: { userId: mentor.id },
+        data: {
+          verificationStatus: isApprove ? "VERIFIED" : "REJECTED",
+          tier: isApprove ? nextTier : mentor.mentorProfile!.tier,
+          verifiedBadgeLabel: badgeLabel,
+        },
+      });
+
+      await tx.mentorKycDocument.updateMany({
+        where: { mentorId: mentor.id, status: "PENDING" },
+        data: {
+          status: isApprove ? "APPROVED" : "REJECTED",
+          reviewedBy: admin.id,
+          reviewNote: note,
+          reviewedAt: now,
+        },
+      });
+
+      if (isApprove) {
+        await tx.publicActivityEvent.create({
+          data: {
+            eventType: "MENTOR_VERIFIED",
+            maskedMessage: `Hồ sơ #${mentor.publicCode} đã được Ban Quản Trị xác thực (${badgeLabel})`,
+          },
+        });
+      }
+
+      return profile;
+    });
+
+    return NextResponse.json({
+      ok: true,
+      mentorPublicCode: mentor.publicCode,
+      verificationStatus: updated.verificationStatus,
+      tier: updated.tier,
+      verifiedBadgeLabel: updated.verifiedBadgeLabel,
+    });
+  } catch (err) {
+    return apiErrorResponse(err);
+  }
+}

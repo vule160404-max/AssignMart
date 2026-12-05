@@ -1,0 +1,316 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
+import { formatVndClient } from "./formatters";
+import { PortalPage } from "./PortalHero";
+
+export interface CategoryOption {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export function CreateOrderForm({
+  categories,
+  initialAmount,
+}: {
+  categories: CategoryOption[];
+  initialAmount?: number | null;
+}) {
+  const router = useRouter();
+  const defaultDeadline = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 16);
+
+  const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
+  const [academicLevel, setAcademicLevel] = useState("MASTER");
+  const [title, setTitle] = useState("");
+  const [publicSummary, setPublicSummary] = useState("");
+  const [privateInstructions, setPrivateInstructions] = useState("");
+  const [orderAmount, setOrderAmount] = useState(String(initialAmount ?? 850000));
+  const [deadlineAt, setDeadlineAt] = useState(defaultDeadline);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const numericAmount = Number(orderAmount) || 0;
+  const estMentorBond = Math.max(50000, Math.floor((numericAmount * 1500) / 10000));
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          categoryId,
+          academicLevel,
+          title,
+          publicSummary,
+          privateInstructions,
+          orderAmount: Number(orderAmount),
+          deadlineAt: new Date(deadlineAt).toISOString(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Không thể tạo bài đăng.");
+        return;
+      }
+      router.push(`/client/orders/${data.order.orderCode}/pay`);
+    } catch {
+      setError("Lỗi kết nối máy chủ.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <PortalPage
+      hero={{
+        crumbs: [
+          { label: "Khu của khách", href: "/client" },
+          { label: "Đăng bài mới" },
+        ],
+        eyebrow: "Bước 1/2 · Nhập yêu cầu",
+        title: "Đăng bài nhờ hỗ trợ,",
+        accent: "mất 0đ phí đăng.",
+        description:
+          "Nhập yêu cầu và mức chi phí bạn muốn trả. Ở bước 2, bạn gửi tiền để sàn giữ hộ — chỉ trả cho người làm khi bạn đã  ưng bài.",
+      }}
+      className=""
+    >
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(340px,0.88fr)]">
+    <form
+      onSubmit={handleSubmit}
+      className="v4-double-bezel-window space-y-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <h2 className="text-lg font-extrabold tracking-tight text-[#06162D]">
+          Thông tin bài cần hỗ trợ
+        </h2>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+          <ShieldCheck className="h-3.5 w-3.5" /> Sàn giữ tiền hộ 100%
+        </span>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className="block text-xs font-bold text-slate-700">
+            Chuyên ngành học thuật
+          </label>
+          <select
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2.5 text-sm text-[#06162D] sm:text-xs"
+          >
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700">
+            Cấp học
+          </label>
+          <select
+            value={academicLevel}
+            onChange={(e) => setAcademicLevel(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2.5 text-sm text-[#06162D] sm:text-xs"
+          >
+            <option value="UNDERGRAD">Đại học</option>
+            <option value="MASTER">Thạc sĩ / Cao học</option>
+            <option value="DOCTORAL">Tiến sĩ / Nghiên cứu sinh</option>
+            <option value="OTHER">Học thuật khác</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-slate-700">
+          Tiêu đề bài cần hỗ trợ (hiển thị công khai)
+        </label>
+        <input
+          type="text"
+          required
+          minLength={5}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="VD: Phân tích hồi quy dữ liệu bảng Stata cho 30 ngân hàng thương mại"
+          className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-slate-700">
+          Mô tả ngắn gọn (hiển thị công khai — không ghi tên, trường, SĐT hay Zalo)
+        </label>
+        <textarea
+          required
+          minLength={10}
+          rows={3}
+          value={publicSummary}
+          onChange={(e) => setPublicSummary(e.target.value)}
+          placeholder="Mô tả phạm vi phương pháp, phần mềm sử dụng (SPSS/Stata/R/Python) và kết quả bạn cần..."
+          className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+        />
+      </div>
+
+      <div className="rounded-xl bg-[#F3F7FE] p-4">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+          <Lock className="h-3.5 w-3.5 text-[#2447E5]" />
+          Yêu cầu chi tiết &amp; tài liệu (chỉ người nhận bài đã duyệt bằng mới xem được)
+        </div>
+        <textarea
+          required
+          minLength={10}
+          rows={4}
+          value={privateInstructions}
+          onChange={(e) => setPrivateInstructions(e.target.value)}
+          placeholder="Mô tả chi tiết biến nghiên cứu, giả thuyết, chuẩn trích dẫn (APA/IEEE), và các yêu cầu cụ thể..."
+          className="mt-2 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+        />
+        <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-800">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Không ghi SĐT, Email, Zalo hoặc link cá nhân vào đề bài. Khi trao đổi, file Word / PDF gửi lên sẽ được tự động xóa tên thật ẩn bên trong.
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className="block text-xs font-bold text-slate-700">
+            Số tiền bạn muốn trả trọn gói (VNĐ)
+          </label>
+          <input
+            type="number"
+            required
+            min={50000}
+            step={10000}
+            value={orderAmount}
+            onChange={(e) => setOrderAmount(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D]"
+          />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[500000, 850000, 1200000, 2500000].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setOrderAmount(String(preset))}
+                className="cursor-pointer rounded-full border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#2447E5] hover:text-[#2447E5]"
+              >
+                {formatVndClient(preset)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700">
+            Thời hạn bạn cần nhận bài
+          </label>
+          <input
+            type="datetime-local"
+            required
+            value={deadlineAt}
+            onChange={(e) => setDeadlineAt(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] sm:text-xs"
+          />
+          <div className="mt-2 text-[11px] text-slate-500">
+            Người làm bài sẽ phải báo tiến độ giữa giờ để bảo đảm đúng hẹn.
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
+        <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+        <span>
+          Người nhận bài của bạn sẽ phải tự đặt cọc trước tối thiểu{" "}
+          <strong className="font-mono tabular-nums">
+            {formatVndClient(estMentorBond)}
+          </strong>{" "}
+          tiền cọc cam kết đúng hẹn. Nếu trễ hẹn hoặc làm ẩu, bạn được đền bù ngay.
+        </span>
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={loading}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-5 py-3 text-sm font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+        >
+          {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+          {loading ? "Đang tạo mã thanh toán..." : "Tiếp tục: Gửi tiền nhờ sàn giữ hộ"}
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+    </form>
+
+    {/* Live two-stub voucher preview */}
+    <aside className="lg:sticky lg:top-24" aria-label="Phiếu giữ tiền xem trước">
+      <div className="escrow-voucher">
+        <div className="voucher-crest">
+          <div className="vc-left">
+            <Lock className="h-3.5 w-3.5 text-[#12489B]" />
+            <span>Phiếu giữ tiền 2 cuống</span>
+          </div>
+          <span className="vc-serial">Bản xem trước</span>
+        </div>
+
+        <div className="voucher-top">
+          <div className="amt-row">
+            <span className="amt-caption">Tiền bạn gửi sàn giữ hộ</span>
+            <span className="amt-big">{formatVndClient(numericAmount)}</span>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Hoàn 100% vào ví nếu bạn hủy khi chưa ai nhận làm.
+          </p>
+        </div>
+
+        <div className="perforation" aria-hidden="true">
+          <div className="perf-line" />
+          <span className="perf-clasp">Ghép khóa 2 chiều</span>
+        </div>
+
+        <div className="voucher-stubs">
+          <div className="stubs-two">
+            <div className="stub-col">
+              <small>Cuống của bạn (100%)</small>
+              <strong>{formatVndClient(numericAmount)}</strong>
+              <span className="sub-hint">Phí đăng bài: 0đ</span>
+            </div>
+            <div className="stub-col">
+              <small>Cuống người làm (15%)</small>
+              <strong>{formatVndClient(estMentorBond)}</strong>
+              <span className="sub-hint">Cọc cam kết đúng hẹn</span>
+            </div>
+          </div>
+          <div className="voucher-foot">
+            <div className="vf-outcome">
+              <span>Nếu trễ hẹn, bạn được hoàn</span>
+              <strong>{formatVndClient(numericAmount + estMentorBond)}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p className="mt-3 px-1 text-xs leading-relaxed text-slate-500">
+        Con số trên cập nhật theo mức tiền bạn nhập. Mức cọc thực tế của người làm có thể khác một chút tùy mức uy tín.
+      </p>
+    </aside>
+    </div>
+    </PortalPage>
+  );
+}
