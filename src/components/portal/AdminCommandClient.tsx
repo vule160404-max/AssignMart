@@ -2365,7 +2365,7 @@ export function AdminCommandClient() {
                       type="url"
                       value={payPersonalBaseUrl}
                       onChange={(e) => setPayPersonalBaseUrl(e.target.value)}
-                      placeholder="https://pay.yourdomain.vn (để trống nếu dùng VietQR chuẩn)"
+                      placeholder="https://pay.assignmart.forum (để trống nếu dùng VietQR chuẩn)"
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
@@ -2464,7 +2464,7 @@ export function AdminCommandClient() {
                       type="text"
                       value={emailFrom}
                       onChange={(e) => setEmailFrom(e.target.value)}
-                      placeholder="AssignMart <no-reply@domain.vn>"
+                      placeholder="AssignMart <no-reply@assignmart.forum>"
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs"
                     />
                   </div>

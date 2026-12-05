@@ -38,13 +38,15 @@ async function getEmailProviderConfig(): Promise<EmailProviderConfig> {
     emailFrom:
       savedFrom ||
       (process.env.EMAIL_FROM ?? "").trim() ||
-      `${BRAND_CONFIG.name} <no-reply@assignmart.vn>`,
+      `${BRAND_CONFIG.name} <no-reply@assignmart.forum>`,
     emailWebhookUrl:
       savedWebhookUrl || (process.env.EMAIL_WEBHOOK_URL ?? "").trim(),
-    appBaseUrl:
-      (process.env.APP_BASE_URL ?? "http://localhost:3000")
-        .trim()
-        .replace(/\/+$/, ""),
+    appBaseUrl: (
+      process.env.APP_BASE_URL ||
+      (process.env.VERCEL ? "https://assignmart.forum" : "http://localhost:3000")
+    )
+      .trim()
+      .replace(/\/+$/, ""),
   };
 }
 

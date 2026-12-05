@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     }
 
     const userInfoRes = await fetch(
-      "https://openidconnect.googleapis.com/userinfo",
+      "https://openidconnect.googleapis.com/v1/userinfo",
       {
         headers: {
           Authorization: `Bearer ${tokenJson.access_token}`,

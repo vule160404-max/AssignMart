@@ -35,7 +35,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://assignmart.vn"),
+  metadataBase: new URL(
+    process.env.APP_BASE_URL?.trim() || "https://assignmart.forum"
+  ),
   title: {
     default: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline} (Nhận bài từ 200k)`,
     template: `%s | ${BRAND_CONFIG.name}`,

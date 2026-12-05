@@ -15,7 +15,7 @@
  *    dùng chung cho cả Gửi Email tự động & Nhận Push từ iPhone/Android!
  */
 
-var ASSIGNMART_BASE_URL = "https://your-assignmart-domain.example.com";
+var ASSIGNMART_BASE_URL = "https://assignmart.forum";
 var WEBHOOK_SECRET = "uniescrow-hmac-secret-2026";
 var SHOP_BANK_CODE = "MB";
 var SHOP_ACCOUNT_NO = "0901234567";
