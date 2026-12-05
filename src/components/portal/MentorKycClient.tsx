@@ -19,7 +19,7 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   DEGREE: "Bằng tốt nghiệp",
   TRANSCRIPT: "Bảng điểm / Xác nhận nghiên cứu",
   SAMPLE_WORK: "Bài mẫu đã thực hiện",
-  ID_CARD: "Giấy tờ tùy thân (mã hóa bảo mật)",
+  ID_CARD: "Giấy tờ tùy thân",
 };
 
 export function MentorKycClient({
@@ -182,14 +182,14 @@ export function MentorKycClient({
               <option value="DEGREE">Bằng tốt nghiệp Đại học / Sau Đại học</option>
               <option value="TRANSCRIPT">Bảng điểm / Xác nhận nghiên cứu</option>
               <option value="SAMPLE_WORK">Bài mẫu nghiên cứu đã làm</option>
-              <option value="ID_CARD">Giấy tờ tùy thân (chống tạo nick ảo)</option>
+              <option value="ID_CARD">Giấy tờ tùy thân</option>
             </select>
           </div>
         </div>
 
         <div>
           <label className="block text-xs font-bold text-slate-700">
-            Chuyên ngành &amp; Công cụ thành thạo (cách nhau bởi dấu phẩy)
+            Chuyên ngành &amp; Công cụ thành thạo
           </label>
           <input
             type="text"
@@ -202,7 +202,7 @@ export function MentorKycClient({
 
         <div>
           <label className="block text-xs font-bold text-slate-700">
-            Giới thiệu kinh nghiệm (giấu tên — không ghi tên thật hay SĐT)
+            Giới thiệu kinh nghiệm
           </label>
           <textarea
             rows={3}

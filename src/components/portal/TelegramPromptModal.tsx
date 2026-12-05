@@ -258,12 +258,12 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
             {needsUsernameFirst ? (
               <>
                 <AtSign className="h-3.5 w-3.5" />
-                <span>BƯỚC 1/2 — ĐẶT USERNAME BẮT BUỘC</span>
+                <span>BƯỚC 1/2 — ĐẶT USERNAME</span>
               </>
             ) : (
               <>
                 <BellRing className="h-3.5 w-3.5" />
-                <span>BƯỚC 2/2 — KẾT NỐI TELEGRAM BOT ĐỒNG BỘ</span>
+                <span>BƯỚC 2/2 — KẾT NỐI TELEGRAM</span>
               </>
             )}
           </div>
@@ -290,12 +290,9 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                   Đặt Username trước khi vào sàn
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Vui lòng đặt một <strong>Username duy nhất</strong> cho tài
-                  khoản <strong>{roleLabel}</strong> ({user.displayAlias}) để
-                  hệ thống đồng bộ chính xác thông tin của bạn giữa{" "}
-                  <strong>Website AssignMart</strong> và{" "}
-                  <strong>Telegram Bot</strong> (khi nhận thông báo đơn hàng &amp;
-                  xác minh rút tiền).
+                  Đặt <strong>Username</strong> cho tài khoản{" "}
+                  <strong>{roleLabel}</strong> ({user.displayAlias}) để đồng bộ
+                  với <strong>Telegram Bot</strong>.
                 </p>
               </div>
 
@@ -310,7 +307,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 value={usernameInput}
                 onChange={setUsernameInput}
                 required
-                label="Username định danh của bạn (bắt buộc)"
+                label="Username của bạn"
               />
 
               <button
@@ -343,11 +340,11 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 Đã đồng bộ @{savedUsername} với Telegram Bot!
               </h2>
               <p className="text-xs leading-relaxed text-slate-600">
-                Tài khoản <strong>@{savedUsername}</strong> ({roleLabel} —{" "}
-                {user.displayAlias}){" "}
-                {info?.telegramUsername ? `↔ Telegram @${info.telegramUsername} ` : ""}
-                đã sẵn sàng nhận toàn bộ thông báo đơn hàng &amp; giao dịch ví
-                tức thì qua <strong>Telegram cá nhân</strong>.
+                Tài khoản <strong>@{savedUsername}</strong>{" "}
+                {info?.telegramUsername
+                  ? `(Telegram @${info.telegramUsername}) `
+                  : ""}
+                đã bật nhận thông báo đơn hàng &amp; giao dịch ví.
               </p>
             </div>
           ) : (
@@ -366,13 +363,8 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                   Kết nối Telegram Bot để nhận thông báo đơn hàng tức thì!
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  AssignMart chỉ gửi thông báo qua <strong>Telegram cá nhân</strong>{" "}
-                  (đã tắt hoàn toàn Email để tránh rác hộp thư). Mở Bot, bấm{" "}
-                  <strong>Start</strong> rồi nhắn đúng Username{" "}
-                  <strong className="font-mono text-[#1D4ED8]">
-                    {savedUsername}
-                  </strong>{" "}
-                  vào khung chat để kích hoạt:
+                  Nhận thông báo nạp/rút, duyệt đơn và nghiệm thu trực tiếp qua
+                  Telegram.
                 </p>
               </div>
 
@@ -439,10 +431,10 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                     )}
                     <div className="space-y-2.5 text-xs">
                       <div className="font-bold text-[#06162D]">
-                        Chỉ 2 bước siêu đơn giản:
+                        Cách kết nối:
                       </div>
                       <p className="leading-relaxed text-slate-600">
-                        <strong>1.</strong> Bấm nút bên dưới (hoặc quét QR) mở{" "}
+                        <strong>1.</strong> Bấm mở{" "}
                         {info.botUsername ? (
                           <code className="font-mono font-bold text-[#1D4ED8]">
                             @{info.botUsername}
@@ -509,7 +501,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                       onClick={handleDismiss}
                       className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
                     >
-                      Để sau (bật lại trong Cài đặt ⚙️)
+                      Để sau
                     </button>
                   </div>
                 </div>

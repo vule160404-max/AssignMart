@@ -53,7 +53,7 @@ export function LegalPoliciesContent({
                     : "bg-[#F3F7FE] text-[#1D4ED8] hover:bg-[#E6EFFD]"
                 }`}
               >
-                Điều khoản (/terms)
+                Điều khoản
               </Link>
               <Link
                 href="/privacy"
@@ -63,7 +63,7 @@ export function LegalPoliciesContent({
                     : "bg-[#F3F7FE] text-[#1D4ED8] hover:bg-[#E6EFFD]"
                 }`}
               >
-                Bảo mật (/privacy)
+                Bảo mật
               </Link>
               <Link
                 href="/policies"
@@ -73,7 +73,7 @@ export function LegalPoliciesContent({
                     : "bg-[#F3F7FE] text-[#1D4ED8] hover:bg-[#E6EFFD]"
                 }`}
               >
-                Toàn bộ (/policies)
+                Toàn bộ quy chế
               </Link>
             </div>
           </div>
@@ -124,7 +124,7 @@ export function LegalPoliciesContent({
               <strong>1.3. Điều kiện tài khoản &amp; Đăng nhập Google duy nhất:</strong> Người dùng
               phải từ đủ 18 tuổi (hoặc có sự đồng ý của người đại diện hợp pháp theo Bộ luật Dân sự
               2015). Nền tảng áp dụng phương thức đăng nhập duy nhất qua{" "}
-              <strong>tài khoản Google chính chủ (không dùng mật khẩu riêng)</strong> và yêu cầu
+              <strong>tài khoản Google chính chủ</strong> và yêu cầu
               thiết lập một <strong>Username</strong> duy nhất trên web trước khi giao dịch hoặc kết
               nối Telegram thông báo. Người dùng chịu hoàn toàn trách nhiệm đối với mọi thao tác phát
               sinh từ tài khoản Google của mình.
@@ -217,7 +217,7 @@ export function LegalPoliciesContent({
               <li>
                 <strong>Bảo mật kênh thông báo Telegram:</strong> Thông báo biến động đơn hàng và số dư
                 chỉ gửi riêng 1-1 tới tài khoản Telegram đã nhập khớp với <code>username</code> trên
-                web; nền tảng không gửi email rác hay chia sẻ danh sách liên hệ ra bên ngoài.
+                web.
               </li>
             </ul>
           </div>

@@ -94,7 +94,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
         title: "Hoàn tất hồ sơ để",
         accent: "bắt đầu giao dịch an toàn.",
         description:
-          "Chọn vai trò, bổ sung số điện thoại liên hệ (chỉ Admin dùng khi cần) và biệt danh tiếng Anh nếu bạn nhận làm bài.",
+          "Chọn vai trò, nhập số điện thoại liên hệ và đặt Username định danh để bắt đầu.",
       }}
     >
       <form onSubmit={handleSubmit} className="v4-double-bezel-window space-y-5">
@@ -151,7 +151,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             className="flex items-center gap-1.5 text-xs font-bold text-[#06162D]"
           >
             <Phone className="h-3.5 w-3.5 text-[#1D4ED8]" />
-            2. Số điện thoại liên hệ (bắt buộc)
+            2. Số điện thoại liên hệ
           </label>
           <input
             id="onb-phone"
@@ -163,7 +163,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
           />
           <p className="text-[11.5px] text-slate-500">
-            Chỉ Admin dùng liên lạc khi cần xử lý gấp hoặc xác minh rút tiền, tuyệt đối không hiển thị công khai.
+            Dùng khi cần hỗ trợ gấp hoặc xác minh rút tiền, không hiển thị công khai.
           </p>
         </div>
 
@@ -173,7 +173,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             value={username}
             onChange={setUsername}
             required
-            label="3. Username định danh của bạn (bắt buộc cho cả Khách hàng & Người làm bài — đồng bộ Web & Telegram)"
+            label="3. Username định danh"
           />
         </div>
 
@@ -196,7 +196,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#06162D]">
-                  Chuyên môn chính (cách nhau dấu phẩy)
+                  Chuyên môn chính
                 </label>
                 <input
                   type="text"
@@ -209,7 +209,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
 
             <div>
               <label className="block text-xs font-bold text-[#06162D]">
-                Giới thiệu ngắn (không ghi tên thật / SĐT)
+                Giới thiệu ngắn
               </label>
               <textarea
                 rows={2}
@@ -231,7 +231,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
               className="h-4 w-4 rounded accent-[#1D4ED8]"
             />
             <Landmark className="h-3.5 w-3.5 text-[#1D4ED8]" />
-            <span>Thêm sẵn tài khoản ngân hàng nhận tiền rút (không bắt buộc lúc này)</span>
+            <span>Thêm tài khoản ngân hàng nhận tiền rút (tùy chọn)</span>
           </label>
 
           {addBankNow && (
@@ -252,7 +252,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#06162D]">
-                    Tên chủ tài khoản (tự động IN HOA)
+                    Tên chủ tài khoản
                   </label>
                   <input
                     type="text"

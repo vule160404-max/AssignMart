@@ -538,7 +538,7 @@ export function AccountSettingsClient({
 
               <div>
                 <label className="block text-xs font-bold text-[#06162D]">
-                  Tên chủ tài khoản (IN HOA, không dấu)
+                  Tên chủ tài khoản
                 </label>
                 <input
                   type="text"
@@ -872,7 +872,7 @@ export function AccountSettingsClient({
           </div>
 
           <div className="rounded-xl bg-[#F3F7FE] p-3.5 text-xs">
-            <div className="text-slate-500">Email tài khoản (giữ kín 2 chiều)</div>
+            <div className="text-slate-500">Email tài khoản</div>
             <div className="mt-1 flex flex-wrap items-center gap-2 font-bold text-[#06162D]">
               <span>{user.email}</span>
               {user.emailVerified ? (
@@ -885,7 +885,7 @@ export function AccountSettingsClient({
 
           <div>
             <label className="block text-xs font-bold text-[#06162D]">
-              Số điện thoại liên hệ (chỉ Admin xem khi cần)
+              Số điện thoại liên hệ
             </label>
             <input
               type="tel"
@@ -902,7 +902,7 @@ export function AccountSettingsClient({
             value={username}
             onChange={setUsername}
             required={false}
-            label="Username định danh (đồng bộ Web & Telegram)"
+            label="Username định danh"
           />
 
           {user.role !== "ADMIN" && (
@@ -915,8 +915,7 @@ export function AccountSettingsClient({
                     : "Khách đặt bài"}
                 </div>
                 <div className="mt-0.5 text-slate-600">
-                  Bạn có thể chuyển đổi qua lại giữa vai trò Khách đặt bài và Cộng
-                  tác viên bất cứ lúc nào (khi không có bài đang giữ cọc).
+                  Chuyển đổi linh hoạt giữa Khách đặt bài và Cộng tác viên.
                 </div>
               </div>
               <RoleSwitchButton
@@ -970,7 +969,7 @@ export function AccountSettingsClient({
             </div>
             <div>
               <label className="block text-xs font-bold text-[#06162D]">
-                Tên chủ tài khoản (IN HOA)
+                Tên chủ tài khoản
               </label>
               <input
                 type="text"
@@ -1005,15 +1004,11 @@ export function AccountSettingsClient({
             </div>
 
             <p className="leading-relaxed text-slate-600">
-              AssignMart gửi toàn bộ thông báo nạp/rút tiền, duyệt đơn, nhận
-              đơn, bản xem trước và giải ngân trực tiếp qua{" "}
-              <strong>Telegram cá nhân</strong> (đã tắt thông báo Email để tránh
-              rác hộp thư). Mở Bot, bấm <strong>Start</strong> rồi nhắn đúng
-              Username{" "}
+              Mở Bot, bấm <strong>Start</strong> rồi nhắn Username{" "}
               <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-[#1D4ED8]">
-                {username || user.username || "(chưa đặt)"}
+                {username || user.username || "chưa đặt"}
               </code>{" "}
-              vào khung chat để kích hoạt.
+              để nhận thông báo đơn hàng &amp; giao dịch ví qua Telegram.
             </p>
 
             {tgInfo.connected ? (
@@ -1083,9 +1078,6 @@ export function AccountSettingsClient({
               <div>
                 <div className="font-bold text-[#06162D]">
                   Bật nhận thông báo diễn biến đơn hàng &amp; ví qua Telegram
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500">
-                  Có thể tắt/bật bất cứ lúc nào mà không lộ tài khoản Telegram cho đối tác.
                 </div>
               </div>
             </label>

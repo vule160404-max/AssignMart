@@ -1130,10 +1130,10 @@ export async function sendWithdrawalTelegramAlert(
   const resolvedRole = withdrawal.userRole || userRecord?.role || "CLIENT";
   const resolvedRoleLabel =
     resolvedRole === "MENTOR"
-      ? "Chuyên gia (MENTOR)"
+      ? "Cộng tác viên"
       : resolvedRole === "ADMIN"
-        ? "Quản trị viên (ADMIN)"
-        : "Khách hàng (CLIENT)";
+        ? "Quản trị viên"
+        : "Khách hàng";
   const resolvedPublicCode =
     withdrawal.userPublicCode || userRecord?.publicCode || withdrawal.userId;
   const userAlias = `#${resolvedPublicCode.replace(/^#+/, "")}`;
@@ -1170,7 +1170,7 @@ export async function sendWithdrawalTelegramAlert(
     `• Số tài khoản: <code>${escapeHtml(cleanAcc)}</code>`,
     `• Chủ tài khoản: <b>${escapeHtml(withdrawal.bankAccountHolder)}</b>`,
     `• Nội dung CK: <code>${escapeHtml(addInfo)}</code>`,
-    `• Đối soát sổ cái: <b>✅ HỢP LỆ (HMAC + Ledger Verified)</b>`,
+    `• Đối soát sổ cái: <b>✅ HỢP LỆ</b>`,
     ``,
     `<b>📥 3 lần nạp tiền gần nhất:</b>`,
     ...depositLines,

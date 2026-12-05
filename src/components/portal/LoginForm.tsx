@@ -46,11 +46,9 @@ export function LoginForm({
         <div className="auth-head">
           <h1>Đăng nhập bằng Google</h1>
           <p>
-            AssignMart không sử dụng đăng ký mật khẩu bên ngoài. Đăng nhập
-            1-chạm bằng tài khoản Google — hệ thống tự gắn mã ẩn danh{" "}
+            Đăng nhập 1-chạm bằng Google — hệ thống tự gắn mã ẩn danh{" "}
             <strong className="mono">#K-xxxx</strong> /{" "}
-            <strong className="mono">#M-xxxx</strong> và giữ kín email tuyệt
-            đối.
+            <strong className="mono">#M-xxxx</strong> và bảo mật email của bạn.
           </p>
         </div>
 
@@ -98,8 +96,7 @@ export function LoginForm({
           <div className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
             <span>
-              <strong>Bước 1:</strong> Xác thực tài khoản Google an toàn (không
-              cần tạo hay nhớ mật khẩu).
+              <strong>Bước 1:</strong> Đăng nhập nhanh bằng tài khoản Google.
             </span>
           </div>
           <div className="flex items-start gap-2">
@@ -160,8 +157,8 @@ export function LoginForm({
           <span className="serif-voice">không lộ tên thật.</span>
         </h2>
         <p className="auth-trust-lead">
-          Tài khoản Google chỉ dùng xác thực đăng nhập 1-chạm. Mọi yêu cầu tư
-          vấn, phòng trao đổi chỉ hiển thị mã bí danh và Username của bạn.
+          Mọi đơn hàng và phòng trao đổi chỉ hiển thị mã bí danh cùng Username
+          của bạn.
         </p>
 
         <ul className="auth-trust-list">

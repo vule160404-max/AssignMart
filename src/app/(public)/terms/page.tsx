@@ -3,7 +3,7 @@ import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 import { LegalPoliciesContent } from "@/components/policies/LegalPoliciesContent";
 
 export const metadata: Metadata = {
-  title: "Điều khoản Sử dụng, Hoàn tiền & Miễn trừ Trách nhiệm (Terms of Service)",
+  title: "Điều khoản Sử dụng, Hoàn tiền & Miễn trừ Trách nhiệm",
   description:
     "Điều khoản sử dụng dịch vụ tư vấn học thuật tham khảo, chính sách liêm chính học thuật, cơ chế hoàn tiền & phân xử tranh chấp và tuyên bố miễn trừ trách nhiệm của AssignMart.",
   alternates: { canonical: "/terms" },

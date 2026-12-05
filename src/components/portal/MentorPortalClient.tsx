@@ -347,7 +347,7 @@ export function MentorPortalClient({
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600">
-                Chủ tài khoản (IN HOA KHÔNG DẤU)
+                Tên chủ tài khoản
               </label>
               <input
                 type="text"

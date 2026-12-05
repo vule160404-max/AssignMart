@@ -596,7 +596,7 @@ export function ClientDashboardClient({
             required
             value={wdBankHolder}
             onChange={(e) => setWdBankHolder(e.target.value)}
-            placeholder="Tên chủ TK (KHÔNG DẤU)"
+            placeholder="Tên chủ tài khoản"
             className="rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
           />
           <button

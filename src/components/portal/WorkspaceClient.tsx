@@ -648,7 +648,7 @@ export function WorkspaceClient({
               Tự động chặn gửi SĐT, Zalo, email riêng để bảo vệ tiền của hai bên.
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-              <Shield className="h-3 w-3" /> File Word / PDF gửi lên được tự động xóa tên thật ẩn bên trong &amp; chặn ảnh mã QR
+              <Shield className="h-3 w-3" /> Tự động ẩn thông tin cá nhân trong tệp &amp; chặn mã QR
             </span>
           </div>
 
@@ -788,7 +788,7 @@ export function WorkspaceClient({
             {chatFile && (
               <div className="mb-2 flex min-w-0 items-center justify-between gap-2 rounded-xl bg-indigo-50 px-3 py-1.5 text-[11px] text-[#2447E5]">
                 <span className="min-w-0 flex-1 truncate" title={chatFile.name}>
-                  Đã chọn tệp: <strong>{chatFile.name}</strong> (Tự động xóa tên thật ẩn &amp; chặn ảnh QR)
+                  Đã chọn tệp: <strong>{chatFile.name}</strong>
                 </span>
                 <button
                   type="button"
@@ -818,7 +818,7 @@ export function WorkspaceClient({
                 value={chatText}
                 disabled={sendingChat || isMutedNow}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Nhắn trao đổi về bài làm tại đây (tự động chặn SĐT, Zalo, email để bảo vệ hai bên)..."
+                placeholder="Nhập nội dung trao đổi về bài làm..."
                 className="min-w-0 flex-1 rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none disabled:bg-slate-100 sm:text-xs"
               />
               <button
@@ -952,7 +952,7 @@ export function WorkspaceClient({
                         <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
                       )}
                       <span className="truncate">
-                        File gốc (đã xóa tên thật ẩn)
+                        File bài làm gốc
                       </span>
                     </div>
                     <div

@@ -360,7 +360,7 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
         email: `audit-admin-${tag}@uniescrow.local`,
         passwordHash: "hashed-pw",
         role: "ADMIN",
-        publicCode: opts?.adminCode ?? `M-001-${codeTag.slice(0, 4)}`,
+        publicCode: opts?.adminCode ?? `M-001-${codeTag}`,
         wallet: { create: {} },
         mentorProfile: {
           create: {
@@ -1123,12 +1123,7 @@ describe("UniEscrow Adversarial 14-Case Multi-Flow & Edge-Case Audit Suite", () 
     it("claims from both FUNDED_PENDING_APPROVAL & PUBLISHED_OPEN at 0 bond and books 100% to inHouseRevenue", async () => {
       const { client, admin } = await createActors({
         clientBalance: 2_500_000n,
-        adminCode: `M-001`,
-      });
-      // Ensure unique publicCode when test runs alongside others
-      await prisma.user.update({
-        where: { id: admin.id },
-        data: { publicCode: `M-001${crypto.randomBytes(2).toString("hex").toUpperCase()}` },
+        adminCode: `M-001${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
       });
 
       const ledgerBefore = await getPlatformLedgerSummary();

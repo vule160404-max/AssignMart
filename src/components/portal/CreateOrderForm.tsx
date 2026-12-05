@@ -140,7 +140,7 @@ export function CreateOrderForm({
 
       <div>
         <label className="block text-xs font-bold text-slate-700">
-          Tiêu đề bài cần hỗ trợ (hiển thị công khai)
+          Tiêu đề bài cần hỗ trợ
         </label>
         <input
           type="text"
@@ -155,7 +155,7 @@ export function CreateOrderForm({
 
       <div>
         <label className="block text-xs font-bold text-slate-700">
-          Mô tả ngắn gọn (hiển thị công khai — không ghi tên, trường, SĐT hay Zalo)
+          Mô tả công khai trên bảng tin
         </label>
         <textarea
           required
@@ -171,7 +171,7 @@ export function CreateOrderForm({
       <div className="rounded-xl bg-[#F3F7FE] p-4">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
           <Lock className="h-3.5 w-3.5 text-[#2447E5]" />
-          Yêu cầu chi tiết &amp; tài liệu (chỉ người nhận bài đã duyệt bằng mới xem được)
+          Yêu cầu chi tiết riêng tư
         </div>
         <textarea
           required

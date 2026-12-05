@@ -427,7 +427,7 @@ export function AdminCommandClient() {
       }
       setFeedback({
         type: "ok",
-        text: "Đã lưu cấu hình ngân hàng sàn, Cầu nối Google Apps Script, Telegram & Email thành công!",
+        text: "Đã lưu cấu hình kết nối thành công!",
       });
     } finally {
       setSavingInt(false);
@@ -850,7 +850,7 @@ export function AdminCommandClient() {
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div className="rounded-xl bg-[#F3F7FE] p-3.5 text-xs">
                         <div className="font-semibold text-slate-700">
-                          Tóm tắt hiển thị công khai (trên bảng tin)
+                          Tóm tắt công khai
                         </div>
                         <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-600 break-words [overflow-wrap:anywhere]">
                           {o.publicSummary}
@@ -858,7 +858,7 @@ export function AdminCommandClient() {
                       </div>
                       <div className="rounded-xl bg-amber-50/70 p-3.5 text-xs">
                         <div className="font-semibold text-amber-900">
-                          Yêu cầu chi tiết riêng tư (chỉ người làm được duyệt mới thấy)
+                          Yêu cầu chi tiết riêng tư
                         </div>
                         <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-amber-950/90 break-words [overflow-wrap:anywhere]">
                           {o.privateInstructions}
@@ -2350,7 +2350,7 @@ export function AdminCommandClient() {
                     autoComplete="new-password"
                     value={payPersonalWebhookSecret}
                     onChange={(e) => setPayPersonalWebhookSecret(e.target.value)}
-                    placeholder="Để trống để giữ nguyên khóa hiện tại (không hiển thị lại trên trình duyệt)"
+                    placeholder="Để trống nếu giữ nguyên khóa hiện tại"
                     className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                   />
                 </div>
@@ -2379,7 +2379,7 @@ export function AdminCommandClient() {
               <div className="space-y-3 rounded-2xl border border-[#1D4ED8]/25 bg-[#EEF2FC]/60 p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-extrabold text-[#06162D]">
-                    Cầu nối tự động Google Apps Script (Thay thế Cloudflare — Miễn phí 100%)
+                    Cầu nối tự động Google Apps Script
                   </div>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
                     ✓ Không cần server ngoài
@@ -2399,7 +2399,7 @@ export function AdminCommandClient() {
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" /> Sao chép mã Google Apps Script (Đã điền sẵn cấu hình)
+                        <Copy className="h-3.5 w-3.5" /> Sao chép mã Google Apps Script
                       </>
                     )}
                   </button>
@@ -2439,13 +2439,13 @@ export function AdminCommandClient() {
                       script.google.com
                     </a>{" "}
                     → dán mã vào <code className="font-mono">Code.gs</code> và thay dòng{" "}
-                    <code className="font-mono">WEBHOOK_SECRET</code> ở đầu file bằng mật khẩu của bạn (khóa bí mật không bao giờ gửi qua trình duyệt).
+                    <code className="font-mono">WEBHOOK_SECRET</code> ở đầu file bằng khóa bảo mật của bạn.
                   </li>
                   <li>
-                    <strong>(3)</strong> Chọn hàm <code className="font-mono font-bold">installOneMinuteTrigger</code> rồi bấm <strong>Run</strong> (tự quét email biến động số dư ngân hàng mỗi 1 phút).
+                    <strong>(3)</strong> Chọn hàm <code className="font-mono font-bold">installOneMinuteTrigger</code> rồi bấm <strong>Run</strong>.
                   </li>
                   <li>
-                    <strong>(4)</strong> Bấm <strong>Deploy → Web app</strong> (Anyone), lấy link <code className="font-mono">/exec</code> dán vào ô <strong>Google Apps Script Web App URL</strong> bên cột Email để dùng chung 1 link cho cả gửi Email tự động &amp; nhận thông báo iPhone/Android tức thì!
+                    <strong>(4)</strong> Bấm <strong>Deploy → Web app</strong> (Anyone) và dán link <code className="font-mono">/exec</code> vào mục cấu hình dự phòng bên phải nếu cần.
                   </li>
                 </ol>
 
@@ -2459,7 +2459,7 @@ export function AdminCommandClient() {
               {/* Legacy Optional Self-Hosted Gateway */}
               <details className="rounded-xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
                 <summary className="cursor-pointer font-bold text-slate-700">
-                  Tùy chọn nâng cao (nếu dùng cổng SePay / Server riêng)
+                  Cổng thanh toán riêng (tùy chọn)
                 </summary>
                 <div className="mt-3 space-y-3">
                   <div>
@@ -2470,7 +2470,7 @@ export function AdminCommandClient() {
                       type="url"
                       value={payPersonalBaseUrl}
                       onChange={(e) => setPayPersonalBaseUrl(e.target.value)}
-                      placeholder="https://pay.assignmart.forum (để trống nếu dùng VietQR chuẩn)"
+                      placeholder="https://pay.assignmart.forum"
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
                     />
                   </div>
@@ -2502,7 +2502,7 @@ export function AdminCommandClient() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-bold text-[#06162D]">
-                      Telegram Bot (Báo đơn cho Khách/Người làm &amp; Gửi QR Rút tiền)
+                      Telegram Bot thông báo &amp; QR rút tiền
                     </span>
                     {telegramBotUsername && (
                       <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-800">
@@ -2550,7 +2550,7 @@ export function AdminCommandClient() {
                       onChange={(e) => setTelegramBotToken(e.target.value)}
                       placeholder={
                         hasTelegramBotToken
-                          ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
+                          ? "Để trống nếu giữ nguyên"
                           : "123456:ABC-DEF..."
                       }
                       className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
@@ -2573,7 +2573,7 @@ export function AdminCommandClient() {
 
               <details className="rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3.5 text-xs">
                 <summary className="cursor-pointer font-bold text-slate-700">
-                  Tùy chọn dự phòng gửi Email (mặc định đã tắt — sàn chỉ báo qua Telegram)
+                  Cấu hình Email dự phòng (tùy chọn)
                 </summary>
                 <div className="mt-3 space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2588,7 +2588,7 @@ export function AdminCommandClient() {
                         onChange={(e) => setResendApiKey(e.target.value)}
                         placeholder={
                           hasResendApiKey
-                            ? "Đã lưu kín trên máy chủ (nhập mới nếu muốn đổi)"
+                            ? "Để trống nếu giữ nguyên"
                             : "re_..."
                         }
                         className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-xs"
@@ -2596,7 +2596,7 @@ export function AdminCommandClient() {
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600">
-                        Địa chỉ gửi đi (nếu bật lại)
+                        Địa chỉ người gửi
                       </label>
                       <input
                         type="text"

@@ -39,7 +39,7 @@ export function MentorUsernameField({
   value,
   onChange,
   required = true,
-  label = "Username / Nickname tiếng Anh (bắt buộc cho Người làm bài)",
+  label = "Username định danh",
 }: {
   id?: string;
   value: string;
@@ -52,15 +52,15 @@ export function MentorUsernameField({
   const checklist: Array<{ ok: boolean; text: string }> = [
     {
       ok: rules.hasContent && rules.asciiOnly && rules.alnumOnly,
-      text: "Chỉ dùng chữ cái tiếng Anh không dấu (a–z, A–Z) và chữ số (0–9)",
+      text: "Chỉ dùng chữ cái không dấu (a–z) và chữ số (0–9)",
     },
     {
       ok: rules.hasContent && rules.noSpaces,
-      text: "Không dấu cách, không dấu tiếng Việt, không ký tự đặc biệt (_, -, ., @)",
+      text: "Viết liền, không khoảng trắng, không ký tự đặc biệt",
     },
     {
       ok: rules.lengthOk && rules.notReserved,
-      text: "Độ dài 3–24 ký tự (không trùng từ khóa hệ thống như admin/support)",
+      text: "Độ dài 3–24 ký tự",
     },
   ];
 
