@@ -34,6 +34,10 @@ export const BRAND_CONFIG = {
   minOrderAmountVnd: 200_000,
   maxOrderSliderVnd: 6_000_000,
   defaultOrderVnd: 1_000_000,
+  contactEmail: "vule160404@gmail.com",
+  contactPhones: ["0334438325", "0916045202"] as const,
+  contactPhonesDisplay: ["0334.438.325", "0916.045.202"] as const,
+  contactPhonesE164: ["+84334438325", "+84916045202"] as const,
 
   // ---- Backend ledger / order engine (do not change: DB codes + tests depend on these) ----
   codePrefix: "UE",

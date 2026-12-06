@@ -84,7 +84,22 @@ export default function VeAssignMartPage() {
               <strong>Đồng hành cùng cộng đồng học thuật trên khắp Việt Nam</strong>
               <p>
                 Trải nghiệm ngay sảnh đơn minh bạch hoặc tạo tài khoản ẩn danh
-                để bắt đầu đơn hàng đầu tiên từ 200.000đ.
+                để bắt đầu đơn hàng đầu tiên từ 200.000đ. Hotline hỗ trợ trực
+                tiếp:{" "}
+                <a
+                  href="tel:+84334438325"
+                  className="font-mono font-bold text-[#1D4ED8] hover:underline"
+                >
+                  0334438325
+                </a>{" "}
+                hoặc{" "}
+                <a
+                  href="tel:+84916045202"
+                  className="font-mono font-bold text-[#1D4ED8] hover:underline"
+                >
+                  0916045202
+                </a>
+                .
               </p>
             </div>
             <div className="subpage-footer-cta-btns">

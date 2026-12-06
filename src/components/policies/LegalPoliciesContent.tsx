@@ -177,10 +177,24 @@ export function LegalPoliciesContent({
               <p className="mt-0.5 text-xs text-slate-500">
                 Hiệu lực áp dụng: <strong>06/12/2026</strong> · Tên miền{" "}
                 <code className="font-mono text-[#06162D]">assignmart.forum</code>{" "}
-                · Liên hệ pháp lý &amp; dữ liệu:{" "}
+                · Liên hệ pháp lý &amp; hỗ trợ:{" "}
                 <code className="font-mono text-[#1D4ED8]">
                   vule160404@gmail.com
-                </code>
+                </code>{" "}
+                · Hotline:{" "}
+                <a
+                  href="tel:+84334438325"
+                  className="font-mono font-bold text-[#06162D] hover:text-[#1D4ED8] hover:underline"
+                >
+                  0334438325
+                </a>{" "}
+                /{" "}
+                <a
+                  href="tel:+84916045202"
+                  className="font-mono font-bold text-[#06162D] hover:text-[#1D4ED8] hover:underline"
+                >
+                  0916045202
+                </a>
               </p>
             </div>
             <Link href="/hoi-dap" className="v4-btn-outline v4-btn-sm">

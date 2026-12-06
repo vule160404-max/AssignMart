@@ -93,6 +93,7 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Đăng yêu cầu tương tự": "Post Similar Order",
   "Seed Sảnh đơn": "Seed Order Board",
   "Hoàn tiền ưu đãi cấp bậc Khách hàng": "Client Tier Loyalty Cashback",
+  "Hotline hỗ trợ:": "Support Hotline:",
 
   // --- Mega Menu Items & Footer ---
   "Thiết kế đơn giản, rõ ràng quyền lợi cho cả Khách hàng đặt bài và Cộng tác viên.":

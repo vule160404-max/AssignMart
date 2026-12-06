@@ -29,6 +29,10 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const SITE_BASE_URL = (
+  process.env.APP_BASE_URL?.trim() || "https://assignmart.forum"
+).replace(/\/+$/, "");
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -37,37 +41,91 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.APP_BASE_URL?.trim() || "https://assignmart.forum"
-  ),
+  metadataBase: new URL(SITE_BASE_URL),
   title: {
-    default: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline} (Nhận bài từ 200k)`,
+    default: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline} (Chỉ từ 200k)`,
     template: `%s | ${BRAND_CONFIG.name}`,
   },
-  description:
-    "Nền tảng định hướng phương pháp & hướng dẫn chi tiết học thuật khóa cọc hai đầu từ 200k (200.000đ). Người học gửi tiền sàn giữ, kiểm tra kỹ tài liệu hướng dẫn mới trả. Cố vấn đặt cọc 15% cam kết đúng hẹn.",
+  description: BRAND_CONFIG.heroSubtitle,
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline}`,
-    description:
-      "Nhận bài từ 200k với cơ chế khóa cọc 2 đầu: khách gửi tiền sàn giữ đọc ưng bài mới trả, người nhận đặt cọc 15% cam kết đúng hạn.",
-    url: "/",
+    title: `${BRAND_CONFIG.name} — ${BRAND_CONFIG.tagline}`,
+    description: BRAND_CONFIG.heroSubtitle,
+    url: SITE_BASE_URL,
     siteName: BRAND_CONFIG.name,
     locale: "vi_VN",
     type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: `${BRAND_CONFIG.name} — ${BRAND_CONFIG.tagline}`,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline}`,
-    description:
-      "Định hướng phương pháp & hướng dẫn chi tiết học thuật từ 200k với cơ chế khóa cọc 2 đầu: xem bản hướng dẫn đóng dấu mờ đạt yêu cầu mới mở khóa trả tiền, bảo mật ẩn danh #K-xxxx và #M-xxxx.",
+    title: `${BRAND_CONFIG.name} — ${BRAND_CONFIG.tagline}`,
+    description: BRAND_CONFIG.heroSubtitle,
+    images: ["/og-image.png"],
   },
   robots: {
     index: true,
     follow: true,
   },
+};
+
+const STRUCTURED_DATA_JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_BASE_URL}/#organization`,
+      name: BRAND_CONFIG.name,
+      url: SITE_BASE_URL,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_BASE_URL}/og-image.png`,
+        width: 1200,
+        height: 630,
+      },
+      image: `${SITE_BASE_URL}/og-image.png`,
+      description: BRAND_CONFIG.heroSubtitle,
+      email: BRAND_CONFIG.contactEmail,
+      telephone: BRAND_CONFIG.contactPhonesE164[0],
+      contactPoint: [
+        {
+          "@type": "ContactPoint",
+          telephone: BRAND_CONFIG.contactPhonesE164[0],
+          contactType: "customer service",
+          areaServed: "VN",
+          availableLanguage: ["Vietnamese", "English"],
+        },
+        {
+          "@type": "ContactPoint",
+          telephone: BRAND_CONFIG.contactPhonesE164[1],
+          contactType: "customer service",
+          areaServed: "VN",
+          availableLanguage: ["Vietnamese", "English"],
+        },
+      ],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_BASE_URL}/#website`,
+      url: SITE_BASE_URL,
+      name: BRAND_CONFIG.name,
+      description: BRAND_CONFIG.tagline,
+      inLanguage: "vi-VN",
+      publisher: {
+        "@id": `${SITE_BASE_URL}/#organization`,
+      },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -82,6 +140,12 @@ export default function RootLayout({
       className={`${beVietnamPro.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(STRUCTURED_DATA_JSON_LD),
+          }}
+        />
         <LanguageProvider>
           {children}
           <CornerLanguageSwitcher />
