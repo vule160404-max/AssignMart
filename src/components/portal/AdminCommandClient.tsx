@@ -341,6 +341,8 @@ export function AdminCommandClient() {
   const [hasTelegramBotToken, setHasTelegramBotToken] = useState(false);
   const [hasResendApiKey, setHasResendApiKey] = useState(false);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
+  const [r2StorageConfigured, setR2StorageConfigured] = useState(false);
+  const [r2BucketName, setR2BucketName] = useState("");
   const [gasBridgeScript, setGasBridgeScript] = useState("");
   const [showGasCode, setShowGasCode] = useState(false);
   const [integrationLogs, setIntegrationLogs] = useState<
@@ -391,6 +393,8 @@ export function AdminCommandClient() {
         setResendApiKey("");
       }
       setGoogleOAuthConfigured(Boolean(json.googleOAuthConfigured));
+      setR2StorageConfigured(Boolean(json.r2StorageStatus?.configured));
+      setR2BucketName(String(json.r2StorageStatus?.bucket || ""));
       if (json.payPersonalConfig) {
         setHasApiKey(Boolean(json.payPersonalConfig.hasApiKey));
         setHasWebhookSecret(Boolean(json.payPersonalConfig.hasWebhookSecret));
@@ -3311,6 +3315,32 @@ export function AdminCommandClient() {
                   <code className="font-mono">APP_BASE_URL</code> vào{" "}
                   <code className="font-mono">.env</code> (Callback:{" "}
                   <code className="font-mono">/api/auth/google/callback</code>).
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#06162D]">
+                    Lưu trữ tệp vĩnh viễn Cloudflare R2
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                      r2StorageConfigured
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    {r2StorageConfigured
+                      ? `✓ Đã bật (${r2BucketName})`
+                      : "Đang dùng lưu trữ tạm"}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  Mọi tệp đề bài, bài làm, bản xem trước đóng dấu mờ và ảnh KYC được lưu riêng tư trên bucket Cloudflare R2 qua{" "}
+                  <code className="font-mono">R2_BUCKET_NAME</code>,{" "}
+                  <code className="font-mono">R2_ENDPOINT</code>,{" "}
+                  <code className="font-mono">R2_ACCESS_KEY_ID</code>,{" "}
+                  <code className="font-mono">R2_SECRET_ACCESS_KEY</code>.
                 </p>
               </div>
 

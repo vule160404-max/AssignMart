@@ -1,5 +1,3 @@
-import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import sharp from "sharp";
@@ -14,11 +12,11 @@ import {
   type DlpRuleType,
 } from "@/modules/dlp";
 import { submitDeliverable } from "@/modules/orders/order.service";
+import {
+  getStorageObject,
+  putStorageObject,
+} from "@/modules/storage/r2-storage.service";
 
-const STORAGE_ROOT =
-  process.env.VERCEL === "1" || process.env.VERCEL === "true"
-    ? path.join(os.tmpdir(), "assignmart-storage")
-    : path.resolve(process.cwd(), "storage");
 const MUTE_DURATION_MS = 15 * 60 * 1000;
 const STRIKE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STRIKE_THRESHOLD = 3;
@@ -143,29 +141,16 @@ function getSafeOrderCode(orderCode: string): string {
   return cleaned;
 }
 
-function resolveStorageFilePath(storageKey: string): string {
-  const resolved = path.resolve(STORAGE_ROOT, storageKey);
-  if (
-    resolved !== STORAGE_ROOT &&
-    !resolved.startsWith(`${STORAGE_ROOT}${path.sep}`)
-  ) {
-    throw new ChatAccessError("Đường dẫn tệp lưu trữ không hợp lệ.", 403);
-  }
-  return resolved;
-}
-
 async function writeOrderStorageFile(
   orderCode: string,
   filename: string,
-  buffer: Buffer
+  buffer: Buffer,
+  contentType = "application/octet-stream"
 ): Promise<string> {
   const safeOrder = getSafeOrderCode(orderCode);
   const safeName = path.basename(filename).replace(/[^A-Za-z0-9._-]/g, "_");
-  const relativeKey = path.join("orders", safeOrder, safeName);
-  const absolutePath = resolveStorageFilePath(relativeKey);
-  await fs.mkdir(path.dirname(absolutePath), { recursive: true });
-  await fs.writeFile(absolutePath, buffer);
-  return relativeKey.replace(/\\/g, "/");
+  const relativeKey = `orders/${safeOrder}/${safeName}`;
+  return putStorageObject(relativeKey, buffer, contentType);
 }
 
 function getFileExtension(filename: string, mimeType: string): string {
@@ -477,7 +462,8 @@ async function persistSanitizedAttachment(params: {
     const storageKey = await writeOrderStorageFile(
       params.order.orderCode,
       sanitizedFilename,
-      cleanImageBuffer
+      cleanImageBuffer,
+      outMime
     );
 
     const primaryFile = await prisma.orderFile.create({
@@ -520,12 +506,6 @@ async function persistSanitizedAttachment(params: {
     throw err;
   }
 
-  const storageKey = await writeOrderStorageFile(
-    params.order.orderCode,
-    sanitized.sanitizedFilename,
-    sanitized.cleanBuffer
-  );
-
   const isFinalDeliverable = stage === "FINAL_DELIVERABLE";
   const resolvedMime =
     params.attachment.mimeType ||
@@ -534,6 +514,13 @@ async function persistSanitizedAttachment(params: {
       : sanitized.sanitizedFilename.endsWith(".docx")
         ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         : "application/octet-stream");
+
+  const storageKey = await writeOrderStorageFile(
+    params.order.orderCode,
+    sanitized.sanitizedFilename,
+    sanitized.cleanBuffer,
+    resolvedMime
+  );
 
   const primaryFile = await prisma.orderFile.create({
     data: {
@@ -566,7 +553,8 @@ async function persistSanitizedAttachment(params: {
     const previewStorageKey = await writeOrderStorageFile(
       params.order.orderCode,
       previewFilename,
-      previewBuffer
+      previewBuffer,
+      "application/pdf"
     );
 
     const createdPreview = await prisma.orderFile.create({
@@ -1023,10 +1011,9 @@ export async function streamProtectedOrderFile(params: {
     );
   }
 
-  const absolutePath = resolveStorageFilePath(file.storageKey);
   let buffer: Buffer;
   try {
-    buffer = await fs.readFile(absolutePath);
+    buffer = await getStorageObject(file.storageKey);
   } catch {
     throw new ChatAccessError(
       "Tệp tài liệu không tồn tại trên hệ thống lưu trữ.",

@@ -7,7 +7,7 @@ coverage/
 *.db-journal
 *.db-wal
 *.db-shm
-storage/
+/storage/
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts

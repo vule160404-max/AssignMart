@@ -14,6 +14,7 @@ import {
   resolveTelegramBotUsername,
   sendTelegramTestAlert,
 } from "@/modules/notifications/telegram.service";
+import { resolveR2Config } from "@/modules/storage/r2-storage.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 const GAS_SECRET_PLACEHOLDER =
@@ -126,12 +127,17 @@ export async function GET(request: Request) {
       process.env.GOOGLE_CLIENT_ID?.trim() &&
         process.env.GOOGLE_CLIENT_SECRET?.trim()
     );
+    const r2Cfg = resolveR2Config();
 
     return NextResponse.json({
       ok: true,
       payPersonalConfig: sanitizePayPersonalForClient(payPersonalConfig),
       notificationConfig: sanitizeNotificationsForClient(notificationConfig),
       googleOAuthConfigured,
+      r2StorageStatus: {
+        configured: Boolean(r2Cfg),
+        bucket: r2Cfg?.bucket ?? "",
+      },
       gasBridgeScript: buildSafeClientGasScript(request, payPersonalConfig),
       recentNotifications: recentNotifications.map((n) => ({
         ...n,

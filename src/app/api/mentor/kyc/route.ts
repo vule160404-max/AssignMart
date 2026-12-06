@@ -1,5 +1,3 @@
-import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
@@ -10,15 +8,10 @@ import {
   getUserWalletSummary,
 } from "@/modules/ledger/wallet.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
+import { putStorageObject } from "@/modules/storage/r2-storage.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 const MAX_KYC_FILE_BYTES = 10 * 1024 * 1024; // 10MB per file
-
-function getKycStorageBase(): string {
-  return process.env.VERCEL === "1" || process.env.VERCEL === "true"
-    ? path.join(os.tmpdir(), "assignmart-storage")
-    : path.resolve(process.cwd(), "storage");
-}
 
 async function savePrivateKycFile(
   publicCode: string,
@@ -37,11 +30,9 @@ async function savePrivateKycFile(
     .slice(0, 80);
   const safeName = `${Date.now()}_${slotPrefix}_${safeBase || "evidence.bin"}`;
   const cleanCode = publicCode.replace(/[^A-Za-z0-9_-]/g, "");
-  const rel = path.join("kyc", cleanCode, safeName);
-  const abs = path.resolve(getKycStorageBase(), rel);
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, Buffer.from(await file.arrayBuffer()));
-  return rel.replace(/\\/g, "/");
+  const relKey = `kyc/${cleanCode}/${safeName}`;
+  const buffer = Buffer.from(await file.arrayBuffer());
+  return putStorageObject(relKey, buffer, file.type || "application/octet-stream");
 }
 
 function maskIdNumber(raw: string): string {

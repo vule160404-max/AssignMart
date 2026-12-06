@@ -1,16 +1,13 @@
-import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import {
+  getStorageObject,
+  normalizeStorageKey,
+  StorageKeyError,
+} from "@/modules/storage/r2-storage.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
-
-function getKycStorageBase(): string {
-  return process.env.VERCEL === "1" || process.env.VERCEL === "true"
-    ? path.join(os.tmpdir(), "assignmart-storage")
-    : path.resolve(process.cwd(), "storage");
-}
 
 function guessContentType(filename: string): string {
   const ext = path.extname(filename).toLowerCase();
@@ -40,32 +37,34 @@ export async function GET(
       );
     }
 
-    const base = path.resolve(getKycStorageBase());
-    const normalizedRel = doc.privateStorageKey.replace(/^\/+/, "");
-    const abs = path.resolve(base, normalizedRel);
-
-    if (!abs.startsWith(base + path.sep)) {
-      return NextResponse.json(
-        { ok: false, error: "Đường dẫn tệp không hợp lệ." },
-        { status: 400 }
-      );
+    let safeKey: string;
+    try {
+      safeKey = normalizeStorageKey(doc.privateStorageKey);
+    } catch (err) {
+      if (err instanceof StorageKeyError) {
+        return NextResponse.json(
+          { ok: false, error: "Đường dẫn tệp không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      throw err;
     }
 
     let buf: Buffer;
     try {
-      buf = await fs.readFile(abs);
+      buf = await getStorageObject(safeKey);
     } catch {
       return NextResponse.json(
         {
           ok: false,
           error:
-            "Tệp minh chứng không còn trên ổ lưu trữ tạm thời (hoặc hồ sơ gửi dạng mô tả văn bản).",
+            "Tệp minh chứng không còn trên hệ thống lưu trữ (hoặc hồ sơ gửi dạng mô tả văn bản).",
         },
         { status: 404 }
       );
     }
 
-    const filename = path.basename(abs);
+    const filename = path.basename(safeKey);
     const mime = guessContentType(filename);
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
