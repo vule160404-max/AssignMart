@@ -740,26 +740,29 @@ export function AssignMartBrand({
       className={classes}
       aria-label={`${BRAND_CONFIG.name} trang chủ`}
     >
-      <svg
-        className="am-brand-v4__mark"
-        width={26}
-        height={26}
-        viewBox="0 0 36 36"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M11.5 15V11.2C11.5 7.6 14.4 4.7 18 4.7C21.6 4.7 24.5 7.6 24.5 11.2V15"
-          stroke={isDark ? "#93C5FD" : "#06162D"}
-          strokeWidth={2.7}
-          strokeLinecap="round"
+      {isDark ? (
+        <span className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] bg-white p-[2.5px] shadow-xs">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand-logo-transparent.png"
+            alt=""
+            width={23}
+            height={23}
+            className="h-[23px] w-[23px] object-contain"
+            aria-hidden="true"
+          />
+        </span>
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src="/brand-logo-transparent.png"
+          alt=""
+          width={28}
+          height={28}
+          className="am-brand-v4__mark h-[28px] w-[28px] shrink-0 object-contain"
+          aria-hidden="true"
         />
-        <rect x="6.5" y="13.5" width="23" height="18.5" rx="5.5" fill="#2447E5" />
-        <path
-          d="M18 19.2L15.2 26.5H17.3L18 24.6L18.7 26.5H20.8L18 19.2Z"
-          fill="#FFFFFF"
-        />
-      </svg>
+      )}
       <span className="am-brand-v4__word" translate="no">
         {BRAND_CONFIG.wordmarkMain}
         <i>{BRAND_CONFIG.wordmarkItalic}</i>

@@ -50,6 +50,14 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
+  icons: {
+    icon: [
+      { url: "/brand-logo.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", type: "image/png", sizes: "180x180" },
+    ],
+  },
   openGraph: {
     title: `${BRAND_CONFIG.name} — ${BRAND_CONFIG.tagline}`,
     description: BRAND_CONFIG.heroSubtitle,
@@ -89,9 +97,9 @@ const STRUCTURED_DATA_JSON_LD = {
       url: SITE_BASE_URL,
       logo: {
         "@type": "ImageObject",
-        url: `${SITE_BASE_URL}/og-image.png`,
-        width: 1200,
-        height: 630,
+        url: `${SITE_BASE_URL}/brand-logo.png`,
+        width: 512,
+        height: 512,
       },
       image: `${SITE_BASE_URL}/og-image.png`,
       description: BRAND_CONFIG.heroSubtitle,

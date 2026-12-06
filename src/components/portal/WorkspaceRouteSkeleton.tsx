@@ -57,35 +57,16 @@ export function WorkspaceRouteSkeleton() {
                 />
               </svg>
 
-              <div className="am-loader-core relative flex h-[46px] w-[46px] items-center justify-center rounded-[15px] border border-[#2447E5]/14 bg-gradient-to-b from-[#F3F7FF] to-[#E7EFFD] text-[#2447E5] shadow-[0_8px_18px_-6px_rgba(36,71,229,0.24)]">
-                <svg
+              <div className="am-loader-core relative flex h-[48px] w-[48px] items-center justify-center rounded-[15px] border border-[#2447E5]/14 bg-white p-1.5 shadow-[0_8px_18px_-6px_rgba(36,71,229,0.22)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/brand-logo-transparent.png"
+                  alt=""
+                  width={34}
+                  height={34}
                   aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="h-[22px] w-[22px]"
-                >
-                  <rect
-                    x="5.5"
-                    y="10.2"
-                    width="13"
-                    height="10"
-                    rx="3.2"
-                    fill="currentColor"
-                    fillOpacity="0.15"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                  />
-                  <path
-                    d="M8.5 10.2V7.6C8.5 5.67 10.07 4.1 12 4.1C13.93 4.1 15.5 5.67 15.5 7.6V10.2"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M12 13.4L10.6 17H13.4L12 13.4Z"
-                    fill="currentColor"
-                  />
-                </svg>
+                  className="h-[34px] w-[34px] object-contain"
+                />
               </div>
             </div>
 
