@@ -13,7 +13,13 @@ export const metadata: Metadata = {
 };
 
 function resolveHighlight(raw: string | undefined): PolicyHighlight {
-  if (raw === "rules" || raw === "terms" || raw === "privacy" || raw === "refund") {
+  if (
+    raw === "rules" ||
+    raw === "terms" ||
+    raw === "privacy" ||
+    raw === "dispute" ||
+    raw === "refund"
+  ) {
     return raw;
   }
   return "all";

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ShieldAlert,
@@ -1241,13 +1242,27 @@ export function WorkspaceClient({
 
                 {showDisputeBox && (
                   <form onSubmit={handleDispute} className="space-y-2 pt-1">
+                    <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-2 text-[11px] leading-relaxed text-rose-950">
+                      <strong>Quy tắc phân xử bắt buộc:</strong> Sàn chỉ căn cứ
+                      chứng cứ trong phòng làm việc và đề bài gốc; bên không phản
+                      hồi trong 24h coi như từ bỏ quyền phản bác; phần việc đã
+                      thực hiện vẫn khấu trừ phí vận hành sàn theo{" "}
+                      <Link
+                        href="/policies?tab=dispute#dispute-matrix"
+                        target="_blank"
+                        className="font-bold underline"
+                      >
+                        Quy chế Trọng tài 3 bên
+                      </Link>
+                      .
+                    </div>
                     <textarea
                       required
                       minLength={10}
                       rows={2}
                       value={disputeReason}
                       onChange={(e) => setDisputeReason(e.target.value)}
-                      placeholder="Nêu rõ lý do nhờ sàn phân xử (tối thiểu 10 ký tự)..."
+                      placeholder="Nêu rõ mục sai lệch cụ thể so với đề gốc để nhờ sàn phân xử (tối thiểu 10 ký tự)..."
                       className="w-full rounded-xl border border-rose-200 bg-white p-2.5 text-sm sm:text-xs"
                     />
                     <button
@@ -1278,6 +1293,19 @@ export function WorkspaceClient({
                 </button>
                 {showDisputeBox && (
                   <form onSubmit={handleDispute} className="mt-2 space-y-2">
+                    <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-2 text-[11px] leading-relaxed text-rose-950">
+                      <strong>Quy tắc phân xử bắt buộc:</strong> Chỉ chấp nhận
+                      chứng cứ nội sàn; phán quyết của Ban Trọng Tài có hiệu lực
+                      thi hành ngay trên sổ cái theo{" "}
+                      <Link
+                        href="/policies?tab=dispute#dispute-matrix"
+                        target="_blank"
+                        className="font-bold underline"
+                      >
+                        Quy chế Trọng tài 3 bên
+                      </Link>
+                      .
+                    </div>
                     <textarea
                       required
                       minLength={10}
@@ -1453,6 +1481,54 @@ export function WorkspaceClient({
                     : "Tải lên & Gửi khách xem trước"}
                 </button>
               </form>
+
+              {order.isViewerMentor &&
+                ["IN_PROGRESS", "DELIVERED_AWAITING_CLIENT", "REVISION_REQUESTED"].includes(
+                  order.status
+                ) && (
+                  <div className="rounded-2xl border border-[#DCE5FA] bg-white p-4 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
+                    <button
+                      type="button"
+                      onClick={() => setShowDisputeBox((p) => !p)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-rose-700 hover:underline"
+                    >
+                      <AlertOctagon className="h-3.5 w-3.5" />
+                      Báo sự cố / Nhờ sàn bảo vệ công sức CTV
+                    </button>
+                    {showDisputeBox && (
+                      <form onSubmit={handleDispute} className="mt-2 space-y-2">
+                        <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-2 text-[11px] leading-relaxed text-rose-950">
+                          Dùng khi Khách đòi làm thêm ngoài đề gốc hoặc chê cảm
+                          tính. Ban Trọng Tài phân xử theo chứng cứ nội sàn và{" "}
+                          <Link
+                            href="/policies?tab=dispute#dispute-matrix"
+                            target="_blank"
+                            className="font-bold underline"
+                          >
+                            Quy chế Trọng tài 3 bên
+                          </Link>
+                          .
+                        </div>
+                        <textarea
+                          required
+                          minLength={10}
+                          rows={2}
+                          value={disputeReason}
+                          onChange={(e) => setDisputeReason(e.target.value)}
+                          placeholder="Nêu rõ sự cố hoặc điểm Khách yêu cầu vượt ngoài đề bài gốc (tối thiểu 10 ký tự)..."
+                          className="w-full rounded-xl border border-rose-200 p-2.5 text-sm sm:text-xs"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busyAction !== null}
+                          className="cursor-pointer rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+                        >
+                          Gửi yêu cầu phân xử
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
             </>
           )}
         </div>

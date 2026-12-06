@@ -135,14 +135,21 @@ export function LoginForm({
           </Link>
           ,{" "}
           <Link
-            href="/policies#refund"
+            href="/policies?tab=dispute#dispute-matrix"
+            className="font-semibold text-[#1D4ED8] hover:underline"
+          >
+            Quy chế trọng tài tranh chấp
+          </Link>
+          ,{" "}
+          <Link
+            href="/policies?tab=refund#refund"
             className="font-semibold text-[#1D4ED8] hover:underline"
           >
             Chính sách hoàn tiền
           </Link>{" "}
           và{" "}
           <Link
-            href="/policies#disclaimer"
+            href="/policies?tab=dispute#disclaimer"
             className="font-semibold text-[#1D4ED8] hover:underline"
           >
             Tuyên bố miễn trừ trách nhiệm

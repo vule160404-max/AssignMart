@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2, Paperclip, X } from "lucide-react";
 import { formatVndClient } from "./formatters";
@@ -337,6 +338,24 @@ export function CreateOrderForm({
           </strong>{" "}
           tiền cọc cam kết đúng hẹn. Nếu trễ hẹn hoặc làm ẩu, bạn được đền bù ngay.
         </span>
+      </div>
+
+      <div className="rounded-xl border border-[#DCE5FA] bg-[#F6F9FF] px-4 py-3 text-[11.5px] leading-relaxed text-slate-600">
+        Bằng việc bấm tạo đơn và khóa ngân sách, bạn xác nhận:{" "}
+        <strong className="text-[#06162D]">(1)</strong> phạm vi nghiệm thu chỉ
+        căn cứ theo đề bài gốc &amp; tệp đính kèm lúc mở đơn;{" "}
+        <strong className="text-[#06162D]">(2)</strong> ủy quyền không hủy ngang
+        cho Ban Trọng Tài Sàn phân xử dựa trên chứng cứ nội sàn; và{" "}
+        <strong className="text-[#06162D]">(3)</strong> không hoàn tiền sau khi
+        đã bấm mở khóa tệp gốc hoặc quá 72 giờ tự động nghiệm thu theo{" "}
+        <Link
+          href="/policies?tab=dispute#dispute-matrix"
+          target="_blank"
+          className="font-bold text-[#1D4ED8] hover:underline"
+        >
+          Quy chế Trọng tài &amp; Miễn trừ Trách nhiệm
+        </Link>
+        .
       </div>
 
       <div className="flex justify-end">

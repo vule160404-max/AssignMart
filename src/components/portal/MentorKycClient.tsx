@@ -690,7 +690,14 @@ export function MentorKycClient({
             >
               Chính sách Bảo mật
             </Link>
-            ).
+            ), cũng như chấp thuận toàn bộ{" "}
+            <Link
+              href="/policies?tab=dispute#dispute-matrix"
+              className="font-bold text-[#1D4ED8] hover:underline"
+            >
+              Quy chế Trọng tài Tranh chấp, Khấu trừ Cọc &amp; Miễn trừ Trách nhiệm Sàn
+            </Link>
+            .
           </span>
         </label>
 

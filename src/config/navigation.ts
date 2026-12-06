@@ -365,7 +365,7 @@ export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
       { href: "/ve-assignmart", label: "Về AssignMart" },
       { href: "/policies", label: "Quy tắc, Điều khoản & Chính sách" },
       { href: "/policies?tab=privacy", label: "Bảo mật & Dữ liệu cá nhân" },
-      { href: "/policies?tab=refund", label: "Hoàn tiền & Miễn trừ trách nhiệm" },
+      { href: "/policies?tab=dispute", label: "Tranh chấp & Miễn trừ trách nhiệm" },
     ],
   },
 ] as const;

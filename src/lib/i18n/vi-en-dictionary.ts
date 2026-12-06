@@ -75,6 +75,13 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Đang tải không gian làm việc": "Loading workspace",
   "Đồng bộ phiên bảo mật & dữ liệu đơn hàng...":
     "Syncing secure session & order data...",
+  "Tranh chấp & Bảo vệ Sàn": "Disputes & Platform Shield",
+  "Tranh chấp & Miễn trừ trách nhiệm": "Disputes & Liability Disclaimer",
+  "Quy chế Trọng tài & Miễn trừ Trách nhiệm":
+    "Arbitration Rules & Liability Disclaimer",
+  "Quy chế Trọng tài 3 bên": "3-Party Arbitration Rules",
+  "Báo sự cố / Nhờ sàn bảo vệ công sức CTV":
+    "Report Issue / Request Advisor Protection",
 
   // --- Mega Menu Items & Footer ---
   "Thiết kế đơn giản, rõ ràng quyền lợi cho cả Khách hàng đặt bài và Cộng tác viên.":
