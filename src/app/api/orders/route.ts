@@ -7,7 +7,10 @@ import {
   getTierFeeBps,
 } from "@/config/brand";
 import { listPublicForumOrders } from "@/modules/orders/dto-mapper";
-import { createOrderDraft } from "@/modules/orders/order.service";
+import {
+  createOrderDraft,
+  fundOrderFromWallet,
+} from "@/modules/orders/order.service";
 import { uploadOrderPromptAttachment } from "@/modules/chat/chat.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 import {
@@ -205,6 +208,7 @@ export async function POST(request: Request) {
     let privateInstructions = "";
     let orderAmount = NaN;
     let deadlineAt: string = "";
+    let autoFundFromWallet = false;
     const uploadedFiles: File[] = [];
 
     if (contentType.includes("multipart/form-data")) {
@@ -220,6 +224,7 @@ export async function POST(request: Request) {
       privateInstructions = String(formData.get("privateInstructions") ?? "");
       orderAmount = Number(formData.get("orderAmount"));
       deadlineAt = String(formData.get("deadlineAt") ?? "");
+      autoFundFromWallet = String(formData.get("autoFundFromWallet") ?? "") === "true";
 
       const entries = [...formData.getAll("files"), ...formData.getAll("file")];
       for (const entry of entries) {
@@ -265,6 +270,7 @@ export async function POST(request: Request) {
           : "";
       orderAmount = Number(body.orderAmount);
       deadlineAt = body.deadlineAt;
+      autoFundFromWallet = Boolean(body.autoFundFromWallet);
     }
 
     const order = await createOrderDraft({
@@ -313,8 +319,50 @@ export async function POST(request: Request) {
       }
     }
 
+    // If caller opted in to lock deposit immediately from wallet, check live balance:
+    // - Enough balance -> lock escrow now (FUNDED_PENDING_APPROVAL)
+    // - Insufficient balance -> keep order cleanly in DRAFT_UNPAID ("Chờ cọc") so user sees it clearly!
+    const walletRow = await prisma.wallet.findUnique({
+      where: { userId: user.id },
+      select: { availableBalance: true },
+    });
+    const walletAvailableBalance = toSafeVndNumber(
+      walletRow?.availableBalance ?? 0n
+    );
+    let finalOrder = order;
+    let fundedFromWallet = false;
+
+    if (autoFundFromWallet && walletAvailableBalance >= order.orderAmount) {
+      try {
+        const funded = await fundOrderFromWallet({
+          orderId: order.id,
+          clientId: user.id,
+        });
+        finalOrder = {
+          ...order,
+          status: funded.status,
+        };
+        fundedFromWallet = true;
+      } catch {
+        // Balance changed concurrently -> keep order safely in DRAFT_UNPAID ("Chờ cọc")
+        fundedFromWallet = false;
+      }
+    }
+
+    const shortfallVnd = fundedFromWallet
+      ? 0
+      : Math.max(0, order.orderAmount - walletAvailableBalance);
+
     return NextResponse.json(
-      { ok: true, order, attachments: savedAttachments },
+      {
+        ok: true,
+        order: finalOrder,
+        attachments: savedAttachments,
+        fundedFromWallet,
+        awaitingDeposit: finalOrder.status === "DRAFT_UNPAID",
+        walletAvailableBalance,
+        shortfallVnd,
+      },
       { status: 201 }
     );
   } catch (err) {

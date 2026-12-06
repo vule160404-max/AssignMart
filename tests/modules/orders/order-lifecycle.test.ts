@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import * as authLib from "@/lib/auth";
+import { POST as createOrderPost } from "@/app/api/orders/route";
+import { ORDER_STATUS_META } from "@/components/portal/formatters";
 import { depositToWalletFromWebhook } from "@/modules/ledger/escrow.service";
 import { getUserWalletSummary } from "@/modules/ledger/wallet.service";
 import {
@@ -412,5 +415,116 @@ describe("Order Engine, Race-Safe Claiming & Zero-Leak DTO Mappers", () => {
     expect(dossier!.avgRating).toBe(5);
     expect(JSON.stringify(dossier)).not.toContain(mentorA.email);
     expect(JSON.stringify(dossier)).not.toContain(client.email);
+  });
+
+  it("keeps newly posted order in DRAFT_UNPAID ('Chờ cọc') when wallet lacks balance, and auto-funds when sufficient", async () => {
+    expect(ORDER_STATUS_META.DRAFT_UNPAID.label).toBe("Chờ cọc");
+
+    const uid = crypto.randomUUID().slice(0, 8).toUpperCase();
+    const category = await prisma.category.upsert({
+      where: { slug: "test-order-cat" },
+      update: {},
+      create: {
+        slug: "test-order-cat",
+        name: "Chuyên mục Kiểm thử Đơn hàng",
+      },
+    });
+
+    const emptyWalletUser = await prisma.user.create({
+      data: {
+        email: `zero-bal-${uid}@uniescrow.local`,
+        passwordHash: "hash",
+        role: "CLIENT",
+        publicCode: `K-Z${uid}`,
+        wallet: { create: { availableBalance: 0n } },
+      },
+    });
+
+    const authSpy = vi.spyOn(authLib, "requireRole").mockResolvedValueOnce({
+      id: emptyWalletUser.id,
+      email: emptyWalletUser.email,
+      role: "CLIENT",
+      status: "ACTIVE",
+      publicCode: emptyWalletUser.publicCode,
+      displayAlias: `Khách hàng #${emptyWalletUser.publicCode}`,
+      availableBalance: 0,
+      lockedClientEscrow: 0,
+      lockedMentorBond: 0,
+      pendingClearance: 0,
+      mentorProfile: null,
+    });
+
+    const unpaidRes = await createOrderPost(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          categoryId: category.id,
+          academicLevel: "MASTER",
+          title: "Bài kiểm thử trạng thái Chờ cọc khi ví chưa đủ tiền",
+          publicSummary: "Tóm tắt công khai kiểm thử đơn ở trạng thái Chờ cọc.",
+          privateInstructions: "Hướng dẫn chi tiết kiểm thử đơn Chờ cọc.",
+          orderAmount: 500_000,
+          deadlineAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+          autoFundFromWallet: true,
+        }),
+      })
+    );
+    authSpy.mockRestore();
+
+    expect(unpaidRes.status).toBe(201);
+    const unpaidJson = await unpaidRes.json();
+    expect(unpaidJson.ok).toBe(true);
+    expect(unpaidJson.order.status).toBe("DRAFT_UNPAID");
+    expect(unpaidJson.awaitingDeposit).toBe(true);
+    expect(unpaidJson.fundedFromWallet).toBe(false);
+    expect(unpaidJson.shortfallVnd).toBe(500_000);
+
+    // Now top up 1,000,000đ -> posting with autoFundFromWallet: true immediately locks escrow
+    await depositToWalletFromWebhook({
+      userId: emptyWalletUser.id,
+      amount: 1_000_000n,
+      referenceCode: `DEP-Z-${uid}`,
+    });
+
+    const authSpy2 = vi.spyOn(authLib, "requireRole").mockResolvedValueOnce({
+      id: emptyWalletUser.id,
+      email: emptyWalletUser.email,
+      role: "CLIENT",
+      status: "ACTIVE",
+      publicCode: emptyWalletUser.publicCode,
+      displayAlias: `Khách hàng #${emptyWalletUser.publicCode}`,
+      availableBalance: 1_000_000,
+      lockedClientEscrow: 0,
+      lockedMentorBond: 0,
+      pendingClearance: 0,
+      mentorProfile: null,
+    });
+
+    const fundedRes = await createOrderPost(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          categoryId: category.id,
+          academicLevel: "MASTER",
+          title: "Bài kiểm thử tự khóa cọc khi ví đủ số dư",
+          publicSummary: "Tóm tắt công khai kiểm thử đơn khóa cọc ngay từ ví.",
+          privateInstructions: "Hướng dẫn chi tiết kiểm thử khóa cọc ngay từ ví.",
+          orderAmount: 500_000,
+          deadlineAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+          autoFundFromWallet: true,
+        }),
+      })
+    );
+    authSpy2.mockRestore();
+
+    expect(fundedRes.status).toBe(201);
+    const fundedJson = await fundedRes.json();
+    expect(fundedJson.ok).toBe(true);
+    expect(fundedJson.order.status).toBe("FUNDED_PENDING_APPROVAL");
+    expect(fundedJson.awaitingDeposit).toBe(false);
+    expect(fundedJson.fundedFromWallet).toBe(true);
+    expect(fundedJson.shortfallVnd).toBe(0);
   });
 });

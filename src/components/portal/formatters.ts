@@ -20,8 +20,8 @@ export const ORDER_STATUS_META: Record<
   { label: string; className: string }
 > = {
   DRAFT_UNPAID: {
-    label: "Chờ chuyển tiền gửi sàn giữ",
-    className: "border-amber-200/80 bg-amber-50 text-amber-800",
+    label: "Chờ cọc",
+    className: "border-amber-300 bg-amber-50 text-amber-900",
   },
   FUNDED_PENDING_APPROVAL: {
     label: "Đã gửi đủ tiền • Chờ sàn duyệt đăng",

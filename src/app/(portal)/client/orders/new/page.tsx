@@ -30,6 +30,7 @@ export default async function NewClientOrderPage({
   return (
     <CreateOrderForm
       initialAmount={prefill}
+      initialWalletBalance={user.availableBalance}
       categories={categories.map((c) => ({
         id: c.id,
         slug: c.slug,

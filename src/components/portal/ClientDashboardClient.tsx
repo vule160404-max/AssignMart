@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Wallet,
@@ -18,6 +18,8 @@ import {
   Settings,
   Pencil,
   X,
+  Clock,
+  ShieldCheck,
 } from "lucide-react";
 import {
   ENTRY_TYPE_LABELS,
@@ -113,7 +115,7 @@ export function ClientDashboardClient({
     text: string;
   } | null>(null);
 
-  async function refreshData() {
+  const refreshData = useCallback(async (broadcast = true) => {
     const [ordersRes, walletRes] = await Promise.all([
       fetch("/api/orders?scope=client", { cache: "no-store" }),
       fetch("/api/mentor/withdraw", { cache: "no-store" }),
@@ -127,8 +129,46 @@ export function ClientDashboardClient({
       if (w.wallet) setWallet(w.wallet);
       if (w.ledger) setLedger(w.ledger);
     }
-    window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+    if (broadcast) {
+      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+    }
     router.refresh();
+  }, [router]);
+
+  useEffect(() => {
+    const onWalletSync = () => {
+      void refreshData(false);
+    };
+    window.addEventListener("uniescrow:wallet-sync", onWalletSync);
+    return () =>
+      window.removeEventListener("uniescrow:wallet-sync", onWalletSync);
+  }, [refreshData]);
+
+  async function handleFundFromWallet(orderCode: string) {
+    setFeedback(null);
+    setBusyCode(`fund-${orderCode}`);
+    try {
+      const res = await fetch(`/api/orders/${orderCode}/fund`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          text:
+            data.error ||
+            "Số dư ví chưa đủ để khóa cọc. Vui lòng nạp thêm vào ví hoặc quét VietQR.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "ok",
+        text: `Đã khóa đủ 100% tiền cọc từ ví cho bài #${orderCode}! Đơn đã chuyển sang Chờ sàn duyệt đăng.`,
+      });
+      await refreshData(true);
+    } finally {
+      setBusyCode(null);
+    }
   }
 
   async function handleCancelOrder(orderCode: string) {
@@ -259,10 +299,17 @@ export function ClientDashboardClient({
             </Link>
             <button
               type="button"
-              onClick={refreshData}
+              onClick={() => void refreshData()}
               className="v4-btn-outline v4-btn-sm"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Làm mới
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="v4-btn-outline v4-btn-sm cursor-pointer"
+            >
+              <QrCode className="h-3.5 w-3.5" /> Nạp ví
             </button>
             <button
               type="button"
@@ -396,6 +443,51 @@ export function ClientDashboardClient({
         </div>
       )}
 
+      {/* Awaiting Deposit ("Chờ cọc") Summary Callout */}
+      {(() => {
+        const awaitingDepositOrders = orders.filter(
+          (o) => o.status === "DRAFT_UNPAID"
+        );
+        if (awaitingDepositOrders.length === 0) return null;
+        const firstWaiting = awaitingDepositOrders[0];
+        return (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
+                  <Clock className="h-4.5 w-4.5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="font-extrabold text-amber-950">
+                    Bạn đang có {awaitingDepositOrders.length} bài ở trạng thái Chờ cọc
+                  </div>
+                  <p className="leading-relaxed text-amber-900">
+                    Các bài Chờ cọc chưa được đăng lên Sảnh đơn vì số dư ví chưa đủ để khóa cọc tiền đăng bài. Hãy nạp tiền vào ví hoặc bấm <strong>Nạp cọc ngay</strong> để sàn duyệt đăng cho Cộng tác viên nhận làm.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openSettingsModal("topup")}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100"
+                >
+                  <Wallet className="h-3.5 w-3.5 text-amber-700" />
+                  Nạp tiền vào ví
+                </button>
+                <Link
+                  href={`/client/orders/${firstWaiting.orderCode}/pay`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  Cọc ngay #{firstWaiting.orderCode}
+                </Link>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Orders List */}
       <div className="board-frame">
         <div className="board-toolbar">
@@ -445,17 +537,40 @@ export function ClientDashboardClient({
                       "PUBLISHED_OPEN",
                     ].includes(ord.status);
                     const canWorkspace = ord.status !== "DRAFT_UNPAID";
+                    const isAwaitingDeposit = ord.status === "DRAFT_UNPAID";
+                    const missingInWallet = Math.max(
+                      0,
+                      ord.orderAmount - wallet.availableBalance
+                    );
+                    const walletCanFundNow =
+                      isAwaitingDeposit &&
+                      wallet.availableBalance >= ord.orderAmount &&
+                      ord.orderAmount > 0;
 
                     return (
-                      <tr key={ord.id} className="hover:bg-[#F3F7FE]/60">
+                      <tr
+                        key={ord.id}
+                        className={
+                          isAwaitingDeposit
+                            ? "bg-amber-50/45 hover:bg-amber-50/75"
+                            : "hover:bg-[#F3F7FE]/60"
+                        }
+                      >
                         <td className="px-5 py-3.5 align-top">
                           <div className="font-mono font-bold text-[#06162D]">
                             #{ord.orderCode}
                           </div>
-                          <span className="board-status mt-1.5">
-                            <ProgressRing {...orderProgress(ord.status)} />
-                            <span>{meta.label}</span>
-                          </span>
+                          {isAwaitingDeposit ? (
+                            <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-100/90 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-950">
+                              <Clock className="h-3 w-3 text-amber-700" />
+                              <span>Chờ cọc</span>
+                            </span>
+                          ) : (
+                            <span className="board-status mt-1.5">
+                              <ProgressRing {...orderProgress(ord.status)} />
+                              <span>{meta.label}</span>
+                            </span>
+                          )}
                           <div className="mt-1 font-mono text-[10px] text-slate-400">
                             Mã CK: {ord.paymentCode}
                           </div>
@@ -473,6 +588,10 @@ export function ClientDashboardClient({
                             <span className="font-medium text-slate-800">
                               {ord.mentorAlias}
                             </span>
+                          ) : isAwaitingDeposit ? (
+                            <span className="font-semibold text-amber-800">
+                              Chưa mở sảnh (Chờ cọc)
+                            </span>
                           ) : (
                             <span className="text-slate-400">Đang tìm người nhận</span>
                           )}
@@ -481,21 +600,49 @@ export function ClientDashboardClient({
                           <div className="font-bold text-[#06162D]">
                             {formatVndClient(ord.orderAmount)}
                           </div>
-                          <div className="text-[11px] text-emerald-700">
-                            Đã giữ: {formatVndClient(ord.escrowLockedAmount)}
-                          </div>
+                          {isAwaitingDeposit ? (
+                            walletCanFundNow ? (
+                              <div className="text-[11px] font-semibold text-emerald-700">
+                                Ví đủ tiền — Bấm cọc ngay
+                              </div>
+                            ) : (
+                              <div className="text-[11px] font-semibold text-amber-800">
+                                Chờ cọc · Thiếu {formatVndClient(missingInWallet)}
+                              </div>
+                            )
+                          ) : (
+                            <div className="text-[11px] text-emerald-700">
+                              Đã giữ: {formatVndClient(ord.escrowLockedAmount)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 align-top font-mono text-[11px] text-slate-600 tabular-nums">
                           {formatDateTimeVi(ord.deadlineAt)}
                         </td>
                         <td className="px-5 py-3.5 text-right align-top">
                           <div className="flex flex-col items-end gap-1.5">
-                            {ord.status === "DRAFT_UNPAID" && (
+                            {isAwaitingDeposit && walletCanFundNow && (
+                              <button
+                                type="button"
+                                disabled={busyCode === `fund-${ord.orderCode}`}
+                                onClick={() => handleFundFromWallet(ord.orderCode)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition-transform duration-150 hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
+                              >
+                                {busyCode === `fund-${ord.orderCode}` ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                )}
+                                Khóa cọc từ ví ngay
+                              </button>
+                            )}
+                            {isAwaitingDeposit && (
                               <Link
                                 href={`/client/orders/${ord.orderCode}/pay`}
                                 className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-amber-700 active:scale-[0.98]"
                               >
-                                <QrCode className="h-3.5 w-3.5" /> Gửi tiền giữ hộ
+                                <QrCode className="h-3.5 w-3.5" />{" "}
+                                {walletCanFundNow ? "Xem trang thanh toán" : "Nạp cọc ngay"}
                               </Link>
                             )}
 
@@ -593,17 +740,38 @@ export function ClientDashboardClient({
                   "PUBLISHED_OPEN",
                 ].includes(ord.status);
                 const canWorkspace = ord.status !== "DRAFT_UNPAID";
+                const isAwaitingDeposit = ord.status === "DRAFT_UNPAID";
+                const missingInWallet = Math.max(
+                  0,
+                  ord.orderAmount - wallet.availableBalance
+                );
+                const walletCanFundNow =
+                  isAwaitingDeposit &&
+                  wallet.availableBalance >= ord.orderAmount &&
+                  ord.orderAmount > 0;
 
                 return (
-                  <div key={ord.id} className="space-y-3 p-4 text-xs">
+                  <div
+                    key={ord.id}
+                    className={`space-y-3 p-4 text-xs ${
+                      isAwaitingDeposit ? "bg-amber-50/45" : ""
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono font-bold text-[#06162D]">
                         #{ord.orderCode}
                       </span>
-                      <span className="board-status">
-                        <ProgressRing {...orderProgress(ord.status)} />
-                        <span>{meta.label}</span>
-                      </span>
+                      {isAwaitingDeposit ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100/90 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-950">
+                          <Clock className="h-3 w-3 text-amber-700" />
+                          <span>Chờ cọc</span>
+                        </span>
+                      ) : (
+                        <span className="board-status">
+                          <ProgressRing {...orderProgress(ord.status)} />
+                          <span>{meta.label}</span>
+                        </span>
+                      )}
                     </div>
                     <div className="font-bold text-[#06162D] break-words [overflow-wrap:anywhere]">
                       {ord.title}
@@ -614,13 +782,49 @@ export function ClientDashboardClient({
                         {formatVndClient(ord.orderAmount)}
                       </span>
                     </div>
+                    {isAwaitingDeposit && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                        {walletCanFundNow ? (
+                          <span>
+                            Ví của bạn đã đủ{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(wallet.availableBalance)}
+                            </strong>{" "}
+                            — bấm <strong>Khóa cọc từ ví ngay</strong> để sàn duyệt đăng.
+                          </span>
+                        ) : (
+                          <span>
+                            Chưa mở sảnh vì ví còn thiếu{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(missingInWallet)}
+                            </strong>{" "}
+                            để cọc tiền đăng bài.
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2">
-                      {ord.status === "DRAFT_UNPAID" && (
+                      {isAwaitingDeposit && walletCanFundNow && (
+                        <button
+                          type="button"
+                          disabled={busyCode === `fund-${ord.orderCode}`}
+                          onClick={() => handleFundFromWallet(ord.orderCode)}
+                          className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-emerald-600 py-2.5 font-bold text-white"
+                        >
+                          {busyCode === `fund-${ord.orderCode}` ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                          )}
+                          Khóa cọc từ ví ngay
+                        </button>
+                      )}
+                      {isAwaitingDeposit && (
                         <Link
                           href={`/client/orders/${ord.orderCode}/pay`}
                           className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-600 py-2.5 font-bold text-white"
                         >
-                          <QrCode className="h-3.5 w-3.5" /> Gửi tiền giữ hộ
+                          <QrCode className="h-3.5 w-3.5" /> Nạp cọc ngay
                         </Link>
                       )}
                       {canWorkspace && (

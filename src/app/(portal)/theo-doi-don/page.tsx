@@ -116,6 +116,7 @@ export default async function OrderTrackingPage() {
     <OrderTrackingClient
       viewerRole={user.role}
       viewerAlias={user.displayAlias}
+      initialWalletBalance={user.availableBalance}
       orders={orders}
     />
   );

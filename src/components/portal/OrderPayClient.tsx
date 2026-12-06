@@ -6,17 +6,18 @@ import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Wallet,
-  Zap,
+  Clock,
   ArrowRight,
   RefreshCw,
-  ChevronDown,
   Loader2,
   ShieldCheck,
+  QrCode,
 } from "lucide-react";
 import { VietQrBox } from "./VietQrBox";
 import { TransactionCheckActionBar } from "./TopupCelebrationCard";
 import { formatVndClient, ORDER_STATUS_META, orderProgress } from "./formatters";
 import { PortalPage, ProgressRing } from "./PortalHero";
+import { openSettingsModal } from "./PageTransitionShell";
 
 interface OrderPayState {
   orderCode: string;
@@ -90,6 +91,15 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
     const timer = setInterval(pollOrderStatus, 2000);
     return () => clearInterval(timer);
   }, [state.status, pollOrderStatus]);
+
+  useEffect(() => {
+    const onWalletSync = () => {
+      void pollOrderStatus();
+    };
+    window.addEventListener("uniescrow:wallet-sync", onWalletSync);
+    return () =>
+      window.removeEventListener("uniescrow:wallet-sync", onWalletSync);
+  }, [pollOrderStatus]);
 
   async function handleVerifyTransferNow() {
     setVerifyNotice(null);
@@ -182,6 +192,16 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
     state.orderAmount > 0
       ? Math.min(100, Math.round((paidTowardOrder / state.orderAmount) * 100))
       : 0;
+  const orderNeededTotal = Math.max(
+    0,
+    state.orderAmount - state.escrowLockedAmount
+  );
+  const hasEnoughWalletToFund =
+    state.walletAvailableBalance >= orderNeededTotal && orderNeededTotal > 0;
+  const walletMissingVnd = Math.max(
+    0,
+    orderNeededTotal - state.walletAvailableBalance
+  );
 
   return (
     <PortalPage
@@ -193,9 +213,9 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         ],
         eyebrow: isFunded
           ? "Sàn đã nhận đủ tiền"
-          : "Đang tự động chờ ngân hàng báo tiền vào...",
-        title: "Gửi tiền nhờ sàn",
-        accent: "giữ hộ an toàn.",
+          : "Trạng thái: Chờ cọc · Chưa hiển thị trên Sảnh đơn",
+        title: isFunded ? "Đã khóa cọc" : "Bài đang ở trạng thái",
+        accent: isFunded ? "an toàn tại sàn." : "Chờ cọc tiền đăng bài.",
         description: state.title,
         actions: (
           <div className="text-right">
@@ -210,6 +230,81 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         ),
       }}
     >
+      {/* Explicit "Chờ cọc" Status Banner so user always knows why order is waiting */}
+      {!isFunded && (
+        <div
+          className={`rounded-2xl border p-4 sm:p-5 ${
+            hasEnoughWalletToFund
+              ? "border-emerald-200 bg-emerald-50/85 text-emerald-950"
+              : "border-amber-300 bg-amber-50/90 text-amber-950"
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  hasEnoughWalletToFund
+                    ? "bg-emerald-600 text-white"
+                    : "bg-amber-500 text-white"
+                }`}
+              >
+                {hasEnoughWalletToFund ? (
+                  <Wallet className="h-4.5 w-4.5" />
+                ) : (
+                  <Clock className="h-4.5 w-4.5" />
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                      hasEnoughWalletToFund
+                        ? "bg-emerald-100 text-emerald-900"
+                        : "bg-amber-200/80 text-amber-950"
+                    }`}
+                  >
+                    Trạng thái: Chờ cọc
+                  </span>
+                  <span className="font-mono text-xs font-bold">
+                    #{state.orderCode}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed">
+                  {hasEnoughWalletToFund ? (
+                    <>
+                      Ví của bạn hiện có{" "}
+                      <strong className="font-mono tabular-nums">
+                        {formatVndClient(state.walletAvailableBalance)}
+                      </strong>{" "}
+                      — đã đủ 100% cọc tiền đăng bài! Hãy bấm{" "}
+                      <strong>Khóa cọc ngay bằng Số dư Ví</strong> ở khung bên phải để gửi bài đi duyệt.
+                    </>
+                  ) : (
+                    <>
+                      Tiền chưa vào ví hoặc số dư ví hiện tại (
+                      <strong className="font-mono tabular-nums">
+                        {formatVndClient(state.walletAvailableBalance)}
+                      </strong>
+                      ) chưa đủ để cọc tiền đăng bài (còn thiếu{" "}
+                      <strong className="font-mono tabular-nums">
+                        {formatVndClient(walletMissingVnd)}
+                      </strong>
+                      ). Bài sẽ giữ ở trạng thái <strong>Chờ cọc</strong> và chưa đăng lên Sảnh đơn cho tới khi nhận đủ tiền cọc.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/client"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300/90 bg-white px-3.5 py-2 text-xs font-bold text-[#06162D] transition-colors hover:bg-amber-100/60"
+            >
+              Để sau · Xem ở Đơn tôi đăng
+            </Link>
+          </div>
+        </div>
+      )}
       {/* Partial-Payment Progress Bar */}
       {!isFunded && (paidTowardOrder > 0 || state.receivedAmount > 0) && (
         <div className="v4-double-bezel-window">
@@ -330,33 +425,61 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
               <div className="mt-3 space-y-2 rounded-xl bg-[#F3F7FE] p-3.5 text-xs">
                 <div className="flex items-baseline justify-between">
                   <span className="text-slate-600">Tiền hiện có trong ví:</span>
-                  <span className="font-mono font-bold tabular-nums text-emerald-700">
+                  <span
+                    className={`font-mono font-bold tabular-nums ${
+                      hasEnoughWalletToFund ? "text-emerald-700" : "text-amber-800"
+                    }`}
+                  >
                     {formatVndClient(state.walletAvailableBalance)}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between border-t border-slate-200/80 pt-2">
-                  <span className="text-slate-600">Tổng tiền cần giữ hộ:</span>
+                  <span className="text-slate-600">Tổng tiền cọc đăng bài:</span>
                   <span className="font-mono font-extrabold tabular-nums text-[#06162D]">
-                    {formatVndClient(state.orderAmount)}
+                    {formatVndClient(orderNeededTotal)}
                   </span>
                 </div>
+                {!hasEnoughWalletToFund && (
+                  <div className="flex items-baseline justify-between border-t border-amber-200/80 pt-2 text-amber-900">
+                    <span className="font-semibold">Còn thiếu trong ví:</span>
+                    <span className="font-mono font-extrabold tabular-nums">
+                      {formatVndClient(walletMissingVnd)}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={handlePayWithWallet}
-                className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
-              >
-                {busy === "wallet" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4" />
-                )}
-                {busy === "wallet"
-                  ? "Đang gửi tiền giữ hộ..."
-                  : "Thanh toán bằng Số dư Ví"}
-              </button>
+              {hasEnoughWalletToFund ? (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={handlePayWithWallet}
+                  className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-emerald-600 border border-emerald-600 shadow-[0_3px_0_#047857] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-700 hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
+                >
+                  {busy === "wallet" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4" />
+                  )}
+                  {busy === "wallet"
+                    ? "Đang khóa cọc từ ví..."
+                    : "Khóa cọc ngay bằng Số dư Ví"}
+                </button>
+              ) : (
+                <div className="mt-3.5 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => openSettingsModal("topup")}
+                    className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-amber-600 border border-amber-600 shadow-[0_3px_0_#B45309] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-amber-700 hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Nạp thêm {formatVndClient(walletMissingVnd)} vào ví ngay
+                  </button>
+                  <p className="text-center text-[11px] leading-relaxed text-slate-500">
+                    Hoặc quét trực tiếp mã VietQR bên trái để hệ thống tự động khóa cọc cho đơn <strong>#{state.orderCode}</strong>.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>

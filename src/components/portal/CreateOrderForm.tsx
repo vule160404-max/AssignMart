@@ -1,11 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2, Paperclip, X } from "lucide-react";
+import {
+  ShieldCheck,
+  Lock,
+  AlertTriangle,
+  ArrowRight,
+  Loader2,
+  Paperclip,
+  X,
+  Wallet,
+  Clock,
+  QrCode,
+} from "lucide-react";
 import { formatVndClient } from "./formatters";
 import { PortalPage } from "./PortalHero";
+import { openSettingsModal } from "./PageTransitionShell";
 
 export interface CategoryOption {
   id: string;
@@ -16,9 +28,11 @@ export interface CategoryOption {
 export function CreateOrderForm({
   categories,
   initialAmount,
+  initialWalletBalance = 0,
 }: {
   categories: CategoryOption[];
   initialAmount?: number | null;
+  initialWalletBalance?: number;
 }) {
   const router = useRouter();
   const defaultDeadline = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
@@ -33,8 +47,24 @@ export function CreateOrderForm({
   const [orderAmount, setOrderAmount] = useState(String(initialAmount ?? 850000));
   const [deadlineAt, setDeadlineAt] = useState(defaultDeadline);
   const [promptFiles, setPromptFiles] = useState<File[]>([]);
+  const [walletBalance, setWalletBalance] = useState(initialWalletBalance);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncBalance = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (typeof d?.user?.availableBalance === "number") {
+            setWalletBalance(d.user.availableBalance);
+          }
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("uniescrow:wallet-sync", syncBalance);
+    return () => window.removeEventListener("uniescrow:wallet-sync", syncBalance);
+  }, []);
 
   function handleSelectFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
@@ -63,6 +93,9 @@ export function CreateOrderForm({
 
   const numericAmount = Number(orderAmount) || 0;
   const estMentorBond = Math.max(50000, Math.floor((numericAmount * 1500) / 10000));
+  const hasEnoughWalletBalance =
+    numericAmount >= 50000 && walletBalance >= numericAmount;
+  const walletShortfall = Math.max(0, numericAmount - walletBalance);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -79,6 +112,7 @@ export function CreateOrderForm({
         fd.append("privateInstructions", privateInstructions);
         fd.append("orderAmount", String(Number(orderAmount)));
         fd.append("deadlineAt", new Date(deadlineAt).toISOString());
+        fd.append("autoFundFromWallet", hasEnoughWalletBalance ? "true" : "false");
         for (const f of promptFiles) {
           fd.append("files", f);
         }
@@ -98,6 +132,7 @@ export function CreateOrderForm({
             privateInstructions,
             orderAmount: Number(orderAmount),
             deadlineAt: new Date(deadlineAt).toISOString(),
+            autoFundFromWallet: hasEnoughWalletBalance,
           }),
         });
       }
@@ -105,6 +140,9 @@ export function CreateOrderForm({
       if (!res.ok) {
         setError(data.error || "Không thể tạo bài đăng.");
         return;
+      }
+      if (data.fundedFromWallet) {
+        window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       }
       router.push(`/client/orders/${data.order.orderCode}/pay`);
     } catch {
@@ -382,14 +420,77 @@ export function CreateOrderForm({
         </p>
       </div>
 
+      {/* Live Wallet Balance vs Deposit Status Banner */}
+      {hasEnoughWalletBalance ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 p-4 text-xs text-emerald-950 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-900">
+              <Wallet className="h-4 w-4 text-emerald-700" />
+              Ví đủ số dư — Khóa cọc ngay khi đăng bài
+            </span>
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
+              Số dư ví: {formatVndClient(walletBalance)}
+            </span>
+          </div>
+          <p className="leading-relaxed text-emerald-900">
+            Ví của bạn đủ 100% tiền cọc đăng bài (
+            <strong className="font-mono tabular-nums">
+              {formatVndClient(numericAmount)}
+            </strong>
+            ). Bấm nút bên dưới để hệ thống khóa cọc ngay và gửi bài cho Sàn duyệt đăng.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 text-xs text-amber-950 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-950">
+              <Clock className="h-4 w-4 text-amber-700" />
+              Trạng thái sau khi đăng: Chờ cọc
+            </span>
+            <span className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900">
+              Ví: {formatVndClient(walletBalance)} · Thiếu{" "}
+              {formatVndClient(walletShortfall)}
+            </span>
+          </div>
+          <p className="leading-relaxed text-amber-900">
+            Hiện tiền chưa vào ví hoặc số dư chưa đủ để cọc tiền đăng bài (
+            <strong className="font-mono tabular-nums">
+              {formatVndClient(numericAmount)}
+            </strong>
+            ). Bạn vẫn có thể bấm đăng bài ngay — bài sẽ được lưu ở trạng thái{" "}
+            <strong>Chờ cọc</strong> (chưa hiển thị cho CTV nhận làm) cho tới khi bạn chuyển khoản VietQR ở bước sau hoặc nạp đủ tiền vào ví.
+          </p>
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-100"
+            >
+              <QrCode className="h-3.5 w-3.5 text-amber-700" />
+              Nạp tiền vào ví ngay
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-5 py-3 text-sm font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-5 py-3 text-sm font-bold text-white transition-transform duration-150 hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px ${
+            hasEnoughWalletBalance
+              ? "bg-emerald-600 border border-emerald-600 shadow-[0_3px_0_#047857] hover:bg-emerald-700"
+              : "bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] hover:bg-[#1D3ED4]"
+          }`}
         >
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Đang tạo mã thanh toán..." : "Tiếp tục: Gửi tiền nhờ sàn giữ hộ"}
+          {loading
+            ? hasEnoughWalletBalance
+              ? "Đang đăng bài & khóa cọc..."
+              : "Đang tạo đơn Chờ cọc..."
+            : hasEnoughWalletBalance
+              ? "Đăng bài & Khóa cọc ngay từ ví"
+              : "Đăng bài (Lưu ở trạng thái Chờ cọc)"}
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>

@@ -47,6 +47,10 @@ function getAcademicLevelLabel(level: string): string {
 
 function getStatusLabel(status: string): string {
   switch (status) {
+    case "DRAFT_UNPAID":
+      return "Chờ cọc · Chưa mở sảnh";
+    case "FUNDED_PENDING_APPROVAL":
+      return "Đã cọc · Chờ sàn duyệt";
     case "PUBLISHED_OPEN":
       return "Đang mở nhận đơn";
     case "IN_PROGRESS":
@@ -179,7 +183,16 @@ export default async function PublicOrderDetailPage({
             </p>
 
             <div className="subpage-hero-actions">
-              {order.canOpenWorkspace && (
+              {order.status === "DRAFT_UNPAID" && (
+                <Link
+                  href={`/client/orders/${order.orderCode}/pay`}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
+                >
+                  <span>Nạp cọc tiền đăng bài ngay</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </Link>
+              )}
+              {order.canOpenWorkspace && order.status !== "DRAFT_UNPAID" && (
                 <Link
                   href={`/workspace/${order.orderCode}`}
                   className="v4-btn-solid"
@@ -418,10 +431,18 @@ export default async function PublicOrderDetailPage({
                   <div className="vf-outcome">
                     <span>Trạng thái bảo vệ</span>
                     <strong>
-                      {order.isClientEscrow100Locked ? "Đã khóa 100%" : "Chờ giữ tiền"}
+                      {order.isClientEscrow100Locked ? "Đã khóa 100%" : "Chờ cọc"}
                     </strong>
                   </div>
-                  {order.canOpenWorkspace ? (
+                  {order.status === "DRAFT_UNPAID" ? (
+                    <Link
+                      className="stamp-btn"
+                      href={`/client/orders/${order.orderCode}/pay`}
+                    >
+                      <span>Nạp cọc ngay</span>
+                      <span aria-hidden="true">&rarr;</span>
+                    </Link>
+                  ) : order.canOpenWorkspace ? (
                     <Link
                       className="stamp-btn"
                       href={`/workspace/${order.orderCode}`}

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Search,
   CheckCircle2,
@@ -14,6 +15,8 @@ import {
   Check,
   FileText,
   X,
+  Wallet,
+  Loader2,
 } from "lucide-react";
 import {
   ENTRY_TYPE_LABELS,
@@ -23,6 +26,7 @@ import {
 } from "./formatters";
 import { PortalPage } from "./PortalHero";
 import { SlidingTabBar } from "./SlidingTabBar";
+import { openSettingsModal } from "./PageTransitionShell";
 
 export interface TrackedOrderLedgerItem {
   id: string;
@@ -70,19 +74,28 @@ export interface TrackedOrderItem {
   ledgerEntries: TrackedOrderLedgerItem[];
 }
 
-type FilterTab = "ALL" | "PENDING" | "ACTIVE" | "REVIEW" | "CLOSED";
+type FilterTab =
+  | "ALL"
+  | "AWAITING_DEPOSIT"
+  | "PENDING"
+  | "ACTIVE"
+  | "REVIEW"
+  | "CLOSED";
 
 const FILTER_TABS: Array<{ key: FilterTab; label: string }> = [
   { key: "ALL", label: "Tất cả đơn" },
-  { key: "PENDING", label: "Chờ thanh toán / Duyệt" },
+  { key: "AWAITING_DEPOSIT", label: "Chờ cọc" },
+  { key: "PENDING", label: "Chờ duyệt / Mở sảnh" },
   { key: "ACTIVE", label: "Đang thực hiện" },
   { key: "REVIEW", label: "Chờ nghiệm thu / Sửa" },
   { key: "CLOSED", label: "Hoàn tất / Đã hủy" },
 ];
 
 function classifyStatus(status: string): Exclude<FilterTab, "ALL"> {
+  if (status === "DRAFT_UNPAID") {
+    return "AWAITING_DEPOSIT";
+  }
   if (
-    status === "DRAFT_UNPAID" ||
     status === "FUNDED_PENDING_APPROVAL" ||
     status === "PUBLISHED_OPEN"
   ) {
@@ -159,20 +172,90 @@ const STEPS = [
 export function OrderTrackingClient({
   viewerRole,
   viewerAlias,
-  orders,
+  initialWalletBalance = 0,
+  orders: initialOrders,
 }: {
   viewerRole: "CLIENT" | "MENTOR" | "ADMIN";
   viewerAlias: string;
+  initialWalletBalance?: number;
   orders: TrackedOrderItem[];
 }) {
+  const router = useRouter();
+  const [orders, setOrders] = useState<TrackedOrderItem[]>(initialOrders);
+  const [walletBalance, setWalletBalance] = useState(initialWalletBalance);
   const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
   const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [fundingCode, setFundingCode] = useState<string | null>(null);
+  const [fundNotice, setFundNotice] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    const syncBalance = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (typeof d?.user?.availableBalance === "number") {
+            setWalletBalance(d.user.availableBalance);
+          }
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("uniescrow:wallet-sync", syncBalance);
+    return () =>
+      window.removeEventListener("uniescrow:wallet-sync", syncBalance);
+  }, []);
+
+  async function handleQuickFundOrder(orderCode: string) {
+    setFundNotice(null);
+    setFundingCode(orderCode);
+    try {
+      const res = await fetch(`/api/orders/${orderCode}/fund`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFundNotice({
+          type: "err",
+          text:
+            data.error ||
+            "Số dư ví chưa đủ để khóa cọc. Vui lòng nạp thêm vào ví hoặc quét VietQR.",
+        });
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((item) =>
+          item.orderCode === orderCode
+            ? {
+                ...item,
+                status: "FUNDED_PENDING_APPROVAL",
+                escrowLockedAmount: item.orderAmount,
+              }
+            : item
+        )
+      );
+      setFundNotice({
+        type: "ok",
+        text: `Đã khóa cọc 100% từ ví cho bài #${orderCode}! Đơn đã chuyển sang Chờ sàn duyệt đăng.`,
+      });
+      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+      router.refresh();
+    } finally {
+      setFundingCode(null);
+    }
+  }
 
   const counts = useMemo(() => {
     const map: Record<FilterTab, number> = {
       ALL: orders.length,
+      AWAITING_DEPOSIT: 0,
       PENDING: 0,
       ACTIVE: 0,
       REVIEW: 0,
@@ -232,13 +315,27 @@ export function OrderTrackingClient({
       }}
     >
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div className="subpage-card">
           <div className="text-xs font-semibold text-slate-500">Tổng số đơn</div>
           <div className="mt-1 font-mono text-2xl font-extrabold text-[#06162D]">
             {counts.ALL}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab("AWAITING_DEPOSIT")}
+          className={`subpage-card text-left cursor-pointer transition-colors ${
+            counts.AWAITING_DEPOSIT > 0
+              ? "border-amber-300 bg-amber-50/70 hover:bg-amber-50"
+              : "hover:bg-[#F7FAFF]"
+          }`}
+        >
+          <div className="text-xs font-semibold text-amber-900">Chờ cọc</div>
+          <div className="mt-1 font-mono text-2xl font-extrabold text-amber-700">
+            {counts.AWAITING_DEPOSIT}
+          </div>
+        </button>
         <div className="subpage-card">
           <div className="text-xs font-semibold text-slate-500">Đang thực hiện</div>
           <div className="mt-1 font-mono text-2xl font-extrabold text-[#1D4ED8]">
@@ -258,6 +355,18 @@ export function OrderTrackingClient({
           </div>
         </div>
       </div>
+
+      {fundNotice && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+            fundNotice.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-rose-200 bg-rose-50 text-rose-800"
+          }`}
+        >
+          {fundNotice.text}
+        </div>
+      )}
 
       {/* Search & Smooth Filter Tabs */}
       <div className="space-y-3 rounded-2xl border border-[#DCE5FA] bg-white p-4 shadow-2xs">
@@ -318,11 +427,28 @@ export function OrderTrackingClient({
             const isExpanded = expandedId === o.id;
             const isCancelled =
               o.status === "CANCELLED_REFUNDED" || o.status === "REJECTED_REFUNDED";
+            const isAwaitingDeposit = o.status === "DRAFT_UNPAID";
+            const isOwnerSide = o.viewerSide
+              ? o.viewerSide !== "MENTOR"
+              : viewerRole !== "MENTOR";
+            const walletMissingForOrder = Math.max(
+              0,
+              o.orderAmount - walletBalance
+            );
+            const walletCanFundNow =
+              isAwaitingDeposit &&
+              isOwnerSide &&
+              walletBalance >= o.orderAmount &&
+              o.orderAmount > 0;
 
             return (
               <article
                 key={o.id}
-                className="rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_8px_24px_-18px_rgba(6,22,45,0.14)] space-y-4"
+                className={`rounded-2xl border p-5 shadow-[0_8px_24px_-18px_rgba(6,22,45,0.14)] space-y-4 ${
+                  isAwaitingDeposit
+                    ? "border-amber-300 bg-amber-50/20"
+                    : "border-[#DCE5FA] bg-white"
+                }`}
               >
                 {/* Header */}
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -370,15 +496,31 @@ export function OrderTrackingClient({
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {o.status === "DRAFT_UNPAID" &&
-                    (o.viewerSide ? o.viewerSide !== "MENTOR" : viewerRole !== "MENTOR") ? (
-                      <Link
-                        href={`/client/orders/${o.orderCode}/pay`}
-                        className="v4-btn-solid v4-btn-sm"
-                      >
-                        <QrCode className="h-3.5 w-3.5" />
-                        <span>Thanh toán VietQR</span>
-                      </Link>
+                    {isAwaitingDeposit && isOwnerSide ? (
+                      <>
+                        {walletCanFundNow && (
+                          <button
+                            type="button"
+                            disabled={fundingCode === o.orderCode}
+                            onClick={() => handleQuickFundOrder(o.orderCode)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            {fundingCode === o.orderCode ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                            )}
+                            <span>Khóa cọc từ ví ngay</span>
+                          </button>
+                        )}
+                        <Link
+                          href={`/client/orders/${o.orderCode}/pay`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          <span>Nạp cọc ngay</span>
+                        </Link>
+                      </>
                     ) : (
                       <Link
                         href={`/orders/${o.orderCode}`}
@@ -391,34 +533,85 @@ export function OrderTrackingClient({
                   </div>
                 </div>
 
+                {/* Dedicated "Chờ cọc" Callout inside card */}
+                {isAwaitingDeposit && isOwnerSide && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                    <div className="flex items-start gap-2.5">
+                      <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <div className="leading-relaxed">
+                        {walletCanFundNow ? (
+                          <>
+                            <strong>Bài đang ở trạng thái Chờ cọc</strong> — Ví của bạn hiện đã có đủ{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(walletBalance)}
+                            </strong>
+                            . Bấm <strong>Khóa cọc từ ví ngay</strong> để gửi bài đi duyệt.
+                          </>
+                        ) : (
+                          <>
+                            <strong>Bài đang ở trạng thái Chờ cọc</strong> vì tiền chưa vào ví hoặc chưa đủ số dư (Ví:{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(walletBalance)}
+                            </strong>{" "}
+                            · Còn thiếu{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(walletMissingForOrder)}
+                            </strong>
+                            ). Bài sẽ chưa hiển thị cho Cộng tác viên cho tới khi nhận đủ tiền cọc.
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {!walletCanFundNow && (
+                      <button
+                        type="button"
+                        onClick={() => openSettingsModal("topup")}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100"
+                      >
+                        <Wallet className="h-3.5 w-3.5 text-amber-700" />
+                        Nạp tiền vào ví
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* 5-Step Progress Bar */}
                 {!isCancelled && (
                   <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                     {STEPS.map((s) => {
                       const done = stepReached >= s.step;
+                      const isAwaitingStep1 = isAwaitingDeposit && s.step === 1;
                       return (
                         <li
                           key={s.step}
                           className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
                             done
                               ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
-                              : "border-slate-200 bg-[#FAFBFD] text-slate-500"
+                              : isAwaitingStep1
+                                ? "border-amber-300 bg-amber-100/70 text-amber-950"
+                                : "border-slate-200 bg-[#FAFBFD] text-slate-500"
                           }`}
                         >
                           <span
                             className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
                               done
                                 ? "bg-emerald-600 text-white"
-                                : "bg-slate-200 text-slate-600"
+                                : isAwaitingStep1
+                                  ? "bg-amber-500 text-white"
+                                  : "bg-slate-200 text-slate-600"
                             }`}
                           >
                             {done ? (
                               <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : isAwaitingStep1 ? (
+                              <Clock className="h-3 w-3" />
                             ) : (
                               s.step
                             )}
                           </span>
-                          <span className="truncate font-bold">{s.label}</span>
+                          <span className="truncate font-bold">
+                            {isAwaitingStep1 ? "Chờ cọc" : s.label}
+                          </span>
                         </li>
                       );
                     })}
@@ -438,10 +631,16 @@ export function OrderTrackingClient({
                         ? formatVndClient(o.estimatedNetPayout)
                         : formatVndClient(o.orderAmount)}
                     </div>
-                    <div className="text-[10.5px] text-emerald-700">
+                    <div
+                      className={`text-[10.5px] font-semibold ${
+                        o.escrowLockedAmount >= o.orderAmount
+                          ? "text-emerald-700"
+                          : "text-amber-800"
+                      }`}
+                    >
                       {o.escrowLockedAmount >= o.orderAmount
                         ? "Đã giữ đủ 100% tại sàn"
-                        : "Chưa nạp đủ ngân sách"}
+                        : "Chờ cọc tiền đăng bài"}
                     </div>
                   </div>
 
@@ -481,7 +680,10 @@ export function OrderTrackingClient({
                     <div className="mt-0.5 font-bold text-[#06162D]">
                       {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
                         ? o.clientAlias
-                        : o.mentorAlias || "Đang chờ nhận bài"}
+                        : o.mentorAlias ||
+                          (isAwaitingDeposit
+                            ? "Chưa mở sảnh (Chờ cọc)"
+                            : "Đang chờ nhận bài")}
                     </div>
                     <div className="flex items-center gap-2 text-[10.5px] text-slate-500">
                       <span className="inline-flex items-center gap-0.5">
