@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono, Newsreader } from "next/font/google";
 import { BRAND_CONFIG } from "@/config/brand";
+import { LanguageProvider } from "@/components/LanguageProvider";
+import { CornerLanguageSwitcher } from "@/components/CornerLanguageSwitcher";
 import "./globals.css";
 import "@/styles/v4-home.css";
 import "@/styles/v4-subpages.css";
@@ -76,9 +78,15 @@ export default function RootLayout({
   return (
     <html
       lang="vi"
+      suppressHydrationWarning
       className={`${beVietnamPro.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <LanguageProvider>
+          {children}
+          <CornerLanguageSwitcher />
+        </LanguageProvider>
+      </body>
     </html>
   );
 }

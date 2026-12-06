@@ -46,10 +46,18 @@ export function SlidingTabBar<T extends string>({
   useLayoutEffect(() => {
     measure();
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
+    const onLangChange = () => measure();
+    window.addEventListener("assignmart:lang-changed", onLangChange);
+    if (!container || typeof ResizeObserver === "undefined") {
+      return () =>
+        window.removeEventListener("assignmart:lang-changed", onLangChange);
+    }
     const ro = new ResizeObserver(() => measure());
     ro.observe(container);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("assignmart:lang-changed", onLangChange);
+    };
   }, [measure, items.length]);
 
   return (

@@ -381,10 +381,18 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
   useLayoutEffect(() => {
     measureWorkspaceSlider();
     const listEl = wsListRef.current;
-    if (!listEl || typeof ResizeObserver === "undefined") return;
+    const onLangChange = () => measureWorkspaceSlider();
+    window.addEventListener("assignmart:lang-changed", onLangChange);
+    if (!listEl || typeof ResizeObserver === "undefined") {
+      return () =>
+        window.removeEventListener("assignmart:lang-changed", onLangChange);
+    }
     const ro = new ResizeObserver(() => measureWorkspaceSlider());
     ro.observe(listEl);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("assignmart:lang-changed", onLangChange);
+    };
   }, [measureWorkspaceSlider, workspaceLinks.length]);
 
   async function handleLogout() {
