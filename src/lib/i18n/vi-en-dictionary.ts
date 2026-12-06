@@ -82,6 +82,17 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Quy chế Trọng tài 3 bên": "3-Party Arbitration Rules",
   "Báo sự cố / Nhờ sàn bảo vệ công sức CTV":
     "Report Issue / Request Advisor Protection",
+  "Khách hàng cấp 1": "Client Tier 1",
+  "Khách hàng cấp 2": "Client Tier 2",
+  "Khách hàng cấp 3": "Client Tier 3",
+  "Cộng tác viên cấp 1": "Advisor Tier 1",
+  "Cộng tác viên cấp 2": "Advisor Tier 2",
+  "Cộng tác viên cấp 3": "Advisor Tier 3",
+  "Khám phá Sảnh đơn": "Explore Order Board",
+  "Sảnh đơn cộng đồng": "Community Order Board",
+  "Đăng yêu cầu tương tự": "Post Similar Order",
+  "Seed Sảnh đơn": "Seed Order Board",
+  "Hoàn tiền ưu đãi cấp bậc Khách hàng": "Client Tier Loyalty Cashback",
 
   // --- Mega Menu Items & Footer ---
   "Thiết kế đơn giản, rõ ràng quyền lợi cho cả Khách hàng đặt bài và Cộng tác viên.":

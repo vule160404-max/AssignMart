@@ -29,6 +29,7 @@ import {
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import { openSettingsModal } from "./PageTransitionShell";
+import { computeClientTierProgress } from "@/lib/member-tiers";
 import type { UserBankAccountDto } from "@/lib/auth";
 
 export interface ClientOrderRow {
@@ -73,6 +74,8 @@ export interface LedgerRow {
 
 export function ClientDashboardClient({
   publicCode,
+  memberBadgeLabel,
+  totalClientSpentVnd = 0,
   initialWallet,
   initialOrders,
   initialLedger,
@@ -80,12 +83,16 @@ export function ClientDashboardClient({
   hasWithdrawalPin = false,
 }: {
   publicCode: string;
+  memberBadgeLabel?: string;
+  totalClientSpentVnd?: number;
   initialWallet: WalletSummaryProps;
   initialOrders: ClientOrderRow[];
   initialLedger: LedgerRow[];
   bankAccounts?: UserBankAccountDto[];
   hasWithdrawalPin?: boolean;
 }) {
+  const tierProgress = computeClientTierProgress(totalClientSpentVnd);
+  const resolvedBadge = memberBadgeLabel || tierProgress.current.badgeVi;
   const router = useRouter();
   const [wallet, setWallet] = useState(initialWallet);
   const [orders, setOrders] = useState(initialOrders);
@@ -240,13 +247,16 @@ export function ClientDashboardClient({
     <PortalPage
       hero={{
         crumbs: [{ label: "Khu của khách" }],
-        eyebrow: `Khách #${publicCode}`,
+        eyebrow: `${resolvedBadge} · #${publicCode}`,
         title: "Bài của bạn,",
         accent: "tiền luôn được giữ an toàn.",
         description:
           "Sàn giữ hộ tiền của bạn cho tới khi bạn đồng ý nhận bài. Hoàn lại 100% về ví ngay nếu hủy trước khi có người nhận làm.",
         actions: (
           <>
+            <Link href="/client/sanh-don" className="v4-btn-outline v4-btn-sm">
+              <TrendingUp className="h-3.5 w-3.5" /> Khám phá Sảnh đơn
+            </Link>
             <button
               type="button"
               onClick={refreshData}
@@ -268,6 +278,54 @@ export function ClientDashboardClient({
         ),
       }}
     >
+      {/* Client Loyalty Tier & Cashback Banner */}
+      <div className="mb-5 rounded-2xl border border-[#DCE5FA] bg-gradient-to-r from-[#F4F7FF] via-white to-[#EEF4FF] p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full bg-[#2447E5] px-2.5 py-0.5 font-bold text-white">
+                {tierProgress.current.badgeVi}
+              </span>
+              <span className="font-semibold text-[#06162D]">
+                Chi tiêu tích lũy đã hoàn tất:{" "}
+                <strong className="font-mono text-[#1D4ED8]">
+                  {formatVndClient(totalClientSpentVnd)}
+                </strong>
+              </span>
+            </div>
+            <p className="text-xs text-slate-600">
+              {tierProgress.current.perkSummaryVi}
+            </p>
+          </div>
+          <div className="w-full sm:w-72 space-y-1">
+            <div className="flex justify-between text-[11px] font-semibold text-slate-600">
+              <span>
+                {tierProgress.next
+                  ? `Tiến trình lên ${tierProgress.next.badgeVi}`
+                  : "Đã đạt cấp VIP cao nhất"}
+              </span>
+              <span className="font-mono text-[#1D4ED8]">
+                {tierProgress.progressPct}%
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#E3ECFA]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#2447E5] to-[#4F6FF6]"
+                style={{ width: `${Math.max(6, tierProgress.progressPct)}%` }}
+              />
+            </div>
+            {tierProgress.next && (
+              <div className="text-[10.5px] text-slate-500">
+                Còn thiếu{" "}
+                <strong className="font-mono text-[#06162D]">
+                  {formatVndClient(tierProgress.remainingToNextVnd)}
+                </strong>{" "}
+                để mở khóa hoàn tiền +{tierProgress.next.cashbackBps / 100}%/đơn
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Wallet Summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

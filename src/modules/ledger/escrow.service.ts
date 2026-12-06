@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { calculateRequiredMentorBond } from "@/config/brand";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
+import { computeClientLoyaltyCashbackVnd } from "@/lib/member-tiers";
 import { recalculateMentorReputation } from "@/modules/reputation/reputation.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 import { sendWalletDepositCreditedTelegram } from "@/modules/notifications/telegram.service";
@@ -408,8 +409,50 @@ export async function settleCompletedOrder(
 
     const now = new Date();
 
-    // Branch 1: Admin In-House Fulfillment -> 0 bond, 0 fee, 100% In-House Revenue
+    // Calculate prior settled spend for Client loyalty cashback (Tier 2: +2%, Tier 3: +4%)
+    const priorSettledAgg = await db.order.aggregate({
+      where: {
+        clientId: order.clientId,
+        status: "SETTLED",
+        id: { not: order.id },
+      },
+      _sum: { orderAmount: true },
+    });
+    const priorSettledSpendVnd = toSafeVndNumber(
+      priorSettledAgg._sum.orderAmount ?? 0n
+    );
+
+    // Branch 1: Admin In-House Fulfillment -> 0 bond, 0 fee, 100% In-House Revenue (minus any Client Loyalty Cashback)
     if (order.fulfilledInHouse) {
+      const { tier: clientTier, cashbackVnd } = computeClientLoyaltyCashbackVnd({
+        priorSettledSpendVnd,
+        orderAmountVnd: toSafeVndNumber(escrowBig),
+        platformFeeVnd: toSafeVndNumber(escrowBig),
+      });
+      const cashbackBig = BigInt(cashbackVnd);
+      const netInHouseBig = escrowBig - cashbackBig;
+
+      if (cashbackBig > 0n) {
+        const freshClientWallet = await ensureWallet(db, order.clientId);
+        await db.wallet.update({
+          where: { id: freshClientWallet.id },
+          data: { availableBalance: { increment: cashbackBig } },
+        });
+        await db.ledgerEntry.create({
+          data: {
+            walletId: freshClientWallet.id,
+            orderId: order.id,
+            entryType: "LOYALTY_CASHBACK",
+            bucket: "AVAILABLE",
+            direction: "CREDIT",
+            amount: cashbackBig,
+            balanceAfter: freshClientWallet.availableBalance + cashbackBig,
+            referenceCode: order.orderCode,
+            note: `Hoàn tiền ưu đãi ${clientTier.badgeVi} (+${clientTier.cashbackBps / 100}%) đơn #${order.orderCode}`,
+          },
+        });
+      }
+
       await db.ledgerEntry.create({
         data: {
           walletId: null,
@@ -417,10 +460,10 @@ export async function settleCompletedOrder(
           entryType: "IN_HOUSE_REVENUE",
           bucket: "IN_HOUSE_REVENUE",
           direction: "CREDIT",
-          amount: escrowBig,
+          amount: netInHouseBig,
           balanceAfter: 0n,
           referenceCode: order.orderCode,
-          note: `Thu nhập trọn gói 100% từ đơn tự thực hiện #${order.orderCode}`,
+          note: `Thu nhập trọn gói từ đơn tự thực hiện #${order.orderCode}`,
         },
       });
 
@@ -440,7 +483,8 @@ export async function settleCompletedOrder(
         mentorPayout: 0,
         bondReturned: 0,
         platformFee: 0,
-        inHouseRevenue: toSafeVndNumber(escrowBig),
+        clientCashback: cashbackVnd,
+        inHouseRevenue: toSafeVndNumber(netInHouseBig),
       };
     }
 
@@ -512,7 +556,36 @@ export async function settleCompletedOrder(
       },
     });
 
-    if (platformFeeBig > 0n) {
+    const { tier: clientTier, cashbackVnd } = computeClientLoyaltyCashbackVnd({
+      priorSettledSpendVnd,
+      orderAmountVnd: toSafeVndNumber(escrowBig),
+      platformFeeVnd: toSafeVndNumber(platformFeeBig),
+    });
+    const cashbackBig = BigInt(cashbackVnd);
+    const netPlatformFeeBig = platformFeeBig - cashbackBig;
+
+    if (cashbackBig > 0n) {
+      const freshClientWallet = await ensureWallet(db, order.clientId);
+      await db.wallet.update({
+        where: { id: freshClientWallet.id },
+        data: { availableBalance: { increment: cashbackBig } },
+      });
+      await db.ledgerEntry.create({
+        data: {
+          walletId: freshClientWallet.id,
+          orderId: order.id,
+          entryType: "LOYALTY_CASHBACK",
+          bucket: "AVAILABLE",
+          direction: "CREDIT",
+          amount: cashbackBig,
+          balanceAfter: freshClientWallet.availableBalance + cashbackBig,
+          referenceCode: order.orderCode,
+          note: `Hoàn tiền ưu đãi ${clientTier.badgeVi} (+${clientTier.cashbackBps / 100}%) đơn #${order.orderCode}`,
+        },
+      });
+    }
+
+    if (netPlatformFeeBig > 0n) {
       await db.ledgerEntry.create({
         data: {
           walletId: null,
@@ -520,10 +593,10 @@ export async function settleCompletedOrder(
           entryType: "PLATFORM_FEE",
           bucket: "PLATFORM_FEE",
           direction: "CREDIT",
-          amount: platformFeeBig,
+          amount: netPlatformFeeBig,
           balanceAfter: 0n,
           referenceCode: order.orderCode,
-          note: `Phí dịch vụ trung gian (${order.platformFeeBps / 100}%) đơn #${order.orderCode}`,
+          note: `Phí dịch vụ trung gian (${order.platformFeeBps / 100}%${cashbackBig > 0n ? ` trừ hoàn tiền ${clientTier.badgeVi}` : ""}) đơn #${order.orderCode}`,
         },
       });
     }
@@ -543,7 +616,8 @@ export async function settleCompletedOrder(
       orderCode: order.orderCode,
       mentorPayout: toSafeVndNumber(mentorPayoutBig),
       bondReturned: toSafeVndNumber(bondReturnedBig),
-      platformFee: toSafeVndNumber(platformFeeBig),
+      platformFee: toSafeVndNumber(netPlatformFeeBig),
+      clientCashback: cashbackVnd,
       inHouseRevenue: 0,
     };
   };

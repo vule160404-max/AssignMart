@@ -269,6 +269,7 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
 > = {
   CLIENT: [
     { href: "/client", label: "Đơn của tôi", matchExact: true },
+    { href: "/client/sanh-don", label: "Sảnh đơn", matchExact: true },
     { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn" },
     { href: "/mentor/kyc", label: "Đăng ký CTV", matchExact: true },

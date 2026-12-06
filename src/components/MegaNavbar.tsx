@@ -35,6 +35,7 @@ import {
   NAV_LIVE_LINKS,
   PORTAL_LINKS,
 } from "@/config/navigation";
+import { getMemberPrimaryBadgeVi } from "@/lib/member-tiers";
 import type { SessionUser } from "@/lib/auth";
 
 const MEGA_CLOSE_DELAY_MS = 150;
@@ -48,11 +49,7 @@ function stripLeadingHash(code: string): string {
 }
 
 function memberBadgeLabelVi(user: SessionUser): string {
-  if (user.role === "ADMIN") return "Quản trị viên";
-  if (user.mentorProfile?.verificationStatus === "VERIFIED") {
-    return "CTV Đã duyệt";
-  }
-  return "Thành viên";
+  return user.memberBadgeLabel || getMemberPrimaryBadgeVi(user);
 }
 
 function isWorkspaceNavActive(

@@ -7,6 +7,7 @@ import {
   getTierFeeBps,
 } from "@/config/brand";
 import { MentorMarketClient } from "@/components/portal/MentorMarketClient";
+import { COMMUNITY_SEED_EMAIL_SUFFIX } from "@/modules/community/seed-orders.service";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,9 @@ export default async function MentorMarketPage() {
     where: {
       status: "PUBLISHED_OPEN",
       mentorId: null,
+      client: {
+        email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+      },
     },
     include: {
       category: true,

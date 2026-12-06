@@ -7,6 +7,11 @@ import { generatePublicAlias, toSafeVndNumber } from "@/lib/codes";
 import { findBank } from "@/modules/payments/banks";
 import { normalizeAccountNumber } from "@/modules/payments/vietqr";
 import { recordUserActivity } from "@/modules/activity/activity.service";
+import {
+  getMemberPrimaryBadgeVi,
+  resolveClientTierBySpend,
+  type TierLevelNumber,
+} from "@/lib/member-tiers";
 
 export const SESSION_COOKIE_NAME = "uniescrow_session";
 
@@ -53,6 +58,9 @@ export interface SessionUser {
   lockedClientEscrow: number;
   lockedMentorBond: number;
   pendingClearance: number;
+  totalClientSpentVnd?: number;
+  clientTierLevel?: TierLevelNumber;
+  memberBadgeLabel?: string;
   mentorProfile: {
     username?: string | null;
     verificationStatus: string;
@@ -272,20 +280,39 @@ export function validateWithdrawalPinFormat(raw: string): {
 }
 
 export async function getSessionUserById(userId: string): Promise<SessionUser | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    include: {
-      wallet: true,
-      mentorProfile: true,
-      bankAccounts: {
-        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  const [user, clientSettledAgg] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        wallet: true,
+        mentorProfile: true,
+        bankAccounts: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        },
       },
-    },
-  });
+    }),
+    prisma.order.aggregate({
+      where: {
+        clientId: userId,
+        status: "SETTLED",
+      },
+      _sum: { orderAmount: true },
+    }),
+  ]);
 
   if (!user || user.status === "BANNED") {
     return null;
   }
+
+  const totalClientSpentVnd = toSafeVndNumber(
+    clientSettledAgg._sum.orderAmount ?? 0n
+  );
+  const clientTierMeta = resolveClientTierBySpend(totalClientSpentVnd);
+  const memberBadgeLabel = getMemberPrimaryBadgeVi({
+    role: user.role,
+    totalClientSpentVnd,
+    mentorProfile: user.mentorProfile,
+  });
 
   const resolvedUsername = user.username ?? user.mentorProfile?.username ?? null;
   const bankAccounts: UserBankAccountDto[] = user.bankAccounts.map((acc) => ({
@@ -328,6 +355,9 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
     lockedClientEscrow: toSafeVndNumber(user.wallet?.lockedClientEscrow ?? 0n),
     lockedMentorBond: toSafeVndNumber(user.wallet?.lockedMentorBond ?? 0n),
     pendingClearance: toSafeVndNumber(user.wallet?.pendingClearance ?? 0n),
+    totalClientSpentVnd,
+    clientTierLevel: clientTierMeta.level,
+    memberBadgeLabel,
     mentorProfile: user.mentorProfile
       ? {
           username: user.mentorProfile.username ?? null,
@@ -435,18 +465,31 @@ export async function authenticateWithPassword(
   return sessionUser;
 }
 
-async function generateUniquePublicCode(role: "CLIENT" | "MENTOR"): Promise<string> {
-  const count = await prisma.user.count({ where: { role } });
-  const baseSeq = role === "CLIENT" ? 3000 + count + 1 : 100 + count + 1;
-  let publicCode = generatePublicAlias(role, baseSeq);
-  const codeExists = await prisma.user.findUnique({ where: { publicCode } });
-  if (codeExists) {
-    publicCode = generatePublicAlias(role, baseSeq + crypto.randomInt(10, 9999));
+export async function generateUniquePublicCode(
+  role: "CLIENT" | "MENTOR"
+): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const candidateSeq =
+      role === "CLIENT"
+        ? crypto.randomInt(1050, 9990)
+        : crypto.randomInt(105, 999);
+    const candidate = generatePublicAlias(role, candidateSeq);
+    const exists = await prisma.user.findUnique({
+      where: { publicCode: candidate },
+      select: { id: true },
+    });
+    if (!exists) {
+      return candidate;
+    }
   }
-  return publicCode;
+  const fallbackSeq =
+    role === "CLIENT"
+      ? crypto.randomInt(10000, 99999)
+      : crypto.randomInt(1000, 9999);
+  return generatePublicAlias(role, fallbackSeq);
 }
 
-async function assertUsernameAvailable(
+export async function assertUsernameAvailable(
   normalized: string,
   excludeUserId?: string
 ): Promise<void> {

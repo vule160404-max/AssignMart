@@ -58,27 +58,31 @@ function StatusPill({ order }: { order: ShowcaseOrder }) {
 
 export function ShowcaseMarketplaceClient({
   initialCategory = "all",
+  liveOrders,
 }: {
   initialCategory?: ShowcaseCategory;
+  liveOrders?: readonly ShowcaseOrder[];
 }) {
+  const sourceOrders =
+    liveOrders && liveOrders.length > 0 ? liveOrders : SHOWCASE_ORDERS;
   const [category, setCategory] = useState<ShowcaseCategory>(initialCategory);
   const [status, setStatus] = useState<"ALL" | ShowcaseOrderStatus>("ALL");
   const [query, setQuery] = useState("");
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return SHOWCASE_ORDERS.filter((item) => {
+    return sourceOrders.filter((item) => {
       if (category !== "all" && item.category !== category) return false;
       if (status !== "ALL" && item.status !== status) return false;
       if (q) {
-        const hay = `${item.displayCode} ${item.title} ${item.subjectNote} ${item.studentBrief} ${item.categoryLabel}`.toLowerCase();
+        const hay = `${item.displayCode} ${item.title} ${item.subjectNote} ${item.studentBrief} ${item.categoryLabel} ${item.buyerAlias}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [category, status, query]);
+  }, [sourceOrders, category, status, query]);
 
-  const openCount = SHOWCASE_ORDERS.filter((o) => o.status === "open").length;
+  const openCount = sourceOrders.filter((o) => o.status === "open").length;
 
   return (
     <>
@@ -134,8 +138,8 @@ export function ShowcaseMarketplaceClient({
             {SHOWCASE_CATEGORY_FILTERS.map((cat) => {
               const count =
                 cat.id === "all"
-                  ? SHOWCASE_ORDERS.length
-                  : SHOWCASE_ORDERS.filter((o) => o.category === cat.id).length;
+                  ? sourceOrders.length
+                  : sourceOrders.filter((o) => o.category === cat.id).length;
               const active = category === cat.id;
               return (
                 <button
@@ -188,7 +192,7 @@ export function ShowcaseMarketplaceClient({
             </div>
             <span className="text-xs font-medium text-slate-500">
               Hiển thị <strong>{filteredOrders.length}</strong> /{" "}
-              {SHOWCASE_ORDERS.length} yêu cầu tiêu biểu ({openCount} đơn đang mở nhận)
+              {sourceOrders.length} yêu cầu ({openCount} đơn đang mở nhận)
             </span>
           </div>
         </div>

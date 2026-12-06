@@ -6,6 +6,7 @@ import { getPlatformLedgerSummary } from "@/modules/ledger/escrow.service";
 import { verifyWithdrawalIntegrity } from "@/modules/ledger/wallet.service";
 import { buildPayoutQrForWithdrawal } from "@/modules/payments/pay-personal-client";
 import { scanOverdueHeartbeats } from "@/modules/orders/heartbeat.service";
+import { COMMUNITY_SEED_EMAIL_SUFFIX } from "@/modules/community/seed-orders.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET() {
@@ -45,7 +46,11 @@ export async function GET() {
         orderBy: { createdAt: "asc" },
       }),
       prisma.order.findMany({
-        where: { status: "PUBLISHED_OPEN", mentorId: null },
+        where: {
+          status: "PUBLISHED_OPEN",
+          mentorId: null,
+          client: { email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } } },
+        },
         include: {
           category: true,
           client: { select: { publicCode: true, username: true } },
@@ -62,6 +67,7 @@ export async function GET() {
               "DISPUTED",
             ],
           },
+          client: { email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } } },
         },
         include: {
           category: true,
@@ -138,7 +144,10 @@ export async function GET() {
         take: 30,
       }),
       prisma.user.findMany({
-        where: { role: { in: ["CLIENT", "MENTOR"] } },
+        where: {
+          role: { in: ["CLIENT", "MENTOR"] },
+          email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+        },
         select: {
           id: true,
           publicCode: true,

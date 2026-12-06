@@ -26,6 +26,11 @@ import {
   Save,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import {
+  computeClientTierProgress,
+  getMemberPrimaryBadgeVi,
+  resolveContributorTierMeta,
+} from "@/lib/member-tiers";
 import type {
   UserWalletSummaryDto,
   WithdrawalRequestDto,
@@ -77,13 +82,11 @@ interface SavedSettingsSnapshot {
 
 function memberStatusDisplayVi(user: SessionUser): string {
   if (user.role === "ADMIN") return "Quản trị viên";
-  if (user.mentorProfile?.verificationStatus === "VERIFIED") {
-    return "Thành viên · Cộng tác viên Đã duyệt";
-  }
+  const primary = user.memberBadgeLabel || getMemberPrimaryBadgeVi(user);
   if (user.mentorProfile?.verificationStatus === "PENDING") {
-    return "Thành viên · Đang chờ duyệt CTV";
+    return `${primary} · Đang chờ duyệt CTV`;
   }
-  return "Thành viên Hợp nhất";
+  return primary;
 }
 
 export function AccountSettingsModal({
@@ -1047,6 +1050,87 @@ export function AccountSettingsModal({
                       minh giao dịch.
                     </p>
                   </div>
+
+                  {/* Tier & Promotional Perk Progress Card */}
+                  {user.role !== "ADMIN" && (() => {
+                    const isVerifiedCtv =
+                      user.mentorProfile?.verificationStatus === "VERIFIED";
+                    const spentVnd = user.totalClientSpentVnd ?? 0;
+                    const clientProg = computeClientTierProgress(spentVnd);
+                    const ctvMeta = resolveContributorTierMeta(
+                      user.mentorProfile?.tier
+                    );
+                    const ctvCompleted =
+                      user.mentorProfile?.completedOrdersCount ?? 0;
+                    const ctvPct =
+                      ctvMeta.nextCompletedOrders === null
+                        ? 100
+                        : Math.min(
+                            100,
+                            Math.round(
+                              (ctvCompleted / ctvMeta.nextCompletedOrders) * 100
+                            )
+                          );
+
+                    return (
+                      <div className="rounded-2xl border border-[#DCE5FA] bg-gradient-to-br from-[#F4F7FF] via-white to-[#EEF4FF] p-4 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold text-[#06162D]">
+                            Hạng hiện tại:{" "}
+                            <span className="text-[#1D4ED8]">
+                              {isVerifiedCtv
+                                ? ctvMeta.badgeVi
+                                : clientProg.current.badgeVi}
+                            </span>
+                          </span>
+                          <span className="rounded-full bg-[#1D4ED8]/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1D4ED8]">
+                            {isVerifiedCtv
+                              ? `${ctvCompleted} đơn hoàn tất`
+                              : `Chi tiêu tích lũy: ${formatVndClient(spentVnd)}`}
+                          </span>
+                        </div>
+
+                        <p className="leading-relaxed text-slate-600">
+                          {isVerifiedCtv
+                            ? ctvMeta.perkSummaryVi
+                            : clientProg.current.perkSummaryVi}
+                        </p>
+
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#E3ECFA]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#2447E5] to-[#4F6FF6] transition-all duration-300"
+                            style={{
+                              width: `${Math.max(
+                                6,
+                                isVerifiedCtv ? ctvPct : clientProg.progressPct
+                              )}%`,
+                            }}
+                          />
+                        </div>
+
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {isVerifiedCtv
+                            ? ctvMeta.nextCompletedOrders === null
+                              ? "Bạn đã đạt hạng Cộng tác viên cao nhất (Cọc 10% · Phí sàn ưu đãi 15%)."
+                              : `Hoàn tất thêm ${Math.max(
+                                  0,
+                                  ctvMeta.nextCompletedOrders - ctvCompleted
+                                )} đơn đúng hẹn để lên Cộng tác viên cấp ${
+                                  ctvMeta.level + 1
+                                }.`
+                            : clientProg.next === null
+                              ? "Bạn đã đạt hạng Khách hàng cấp 3 cao nhất — tự động hoàn tiền +4% mỗi đơn hoàn tất!"
+                              : `Tích lũy thêm ${formatVndClient(
+                                  clientProg.remainingToNextVnd
+                                )} đơn hoàn tất để lên ${
+                                  clientProg.next.badgeVi
+                                } (tự động hoàn +${
+                                  clientProg.next.cashbackBps / 100
+                                }% vào Ví mỗi đơn).`}
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   {/* Security Status Summary */}
                   <div className="rounded-2xl border border-[#DCE5FA] bg-[#FAFBFD] p-4 space-y-2.5 text-xs">

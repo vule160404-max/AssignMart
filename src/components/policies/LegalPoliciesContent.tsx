@@ -137,22 +137,22 @@ export function LegalPoliciesContent({
 
   const tierRows = [
     {
-      name: "Cộng tác viên mới",
+      name: "Cộng tác viên cấp 1",
       bondPct: `${(BRAND_CONFIG.tierBondBps.TIER_1_NOVICE / 100).toFixed(0)}%`,
       feePct: `${(BRAND_CONFIG.tierFeeBps.TIER_1_NOVICE / 100).toFixed(0)}%`,
-      note: `Tối thiểu ${formatVndSimple(BRAND_CONFIG.minMentorBondVnd)} mỗi đơn. Áp dụng ngay khi vừa duyệt bằng cấp.`,
+      note: `Tối thiểu ${formatVndSimple(BRAND_CONFIG.minMentorBondVnd)} mỗi đơn. Áp dụng ngay khi vừa duyệt hồ sơ CTV.`,
     },
     {
-      name: "Cộng tác viên chính thức",
+      name: "Cộng tác viên cấp 2",
       bondPct: `${(BRAND_CONFIG.tierBondBps.TIER_2_VERIFIED / 100).toFixed(0)}%`,
       feePct: `${(BRAND_CONFIG.tierFeeBps.TIER_2_VERIFIED / 100).toFixed(0)}%`,
-      note: "Hoàn thành tốt nhiều đơn đúng hẹn và duy trì đánh giá tích cực.",
+      note: "Đạt từ ≥ 5 đơn hoàn tất, tỷ lệ đúng hẹn ≥ 90% và đánh giá trung bình ≥ 4.5★.",
     },
     {
-      name: "Cố vấn ưu tú",
+      name: "Cộng tác viên cấp 3",
       bondPct: `${(BRAND_CONFIG.tierBondBps.TIER_3_ELITE / 100).toFixed(0)}%`,
       feePct: `${(BRAND_CONFIG.tierFeeBps.TIER_3_ELITE / 100).toFixed(0)}%`,
-      note: "Hạng cao nhất: ưu đãi giảm phí sàn và giảm tỷ lệ cọc cam kết.",
+      note: "Đạt từ ≥ 20 đơn hoàn tất, đúng hẹn ≥ 95%, đánh giá ≥ 4.85★ (0 lần vi phạm cọc): giảm cọc còn 10% & phí sàn chỉ 15%.",
     },
   ];
 

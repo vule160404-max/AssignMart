@@ -41,6 +41,7 @@ import { IconCushion, PortalPage } from "./PortalHero";
 import { SlidingTabBar } from "./SlidingTabBar";
 import { NapasBankPicker } from "./NapasBankPicker";
 import { SeasonCalculatorPanel } from "./SeasonCalculatorPanel";
+import { SeedCommunityStudioPanel } from "./SeedCommunityStudioPanel";
 
 interface AdminOverviewData {
   ledgerSummary: {
@@ -244,6 +245,7 @@ type TabKey =
   | "dlp"
   | "disputes"
   | "ledger"
+  | "seed_board"
   | "season"
   | "integrations";
 
@@ -625,6 +627,11 @@ export function AdminCommandClient() {
       label: "Duyệt Rút tiền & Khớp chuyển khoản",
       badge:
         data.unmatchedPayments.length + (data.pendingWithdrawals?.length ?? 0),
+    },
+    {
+      key: "seed_board",
+      label: "Seed Sảnh đơn",
+      badge: 0,
     },
     {
       key: "season",
@@ -3100,6 +3107,9 @@ export function AdminCommandClient() {
           </div>
         </div>
       )}
+      {/* TAB: SEED SẢNH ĐƠN & TÀI KHOẢN CỘNG ĐỒNG */}
+      {activeTab === "seed_board" && <SeedCommunityStudioPanel />}
+
       </div>
     </PortalPage>
   );

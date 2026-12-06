@@ -77,9 +77,9 @@ export const ACADEMIC_LEVEL_LABELS: Record<string, string> = {
 };
 
 export const TIER_LABELS: Record<string, string> = {
-  TIER_1_NOVICE: "Mới tham gia (Cọc 20%)",
-  TIER_2_VERIFIED: "Thành viên chính thức (Cọc 15%)",
-  TIER_3_ELITE: "Người làm uy tín cao (Cọc 10%)",
+  TIER_1_NOVICE: "Cộng tác viên cấp 1 (Cọc 20%)",
+  TIER_2_VERIFIED: "Cộng tác viên cấp 2 (Cọc 15%)",
+  TIER_3_ELITE: "Cộng tác viên cấp 3 (Cọc 10% · Phí 15%)",
   IN_HOUSE_ADMIN: "Đội ngũ chuyên môn của Sàn",
 };
 
@@ -95,6 +95,7 @@ export const ENTRY_TYPE_LABELS: Record<string, string> = {
   IN_HOUSE_REVENUE: "Thu nhập bài đội ngũ sàn tự làm",
   INCIDENT_FUND: "Quỹ dự phòng bảo vệ giao dịch",
   COMPENSATION_CREDIT: "Tiền đền bù trễ hẹn",
+  LOYALTY_CASHBACK: "Hoàn tiền ưu đãi cấp bậc Khách hàng",
   WITHDRAWAL: "Rút tiền về ngân hàng",
   WITHDRAWAL_REQUEST: "Gửi yêu cầu rút tiền về ngân hàng",
   WITHDRAWAL_REFUND: "Hoàn lại tiền lệnh rút bị từ chối",

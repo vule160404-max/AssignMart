@@ -65,6 +65,8 @@ export default async function ClientDashboardPage() {
   return (
     <ClientDashboardClient
       publicCode={user.publicCode}
+      memberBadgeLabel={user.memberBadgeLabel}
+      totalClientSpentVnd={user.totalClientSpentVnd ?? 0}
       initialWallet={wallet}
       initialOrders={orderRows}
       initialLedger={ledger}
