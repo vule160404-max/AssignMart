@@ -1145,12 +1145,12 @@ export function AccountSettingsClient({
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="pt-1">
                 <button
                   type="button"
                   disabled={topupBusy !== null}
                   onClick={handleGenerateTopupQr}
-                  className="v4-btn-solid flex-1"
+                  className="v4-btn-solid flex w-full items-center justify-center gap-2"
                 >
                   {topupBusy === "qr" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1158,19 +1158,6 @@ export function AccountSettingsClient({
                     <QrCode className="h-4 w-4" />
                   )}
                   <span>Tạo mã QR nạp ví</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={checkingTopup}
-                  onClick={() => void verifyTopupTransaction(true)}
-                  className="v4-btn-outline v4-btn-sm"
-                >
-                  {checkingTopup ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}{" "}
-                  Kiểm tra giao dịch
                 </button>
               </div>
             </div>

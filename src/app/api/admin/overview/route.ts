@@ -10,6 +10,7 @@ import {
   COMMUNITY_SEED_EMAIL_SUFFIX,
   isVirtualSeedEmail,
 } from "@/modules/community/seed-orders.service";
+import { SHOWCASE_EXPERT_EMAIL_SUFFIX } from "@/modules/community/seed-mentors.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET() {
@@ -90,6 +91,7 @@ export async function GET() {
       scanOverdueHeartbeats(),
       prisma.user.findMany({
         where: {
+          email: { not: { endsWith: SHOWCASE_EXPERT_EMAIL_SUFFIX } },
           OR: [
             { role: "MENTOR" },
             { mentorProfile: { isNot: null } },
@@ -157,7 +159,10 @@ export async function GET() {
       prisma.user.findMany({
         where: {
           role: { in: ["CLIENT", "MENTOR"] },
-          email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+          AND: [
+            { email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } } },
+            { email: { not: { endsWith: SHOWCASE_EXPERT_EMAIL_SUFFIX } } },
+          ],
         },
         select: {
           id: true,

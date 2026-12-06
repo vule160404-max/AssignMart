@@ -163,7 +163,7 @@ export function CreateOrderForm({
         title: "Đăng bài nhờ hỗ trợ,",
         accent: "mất 0đ phí đăng.",
         description:
-          "Nhập yêu cầu và mức chi phí bạn muốn trả (từ 50.000đ). Ở bước 2, bạn gửi tiền để sàn giữ hộ — chỉ trả cho người làm khi bạn đã ưng ý bài làm.",
+          "Nhập yêu cầu và mức chi phí bạn muốn trả (từ 50.000đ). Hệ thống sử dụng trực tiếp số dư Ví để khóa cọc giữ hộ — nếu ví chưa đủ tiền, bài sẽ lưu ở trạng thái Chờ cọc cho tới khi bạn nạp ví.",
       }}
       className=""
     >
@@ -445,7 +445,7 @@ export function CreateOrderForm({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-950">
               <Clock className="h-4 w-4 text-amber-700" />
-              Trạng thái sau khi đăng: Chờ cọc
+              Số dư ví không đủ — Bài sẽ lưu ở trạng thái Chờ cọc
             </span>
             <span className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900">
               Ví: {formatVndClient(walletBalance)} · Thiếu{" "}
@@ -453,12 +453,12 @@ export function CreateOrderForm({
             </span>
           </div>
           <p className="leading-relaxed text-amber-900">
-            Hiện tiền chưa vào ví hoặc số dư chưa đủ để cọc tiền đăng bài (
+            <strong>Số dư ví hiện tại không đủ, vui lòng nạp thêm vào ví</strong> để cọc tiền đăng bài (
             <strong className="font-mono tabular-nums">
               {formatVndClient(numericAmount)}
             </strong>
-            ). Bạn vẫn có thể bấm đăng bài ngay — bài sẽ được lưu ở trạng thái{" "}
-            <strong>Chờ cọc</strong> (chưa hiển thị cho CTV nhận làm) cho tới khi bạn chuyển khoản VietQR ở bước sau hoặc nạp đủ tiền vào ví.
+            ). AssignMart chỉ dùng tiền từ <strong>Ví cá nhân</strong> — bạn vẫn có thể bấm đăng bài ngay để lưu ở trạng thái{" "}
+            <strong>Chờ cọc</strong> (chưa hiển thị cho CTV), sau khi nạp ví xong chỉ cần bấm khóa cọc 1 chạm.
           </p>
           <div className="pt-0.5">
             <button

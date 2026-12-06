@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck, Briefcase, AlertTriangle, Loader2, Paperclip } from "lucide-react";
+import { Lock, ShieldCheck, AlertTriangle, Loader2, Paperclip, QrCode } from "lucide-react";
 import {
   ACADEMIC_LEVEL_LABELS,
   formatDateTimeVi,
@@ -45,8 +45,29 @@ export function MentorMarketClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
+  const [liveWalletBalance, setLiveWalletBalance] = useState(walletAvailable);
   const [claimingCode, setClaimingCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLiveWalletBalance(walletAvailable);
+  }, [walletAvailable]);
+
+  useEffect(() => {
+    const syncBalance = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (typeof d?.user?.availableBalance === "number") {
+            setLiveWalletBalance(d.user.availableBalance);
+          }
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("uniescrow:wallet-sync", syncBalance);
+    return () =>
+      window.removeEventListener("uniescrow:wallet-sync", syncBalance);
+  }, []);
 
   async function handleClaim(orderCode: string) {
     setError(null);
@@ -89,13 +110,23 @@ export function MentorMarketClient({
         description:
           "100% tiền của khách đã được sàn giữ hộ. Đặt cọc cam kết đúng hẹn để nhận bài và mở phòng trao đổi kín ngay.",
         actions: (
-          <div className="subpage-card subpage-card-featured min-w-[200px] text-right">
-            <div className="text-[11px] font-semibold text-slate-500">
-              Tiền trong ví dùng được
+          <div className="subpage-card subpage-card-featured min-w-[220px] text-right space-y-2">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">
+                Tiền trong ví dùng được
+              </div>
+              <div className="font-mono text-xl font-extrabold tabular-nums text-emerald-700">
+                {formatVndClient(liveWalletBalance)}
+              </div>
             </div>
-            <div className="font-mono text-xl font-extrabold tabular-nums text-emerald-700">
-              {formatVndClient(walletAvailable)}
-            </div>
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#DCE5FA] bg-[#F3F7FE] px-3 py-1.5 text-[11px] font-bold text-[#1D4ED8] transition-colors hover:bg-[#E5EEFD]"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              Nạp tiền vào ví
+            </button>
           </div>
         ),
       }}
@@ -131,7 +162,11 @@ export function MentorMarketClient({
       ) : (
         <div className="space-y-5">
           {orders.map((o) => {
-            const hasEnoughBalance = walletAvailable >= o.requiredMentorBond;
+            const hasEnoughBalance = liveWalletBalance >= o.requiredMentorBond;
+            const bondShortfall = Math.max(
+              0,
+              o.requiredMentorBond - liveWalletBalance
+            );
             return (
               <div
                 key={o.id}
@@ -225,36 +260,66 @@ export function MentorMarketClient({
                   </div>
 
                   <div className="flex flex-col justify-end gap-2 lg:col-span-4">
-                    <button
-                      type="button"
-                      disabled={
-                        !isVerified ||
-                        !hasEnoughBalance ||
-                        o.isOwnOrder ||
-                        claimingCode === o.orderCode
-                      }
-                      onClick={() => handleClaim(o.orderCode)}
-                      className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs font-extrabold transition-transform duration-150 ${
-                        !isVerified
-                          ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 shadow-none"
-                          : "cursor-pointer border border-[#2447E5] bg-[#2447E5] text-white shadow-[0_3px_0_#1532B5] hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
-                      }`}
-                    >
-                      {!isVerified ? (
-                        <Lock className="h-4 w-4" />
-                      ) : claimingCode === o.orderCode ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ShieldCheck className="h-4 w-4" />
-                      )}
-                      {!isVerified
-                        ? "Khóa nhận đơn — Cần đăng ký CTV"
-                        : o.isOwnOrder
-                          ? "Đơn do chính bạn đăng"
-                          : claimingCode === o.orderCode
-                            ? "Đang đặt cọc & mở phòng..."
-                            : "Đặt cọc & Nhận hướng dẫn chi tiết"}
-                    </button>
+                    {!hasEnoughBalance && isVerified && !o.isOwnOrder ? (
+                      <>
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-950">
+                          <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                            <span>Số dư ví không đủ — Vui lòng nạp thêm</span>
+                          </div>
+                          <p className="mt-0.5 text-amber-900">
+                            Cần cọc{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(o.requiredMentorBond)}
+                            </strong>{" "}
+                            từ ví (còn thiếu{" "}
+                            <strong className="font-mono">
+                              {formatVndClient(bondShortfall)}
+                            </strong>
+                            ).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openSettingsModal("topup")}
+                          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-600 bg-amber-600 px-4 py-3 text-xs font-extrabold text-white shadow-[0_3px_0_#B45309] transition-transform duration-150 hover:bg-amber-700 hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
+                        >
+                          <QrCode className="h-4 w-4" />
+                          Nạp tiền vào ví ngay
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={
+                          !isVerified ||
+                          !hasEnoughBalance ||
+                          o.isOwnOrder ||
+                          claimingCode === o.orderCode
+                        }
+                        onClick={() => handleClaim(o.orderCode)}
+                        className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs font-extrabold transition-transform duration-150 ${
+                          !isVerified
+                            ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 shadow-none"
+                            : "cursor-pointer border border-[#2447E5] bg-[#2447E5] text-white shadow-[0_3px_0_#1532B5] hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
+                        }`}
+                      >
+                        {!isVerified ? (
+                          <Lock className="h-4 w-4" />
+                        ) : claimingCode === o.orderCode ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ShieldCheck className="h-4 w-4" />
+                        )}
+                        {!isVerified
+                          ? "Khóa nhận đơn — Cần đăng ký CTV"
+                          : o.isOwnOrder
+                            ? "Đơn do chính bạn đăng"
+                            : claimingCode === o.orderCode
+                              ? "Đang đặt cọc từ ví & mở phòng..."
+                              : "Khóa cọc từ ví & Nhận đơn"}
+                      </button>
+                    )}
 
                     {!isVerified && (
                       <Link
@@ -263,16 +328,6 @@ export function MentorMarketClient({
                       >
                         <Lock className="h-3 w-3" /> Đăng ký Cộng tác viên để mở khóa nhận đơn →
                       </Link>
-                    )}
-
-                    {!hasEnoughBalance && isVerified && !o.isOwnOrder && (
-                      <button
-                        type="button"
-                        onClick={() => openSettingsModal("topup")}
-                        className="inline-flex cursor-pointer items-center justify-center gap-1 text-[11px] font-bold text-amber-800 underline"
-                      >
-                        <Briefcase className="h-3 w-3" /> Số dư ví chưa đủ cọc — Nạp ví ngay
-                      </button>
                     )}
                   </div>
                 </div>

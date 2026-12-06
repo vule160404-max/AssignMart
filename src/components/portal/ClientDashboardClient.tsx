@@ -113,6 +113,7 @@ export function ClientDashboardClient({
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
+    showTopupCta?: boolean;
   } | null>(null);
 
   const refreshData = useCallback(async (broadcast = true) => {
@@ -202,6 +203,14 @@ export function ClientDashboardClient({
     const amt = Number(boostAmount);
     if (!Number.isFinite(amt) || amt < 20000) {
       setFeedback({ type: "err", text: "Số tiền tăng thêm tối thiểu là 20.000đ." });
+      return;
+    }
+    if (wallet.availableBalance < amt) {
+      setFeedback({
+        type: "err",
+        text: `Số dư ví không đủ để tăng thêm ${formatVndClient(amt)} (Ví hiện có ${formatVndClient(wallet.availableBalance)}, còn thiếu ${formatVndClient(amt - wallet.availableBalance)}). Vui lòng nạp thêm tiền vào ví.`,
+        showTopupCta: true,
+      });
       return;
     }
     setBusyCode(orderCode);
@@ -433,13 +442,22 @@ export function ClientDashboardClient({
 
       {feedback && (
         <div
-          className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs font-semibold ${
             feedback.type === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-900"
               : "border-rose-200 bg-rose-50 text-rose-800"
           }`}
         >
-          {feedback.text}
+          <span>{feedback.text}</span>
+          {feedback.showTopupCta && (
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700"
+            >
+              <QrCode className="h-3.5 w-3.5" /> Nạp tiền vào ví ngay
+            </button>
+          )}
         </div>
       )}
 
@@ -462,7 +480,7 @@ export function ClientDashboardClient({
                     Bạn đang có {awaitingDepositOrders.length} bài ở trạng thái Chờ cọc
                   </div>
                   <p className="leading-relaxed text-amber-900">
-                    Các bài Chờ cọc chưa được đăng lên Sảnh đơn vì số dư ví chưa đủ để khóa cọc tiền đăng bài. Hãy nạp tiền vào ví hoặc bấm <strong>Nạp cọc ngay</strong> để sàn duyệt đăng cho Cộng tác viên nhận làm.
+                    Các bài Chờ cọc chưa được đăng lên Sảnh đơn vì <strong>số dư ví chưa đủ</strong> để khóa cọc tiền đăng bài. AssignMart chỉ trừ tiền trực tiếp từ <strong>Ví cá nhân</strong> — vui lòng nạp tiền vào ví rồi bấm <strong>Khóa cọc từ ví ngay</strong>.
                   </p>
                 </div>
               </div>
@@ -470,17 +488,16 @@ export function ClientDashboardClient({
                 <button
                   type="button"
                   onClick={() => openSettingsModal("topup")}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
                 >
-                  <Wallet className="h-3.5 w-3.5 text-amber-700" />
-                  Nạp tiền vào ví
+                  <Wallet className="h-3.5 w-3.5" />
+                  Nạp tiền vào ví ngay
                 </button>
                 <Link
                   href={`/client/orders/${firstWaiting.orderCode}/pay`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100"
                 >
-                  <QrCode className="h-3.5 w-3.5" />
-                  Cọc ngay #{firstWaiting.orderCode}
+                  Xem đơn #{firstWaiting.orderCode}
                 </Link>
               </div>
             </div>
@@ -571,9 +588,6 @@ export function ClientDashboardClient({
                               <span>{meta.label}</span>
                             </span>
                           )}
-                          <div className="mt-1 font-mono text-[10px] text-slate-400">
-                            Mã CK: {ord.paymentCode}
-                          </div>
                         </td>
                         <td className="max-w-xs px-5 py-3.5 align-top">
                           <div className="font-bold text-[#06162D] break-words [overflow-wrap:anywhere]">
@@ -621,7 +635,7 @@ export function ClientDashboardClient({
                         </td>
                         <td className="px-5 py-3.5 text-right align-top">
                           <div className="flex flex-col items-end gap-1.5">
-                            {isAwaitingDeposit && walletCanFundNow && (
+                            {isAwaitingDeposit && walletCanFundNow ? (
                               <button
                                 type="button"
                                 disabled={busyCode === `fund-${ord.orderCode}`}
@@ -635,16 +649,23 @@ export function ClientDashboardClient({
                                 )}
                                 Khóa cọc từ ví ngay
                               </button>
-                            )}
-                            {isAwaitingDeposit && (
-                              <Link
-                                href={`/client/orders/${ord.orderCode}/pay`}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-amber-700 active:scale-[0.98]"
-                              >
-                                <QrCode className="h-3.5 w-3.5" />{" "}
-                                {walletCanFundNow ? "Xem trang thanh toán" : "Nạp cọc ngay"}
-                              </Link>
-                            )}
+                            ) : isAwaitingDeposit ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openSettingsModal("topup")}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-amber-700 active:scale-[0.98]"
+                                >
+                                  <QrCode className="h-3.5 w-3.5" /> Nạp ví để cọc
+                                </button>
+                                <Link
+                                  href={`/client/orders/${ord.orderCode}/pay`}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
+                                >
+                                  Chi tiết cọc
+                                </Link>
+                              </>
+                            ) : null}
 
                             {canWorkspace && (
                               <Link
@@ -804,7 +825,7 @@ export function ClientDashboardClient({
                       </div>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      {isAwaitingDeposit && walletCanFundNow && (
+                      {isAwaitingDeposit && walletCanFundNow ? (
                         <button
                           type="button"
                           disabled={busyCode === `fund-${ord.orderCode}`}
@@ -818,15 +839,15 @@ export function ClientDashboardClient({
                           )}
                           Khóa cọc từ ví ngay
                         </button>
-                      )}
-                      {isAwaitingDeposit && (
-                        <Link
-                          href={`/client/orders/${ord.orderCode}/pay`}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-600 py-2.5 font-bold text-white"
+                      ) : isAwaitingDeposit ? (
+                        <button
+                          type="button"
+                          onClick={() => openSettingsModal("topup")}
+                          className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-amber-600 py-2.5 font-bold text-white"
                         >
-                          <QrCode className="h-3.5 w-3.5" /> Nạp cọc ngay
-                        </Link>
-                      )}
+                          <QrCode className="h-3.5 w-3.5" /> Nạp ví để cọc
+                        </button>
+                      ) : null}
                       {canWorkspace && (
                         <Link
                           href={`/workspace/${ord.orderCode}`}

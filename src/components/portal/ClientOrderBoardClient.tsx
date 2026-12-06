@@ -529,7 +529,7 @@ export function ClientOrderBoardClient({
             <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs leading-relaxed text-amber-950">
               Tài khoản <strong>Khách hàng</strong> hiện đang bị khóa thao tác{" "}
               <strong>Nhận đơn</strong>. Để đặt cọc và nhận thực hiện đơn này,
-              bạn cần gửi hồ sơ đăng ký và được Ban Quản Trị xác duyệt trở thành{" "}
+              bạn cần gửi hồ sơ đăng ký và được Ban Quản Trị xét duyệt trở thành{" "}
               <strong>Cộng tác viên (CTV)</strong>.
             </div>
 

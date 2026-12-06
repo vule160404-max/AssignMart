@@ -12,10 +12,9 @@ import {
   ArrowUpRight,
   Banknote,
   FileBadge2,
-  Loader2,
+  QrCode,
   Settings,
 } from "lucide-react";
-import { VietQrBox } from "./VietQrBox";
 import {
   ENTRY_TYPE_LABELS,
   formatDateTimeVi,
@@ -27,10 +26,6 @@ import {
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import { openSettingsModal } from "./PageTransitionShell";
-import {
-  TopupSuccessCelebration,
-  TransactionCheckActionBar,
-} from "./TopupCelebrationCard";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
 import type { UserBankAccountDto } from "@/lib/auth";
 
@@ -81,145 +76,28 @@ export function MentorPortalClient({
   const router = useRouter();
   const [wallet, setWallet] = useState(initialWallet);
   const [ledger, setLedger] = useState(initialLedger);
-  const [topupAmount, setTopupAmount] = useState("500000");
-  const [topupIntent, setTopupIntent] = useState<{
-    paymentCode: string;
-    expectedAmount: number;
-  } | null>(null);
-  const [topupBaselineBalance, setTopupBaselineBalance] = useState<number | null>(
-    null
-  );
-  const [checkingTopup, setCheckingTopup] = useState(false);
-  const [topupCheckNotice, setTopupCheckNotice] = useState<{
-    type: "info" | "warn" | "ok" | "err";
-    text: string;
-  } | null>(null);
-  const [topupSuccess, setTopupSuccess] = useState<{
-    creditedVnd: number;
-    newBalance: number;
-    referenceCode?: string | null;
-  } | null>(null);
 
-  const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
-    null
-  );
-
-  const refreshWallet = useCallback(async () => {
+  const refreshWallet = useCallback(async (broadcast = true) => {
     const res = await fetch("/api/mentor/withdraw", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       if (data.wallet) setWallet(data.wallet);
       if (data.ledger) setLedger(data.ledger);
     }
-    window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+    if (broadcast) {
+      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+    }
     router.refresh();
   }, [router]);
 
-  async function handleCreateTopup() {
-    setMsg(null);
-    setTopupCheckNotice(null);
-    setTopupSuccess(null);
-    setBusy("topup");
-    try {
-      const res = await fetch("/api/mentor/wallet/topup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: Number(topupAmount) }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "err", text: data.error || "Không tạo được mã nạp ví." });
-        return;
-      }
-      setTopupBaselineBalance(wallet.availableBalance);
-      setTopupIntent({
-        paymentCode: data.intent.paymentCode,
-        expectedAmount: data.intent.expectedAmount,
-      });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const verifyTopupTransaction = useCallback(
-    async (triggerScan: boolean) => {
-      if (triggerScan) {
-        setCheckingTopup(true);
-        setTopupCheckNotice(null);
-      }
-      const baseline = topupBaselineBalance ?? wallet.availableBalance;
-      try {
-        const res = await fetch("/api/wallet/topup/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            triggerScan,
-            baselineBalance: baseline,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (triggerScan) {
-            setTopupCheckNotice({
-              type: "err",
-              text: data.error || "Không thể kiểm tra giao dịch lúc này.",
-            });
-          }
-          return;
-        }
-
-        if (typeof data.availableBalance === "number") {
-          setWallet((prev) => ({
-            ...prev,
-            availableBalance: data.availableBalance,
-          }));
-        }
-
-        if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
-          setTopupSuccess({
-            creditedVnd: data.deltaVnd,
-            newBalance: data.availableBalance,
-            referenceCode: data.latestDeposit?.referenceCode ?? null,
-          });
-          setTopupBaselineBalance(data.availableBalance);
-          setTopupCheckNotice(null);
-          await refreshWallet();
-          return;
-        }
-
-        if (triggerScan) {
-          const checkedAt = new Date().toLocaleTimeString("vi-VN");
-          setTopupCheckNotice({
-            type: "info",
-            text: data.gasTriggered
-              ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
-              : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động theo dõi mỗi 4 giây — vui lòng kiểm tra đúng nội dung chuyển khoản.`,
-          });
-        }
-      } catch {
-        if (triggerScan) {
-          setTopupCheckNotice({
-            type: "err",
-            text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
-          });
-        }
-      } finally {
-        if (triggerScan) {
-          setCheckingTopup(false);
-        }
-      }
-    },
-    [topupBaselineBalance, wallet.availableBalance, refreshWallet]
-  );
-
   useEffect(() => {
-    if (!topupIntent || topupSuccess) return;
-    const interval = setInterval(() => {
-      void verifyTopupTransaction(false);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [topupIntent, topupSuccess, verifyTopupTransaction]);
+    const onWalletSync = () => {
+      void refreshWallet(false);
+    };
+    window.addEventListener("uniescrow:wallet-sync", onWalletSync);
+    return () =>
+      window.removeEventListener("uniescrow:wallet-sync", onWalletSync);
+  }, [refreshWallet]);
 
   const verStatus = profile?.verificationStatus ?? "PENDING";
   const verLabel =
@@ -273,18 +151,6 @@ export function MentorPortalClient({
         </div>
       )}
 
-      {msg && (
-        <div
-          className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
-            msg.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-rose-200 bg-rose-50 text-rose-800"
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
-
       {/* Wallet Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="subpage-card subpage-card-featured">
@@ -330,60 +196,43 @@ export function MentorPortalClient({
         </div>
       </div>
 
-      {/* Top-up QR + Withdrawal Grid */}
+      {/* Wallet Top-up + Withdrawal Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="v4-double-bezel-window space-y-4 lg:col-span-7">
-          <div className="text-sm font-bold text-[#06162D]">
-            Nạp thêm tiền vào ví để đặt cọc nhận bài
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <input
-              type="number"
-              min={50000}
-              step={50000}
-              value={topupAmount}
-              onChange={(e) => setTopupAmount(e.target.value)}
-              className="w-40 rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm font-bold sm:text-xs"
-            />
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={handleCreateTopup}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
-            >
-              {busy === "topup" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Tạo mã QR nạp ví
-            </button>
+        <div className="v4-double-bezel-window flex flex-col justify-between gap-4 lg:col-span-7">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
+              <Wallet className="h-4 w-4 text-[#2447E5]" />
+              <span>Nạp tiền vào Ví để đặt cọc nhận bài</span>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600">
+              Mọi khoản cọc cam kết khi nhận bài trên Sảnh đơn đều trừ trực tiếp từ{" "}
+              <strong className="text-[#06162D]">Số dư Ví khả dụng</strong> (hiện có{" "}
+              <strong className="font-mono text-emerald-700">
+                {formatVndClient(wallet.availableBalance)}
+              </strong>
+              ). Tiền cọc được hoàn lại 100% cùng tiền công ngay khi khách xác nhận nhận bài.
+            </p>
+            <div className="rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3.5 text-xs text-slate-600 space-y-1">
+              <div className="font-bold text-[#06162D]">Cơ chế nạp tiền duy nhất:</div>
+              <div>
+                • Quét mã VietQR nạp vào Ví theo mã thành viên <strong>#{publicCode}</strong> — tự động cộng ví 24/7.
+              </div>
+              <div>
+                • Nếu số dư ví chưa đủ cọc khi nhận bài, hệ thống sẽ nhắc bạn nạp thêm vào ví.
+              </div>
+            </div>
           </div>
 
-          {topupSuccess ? (
-            <TopupSuccessCelebration
-              creditedVnd={topupSuccess.creditedVnd}
-              newBalance={topupSuccess.newBalance}
-              referenceCode={topupSuccess.referenceCode}
-              subtitle="Tiền cọc đã sẵn sàng trong ví — bạn có thể nhận bài trên Sảnh đơn ngay lập tức."
-              onTopupMore={() => {
-                setTopupSuccess(null);
-                setTopupCheckNotice(null);
-                setTopupBaselineBalance(wallet.availableBalance);
-              }}
-            />
-          ) : (
-            topupIntent && (
-              <div className="space-y-3">
-                <VietQrBox
-                  paymentCode={topupIntent.paymentCode}
-                  amount={topupIntent.expectedAmount}
-                  title={`Chuyển khoản nạp ví (${topupIntent.paymentCode})`}
-                />
-                <TransactionCheckActionBar
-                  checking={checkingTopup}
-                  onCheckNow={() => void verifyTopupTransaction(true)}
-                  statusNotice={topupCheckNotice}
-                />
-              </div>
-            )
-          )}
+          <div>
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px sm:w-auto"
+            >
+              <QrCode className="h-4 w-4" />
+              Mở mã VietQR nạp tiền vào ví
+            </button>
+          </div>
         </div>
 
         <div className="lg:col-span-5">
@@ -391,7 +240,7 @@ export function MentorPortalClient({
             availableBalance={wallet.availableBalance}
             bankAccounts={bankAccounts}
             hasWithdrawalPin={hasWithdrawalPin}
-            onSuccess={refreshWallet}
+            onSuccess={() => void refreshWallet(true)}
           />
         </div>
       </div>

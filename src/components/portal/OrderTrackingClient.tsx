@@ -497,30 +497,38 @@ export function OrderTrackingClient({
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {isAwaitingDeposit && isOwnerSide ? (
-                      <>
-                        {walletCanFundNow && (
+                      walletCanFundNow ? (
+                        <button
+                          type="button"
+                          disabled={fundingCode === o.orderCode}
+                          onClick={() => handleQuickFundOrder(o.orderCode)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {fundingCode === o.orderCode ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                          )}
+                          <span>Khóa cọc từ ví ngay</span>
+                        </button>
+                      ) : (
+                        <>
                           <button
                             type="button"
-                            disabled={fundingCode === o.orderCode}
-                            onClick={() => handleQuickFundOrder(o.orderCode)}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                            onClick={() => openSettingsModal("topup")}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
                           >
-                            {fundingCode === o.orderCode ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                            )}
-                            <span>Khóa cọc từ ví ngay</span>
+                            <QrCode className="h-3.5 w-3.5" />
+                            <span>Nạp tiền vào ví ngay</span>
                           </button>
-                        )}
-                        <Link
-                          href={`/client/orders/${o.orderCode}/pay`}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
-                        >
-                          <QrCode className="h-3.5 w-3.5" />
-                          <span>Nạp cọc ngay</span>
-                        </Link>
-                      </>
+                          <Link
+                            href={`/client/orders/${o.orderCode}/pay`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-50"
+                          >
+                            <span>Chi tiết cọc</span>
+                          </Link>
+                        </>
+                      )
                     ) : (
                       <Link
                         href={`/orders/${o.orderCode}`}
@@ -549,7 +557,8 @@ export function OrderTrackingClient({
                           </>
                         ) : (
                           <>
-                            <strong>Bài đang ở trạng thái Chờ cọc</strong> vì tiền chưa vào ví hoặc chưa đủ số dư (Ví:{" "}
+                            <strong>Số dư ví không đủ — Vui lòng nạp thêm vào ví.</strong> Bài đang giữ ở trạng thái{" "}
+                            <strong>Chờ cọc</strong> (Ví:{" "}
                             <strong className="font-mono">
                               {formatVndClient(walletBalance)}
                             </strong>{" "}
@@ -557,21 +566,11 @@ export function OrderTrackingClient({
                             <strong className="font-mono">
                               {formatVndClient(walletMissingForOrder)}
                             </strong>
-                            ). Bài sẽ chưa hiển thị cho Cộng tác viên cho tới khi nhận đủ tiền cọc.
+                            ) và chỉ mở lên Sảnh đơn sau khi khóa đủ cọc từ Ví.
                           </>
                         )}
                       </div>
                     </div>
-                    {!walletCanFundNow && (
-                      <button
-                        type="button"
-                        onClick={() => openSettingsModal("topup")}
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100"
-                      >
-                        <Wallet className="h-3.5 w-3.5 text-amber-700" />
-                        Nạp tiền vào ví
-                      </button>
-                    )}
                   </div>
                 )}
 

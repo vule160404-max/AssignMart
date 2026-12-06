@@ -188,7 +188,7 @@ export default async function PublicOrderDetailPage({
                   href={`/client/orders/${order.orderCode}/pay`}
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
                 >
-                  <span>Nạp cọc tiền đăng bài ngay</span>
+                  <span>Khóa cọc từ ví (Chờ cọc)</span>
                   <span aria-hidden="true">&rarr;</span>
                 </Link>
               )}

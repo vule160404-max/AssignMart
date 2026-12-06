@@ -12,9 +12,9 @@ import {
   Loader2,
   ShieldCheck,
   QrCode,
+  AlertTriangle,
+  Lock,
 } from "lucide-react";
-import { VietQrBox } from "./VietQrBox";
-import { TransactionCheckActionBar } from "./TopupCelebrationCard";
 import { formatVndClient, ORDER_STATUS_META, orderProgress } from "./formatters";
 import { PortalPage, ProgressRing } from "./PortalHero";
 import { openSettingsModal } from "./PageTransitionShell";
@@ -34,11 +34,7 @@ interface OrderPayState {
 export function OrderPayClient({ initial }: { initial: OrderPayState }) {
   const router = useRouter();
   const [state, setState] = useState<OrderPayState>(initial);
-  const [busy, setBusy] = useState<"wallet" | "verify" | null>(null);
-  const [verifyNotice, setVerifyNotice] = useState<{
-    type: "info" | "warn" | "ok" | "err";
-    text: string;
-  } | null>(null);
+  const [busy, setBusy] = useState<"wallet" | "refresh" | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "warn" | "err";
     text: string;
@@ -46,11 +42,27 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
 
   const pollOrderStatus = useCallback(async () => {
     try {
-      const res = await fetch(`/api/orders/${state.orderCode}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = await res.json();
+      const [orderRes, meRes] = await Promise.all([
+        fetch(`/api/orders/${state.orderCode}`, { cache: "no-store" }),
+        fetch("/api/auth/me", { cache: "no-store" }),
+      ]);
+      const meData = meRes.ok ? await meRes.json().catch(() => null) : null;
+      const liveWalletBalance =
+        typeof meData?.user?.availableBalance === "number"
+          ? meData.user.availableBalance
+          : null;
+
+      if (!orderRes.ok) {
+        if (liveWalletBalance !== null) {
+          setState((prev) => ({
+            ...prev,
+            walletAvailableBalance: liveWalletBalance,
+          }));
+        }
+        return;
+      }
+
+      const data = await orderRes.json();
       if (data.mode === "workspace" && data.order) {
         const nextShortfall =
           typeof data.paymentIntent?.remainingShortfall === "number"
@@ -71,9 +83,11 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
             receivedAmount: nextReceived,
             remainingShortfall: nextShortfall,
             walletAvailableBalance:
-              typeof data.walletAvailableBalance === "number"
-                ? data.walletAvailableBalance
-                : prev.walletAvailableBalance,
+              liveWalletBalance !== null
+                ? liveWalletBalance
+                : typeof data.walletAvailableBalance === "number"
+                  ? data.walletAvailableBalance
+                  : prev.walletAvailableBalance,
           };
         });
         if (transitioned) {
@@ -87,12 +101,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
   }, [state.orderCode, router]);
 
   useEffect(() => {
-    if (state.status !== "DRAFT_UNPAID") return;
-    const timer = setInterval(pollOrderStatus, 2000);
-    return () => clearInterval(timer);
-  }, [state.status, pollOrderStatus]);
-
-  useEffect(() => {
     const onWalletSync = () => {
       void pollOrderStatus();
     };
@@ -101,52 +109,10 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
       window.removeEventListener("uniescrow:wallet-sync", onWalletSync);
   }, [pollOrderStatus]);
 
-  async function handleVerifyTransferNow() {
-    setVerifyNotice(null);
-    setBusy("verify");
+  async function handleRefreshBalance() {
+    setBusy("refresh");
     try {
-      const res = await fetch("/api/wallet/topup/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          triggerScan: true,
-          orderCode: state.orderCode,
-          baselineBalance: state.walletAvailableBalance,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
       await pollOrderStatus();
-
-      if (!res.ok) {
-        setVerifyNotice({
-          type: "err",
-          text: data.error || "Không thể kiểm tra giao dịch lúc này.",
-        });
-        return;
-      }
-
-      if (data.orderFunded) {
-        setVerifyNotice({
-          type: "ok",
-          text: "Sàn đã nhận đủ 100% tiền giữ hộ cho đơn hàng này!",
-        });
-        window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-        router.refresh();
-        return;
-      }
-
-      const checkedAt = new Date().toLocaleTimeString("vi-VN");
-      setVerifyNotice({
-        type: "info",
-        text: data.gasTriggered
-          ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
-          : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động kiểm tra liên tục — vui lòng đối chiếu đúng nội dung chuyển khoản.`,
-      });
-    } catch {
-      setVerifyNotice({
-        type: "err",
-        text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
-      });
     } finally {
       setBusy(null);
     }
@@ -163,13 +129,16 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
       if (!res.ok) {
         setFeedback({
           type: "err",
-          text: data.error || "Thanh toán bằng số dư ví thất bại.",
+          text:
+            data.error ||
+            "Số dư ví không đủ để khóa cọc. Vui lòng nạp thêm tiền vào ví.",
         });
+        await pollOrderStatus();
         return;
       }
       setFeedback({
         type: "ok",
-        text: "Đã gửi đủ 100% tiền từ ví của bạn nhờ sàn giữ hộ! Bài đang chờ sàn duyệt để đăng lên bảng tin.",
+        text: "Đã khóa đủ 100% tiền cọc từ số dư Ví! Bài đang chờ Sàn duyệt để đăng lên Sảnh đơn.",
       });
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       await pollOrderStatus();
@@ -184,14 +153,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
     label: state.status,
     className: "border-slate-200 bg-slate-100 text-slate-800",
   };
-  const paidTowardOrder = Math.max(
-    0,
-    state.orderAmount - state.remainingShortfall
-  );
-  const progressPct =
-    state.orderAmount > 0
-      ? Math.min(100, Math.round((paidTowardOrder / state.orderAmount) * 100))
-      : 0;
   const orderNeededTotal = Math.max(
     0,
     state.orderAmount - state.escrowLockedAmount
@@ -209,11 +170,11 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
       hero={{
         crumbs: [
           { label: "Khu của khách", href: "/client" },
-          { label: `Gửi tiền giữ hộ #${state.orderCode}` },
+          { label: `Khóa cọc đơn #${state.orderCode}` },
         ],
         eyebrow: isFunded
-          ? "Sàn đã nhận đủ tiền"
-          : "Trạng thái: Chờ cọc · Chưa hiển thị trên Sảnh đơn",
+          ? "Sàn đã khóa đủ 100% tiền cọc"
+          : "Trạng thái: Chờ cọc · Thanh toán 100% từ Số dư Ví",
         title: isFunded ? "Đã khóa cọc" : "Bài đang ở trạng thái",
         accent: isFunded ? "an toàn tại sàn." : "Chờ cọc tiền đăng bài.",
         description: state.title,
@@ -230,7 +191,7 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         ),
       }}
     >
-      {/* Explicit "Chờ cọc" Status Banner so user always knows why order is waiting */}
+      {/* Explicit "Chờ cọc" / Insufficient Wallet Warning Banner */}
       {!isFunded && (
         <div
           className={`rounded-2xl border p-4 sm:p-5 ${
@@ -251,7 +212,7 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                 {hasEnoughWalletToFund ? (
                   <Wallet className="h-4.5 w-4.5" />
                 ) : (
-                  <Clock className="h-4.5 w-4.5" />
+                  <AlertTriangle className="h-4.5 w-4.5" />
                 )}
               </div>
               <div className="space-y-1">
@@ -263,7 +224,9 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                         : "bg-amber-200/80 text-amber-950"
                     }`}
                   >
-                    Trạng thái: Chờ cọc
+                    {hasEnoughWalletToFund
+                      ? "Trạng thái: Chờ cọc · Đủ số dư"
+                      : "Số dư ví không đủ · Trạng thái: Chờ cọc"}
                   </span>
                   <span className="font-mono text-xs font-bold">
                     #{state.orderCode}
@@ -276,20 +239,22 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                       <strong className="font-mono tabular-nums">
                         {formatVndClient(state.walletAvailableBalance)}
                       </strong>{" "}
-                      — đã đủ 100% cọc tiền đăng bài! Hãy bấm{" "}
-                      <strong>Khóa cọc ngay bằng Số dư Ví</strong> ở khung bên phải để gửi bài đi duyệt.
+                      — đã đủ 100% cọc tiền đăng bài! Bấm{" "}
+                      <strong>Khóa cọc ngay bằng Số dư Ví</strong> để gửi bài đi duyệt.
                     </>
                   ) : (
                     <>
-                      Tiền chưa vào ví hoặc số dư ví hiện tại (
+                      <strong>Số dư ví không đủ, vui lòng nạp thêm vào ví.</strong>{" "}
+                      Mọi giao dịch đăng bài và nhận bài trên AssignMart chỉ trừ trực tiếp từ{" "}
+                      <strong>Ví cá nhân</strong> (không chuyển khoản lẻ theo đơn). Ví hiện có{" "}
                       <strong className="font-mono tabular-nums">
                         {formatVndClient(state.walletAvailableBalance)}
                       </strong>
-                      ) chưa đủ để cọc tiền đăng bài (còn thiếu{" "}
+                      , còn thiếu{" "}
                       <strong className="font-mono tabular-nums">
                         {formatVndClient(walletMissingVnd)}
                       </strong>
-                      ). Bài sẽ giữ ở trạng thái <strong>Chờ cọc</strong> và chưa đăng lên Sảnh đơn cho tới khi nhận đủ tiền cọc.
+                      .
                     </>
                   )}
                 </p>
@@ -302,33 +267,6 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
             >
               Để sau · Xem ở Đơn tôi đăng
             </Link>
-          </div>
-        </div>
-      )}
-      {/* Partial-Payment Progress Bar */}
-      {!isFunded && (paidTowardOrder > 0 || state.receivedAmount > 0) && (
-        <div className="v4-double-bezel-window">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-[#06162D]">
-              Tiến độ gửi tiền từng phần
-            </span>
-            <span className="font-mono font-bold tabular-nums text-[#2447E5]">
-              Bạn đã chuyển {formatVndClient(paidTowardOrder)} / Tổng{" "}
-              {formatVndClient(state.orderAmount)} ({progressPct}%)
-            </span>
-          </div>
-          <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-            <div
-              className="h-full rounded-full bg-[#2447E5] transition-[width] duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-          <div className="mt-1.5 text-[11px] font-semibold text-amber-800">
-            Còn thiếu{" "}
-            <span className="font-mono tabular-nums">
-              {formatVndClient(state.remainingShortfall)}
-            </span>{" "}
-            nữa là đủ 100% tiền giữ hộ.
           </div>
         </div>
       )}
@@ -390,35 +328,82 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="space-y-3.5 lg:col-span-7">
-            <VietQrBox
-              orderCode={state.orderCode}
-              paymentCode={state.paymentCode}
-              amount={state.remainingShortfall || state.orderAmount}
-            />
-            <TransactionCheckActionBar
-              checking={busy === "verify"}
-              onCheckNow={() => void handleVerifyTransferNow()}
-              statusNotice={verifyNotice}
-              autoPollingLabel="Tự động kiểm tra trạng thái thanh toán liên tục"
-            />
+          {/* Left: Wallet-Only Escrow Summary */}
+          <div className="v4-double-bezel-window space-y-4 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#06162D]">
+                <Lock className="h-4 w-4 text-[#2447E5]" />
+                <span>Phiếu khóa cọc từ Ví AssignMart</span>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                <Clock className="h-3 w-3" />
+                Chờ cọc
+              </span>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <div className="text-[11px] text-slate-500">Đề tài bài đăng</div>
+                <div className="mt-0.5 text-sm font-bold text-[#06162D] break-words [overflow-wrap:anywhere]">
+                  {state.title}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="rounded-xl bg-[#F3F7FE] p-3">
+                  <div className="text-[10.5px] text-slate-500">Mã đơn hàng</div>
+                  <div className="mt-0.5 font-mono text-sm font-extrabold text-[#06162D]">
+                    #{state.orderCode}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#F3F7FE] p-3">
+                  <div className="text-[10.5px] text-slate-500">
+                    Số tiền cọc giữ hộ (100%)
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-[#2447E5]">
+                    {formatVndClient(orderNeededTotal)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-4 text-xs leading-relaxed text-slate-600 space-y-2">
+              <div className="font-bold text-[#06162D]">
+                Cơ chế Ví duy nhất trên AssignMart:
+              </div>
+              <ul className="list-disc space-y-1 pl-4">
+                <li>
+                  Bạn <strong>chỉ cần nạp tiền vào Ví cá nhân</strong> — không cần chuyển khoản lẻ từng đơn hàng.
+                </li>
+                <li>
+                  Số tiền khóa cọc được sàn giữ hộ an toàn, chỉ trả cho CTV khi bạn đồng ý nhận bài.
+                </li>
+                <li>
+                  Nếu hủy đơn trước khi có người nhận làm, <strong>hoàn ngay 100%</strong> về số dư Ví khả dụng.
+                </li>
+              </ul>
+            </div>
           </div>
 
+          {/* Right: Wallet Action Card */}
           <div className="space-y-4 lg:col-span-5">
-            {/* Pay with Wallet */}
             <div className="v4-double-bezel-window">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
                   <Wallet className="h-4 w-4 text-emerald-700" />
-                  <span>Trả nhanh từ số dư ví</span>
+                  <span>Khóa cọc từ Số dư Ví</span>
                 </div>
                 <button
                   type="button"
-                  onClick={pollOrderStatus}
-                  className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                  title="Kiểm tra trạng thái thanh toán"
+                  disabled={busy === "refresh"}
+                  onClick={handleRefreshBalance}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                  title="Cập nhật số dư ví"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${busy === "refresh" ? "animate-spin" : ""}`}
+                  />
+                  <span>Cập nhật</span>
                 </button>
               </div>
 
@@ -454,7 +439,7 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                   type="button"
                   disabled={busy !== null}
                   onClick={handlePayWithWallet}
-                  className="mt-3.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-emerald-600 border border-emerald-600 shadow-[0_3px_0_#047857] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-700 hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
+                  className="mt-4 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 border border-emerald-600 shadow-[0_3px_0_#047857] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-emerald-700 hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
                 >
                   {busy === "wallet" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -466,17 +451,24 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
                     : "Khóa cọc ngay bằng Số dư Ví"}
                 </button>
               ) : (
-                <div className="mt-3.5 space-y-2">
+                <div className="mt-4 space-y-2.5">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-950">
+                    Số dư ví không đủ — vui lòng nạp thêm tối thiểu{" "}
+                    <span className="font-mono font-extrabold">
+                      {formatVndClient(walletMissingVnd)}
+                    </span>{" "}
+                    vào ví.
+                  </div>
                   <button
                     type="button"
                     onClick={() => openSettingsModal("topup")}
-                    className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-amber-600 border border-amber-600 shadow-[0_3px_0_#B45309] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-amber-700 hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
+                    className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-600 border border-amber-600 shadow-[0_3px_0_#B45309] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-amber-700 hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
                   >
                     <QrCode className="h-4 w-4" />
-                    Nạp thêm {formatVndClient(walletMissingVnd)} vào ví ngay
+                    Nạp tiền vào ví ngay
                   </button>
                   <p className="text-center text-[11px] leading-relaxed text-slate-500">
-                    Hoặc quét trực tiếp mã VietQR bên trái để hệ thống tự động khóa cọc cho đơn <strong>#{state.orderCode}</strong>.
+                    Ngay khi tiền vào ví, màn hình này sẽ tự cập nhật để bạn bấm khóa cọc 1 chạm.
                   </p>
                 </div>
               )}

@@ -128,6 +128,7 @@ export interface MaskedWorkspaceOrderDto {
 
 export interface MentorDossierDto {
   publicCode: string;
+  username: string | null;
   displayAlias: string;
   verificationStatus: string;
   tier: string;
@@ -529,6 +530,7 @@ export function toMentorDossierDto(user: any): MentorDossierDto {
 
   return {
     publicCode: code,
+    username: profile?.username ?? user.username ?? null,
     displayAlias: `Chuyên gia #${code} • ${badge}`,
     verificationStatus: profile?.verificationStatus ?? "PENDING",
     tier: profile?.tier ?? "TIER_1_NOVICE",
@@ -829,12 +831,18 @@ export async function listVerifiedMentorDossiers(filters?: {
 
   let dossiers = users.map(toMentorDossierDto);
   if (filters?.specialty) {
-    const q = filters.specialty.trim().toLowerCase();
-    dossiers = dossiers.filter(
-      (d) =>
-        d.specialties.some((s) => s.toLowerCase().includes(q)) ||
-        d.verifiedBadgeLabel.toLowerCase().includes(q)
-    );
+    const tokens = filters.specialty
+      .trim()
+      .toLowerCase()
+      .split(/[|,]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tokens.length > 0) {
+      dossiers = dossiers.filter((d) => {
+        const hay = `${d.specialties.join(" ")} ${d.verifiedBadgeLabel} ${d.degreeLevel} ${d.bio} ${d.username ?? ""} ${d.publicCode}`.toLowerCase();
+        return tokens.some((tok) => hay.includes(tok));
+      });
+    }
   }
   return dossiers;
 }

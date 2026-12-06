@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Calendar, CheckCircle2, Clock, Star } from "lucide-react";
 import { getTierBondBps, getTierFeeBps } from "@/config/brand";
 import { getMentorDossierByCode } from "@/modules/orders/dto-mapper";
+import { ensureShowcaseExpertsSeeded } from "@/modules/community/seed-mentors.service";
 import { AmIcon } from "@/components/icons/AmIcon";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ function getTierTitle(tier: string): string {
 export default async function MentorDossierPage({
   params,
 }: MentorDossierPageProps) {
+  await ensureShowcaseExpertsSeeded();
   const { publicCode } = await params;
   const mentor = await getMentorDossierByCode(publicCode);
 
@@ -73,6 +75,11 @@ export default async function MentorDossierPage({
 
             <h1 className="mt-3">
               Chuyên gia <span className="serif-voice">#{cleanCode}</span>
+              {mentor.username && (
+                <span className="ml-2.5 align-middle font-mono text-base font-bold text-[#1D4ED8]/80">
+                  @{mentor.username}
+                </span>
+              )}
             </h1>
 
             <p className="subpage-lead">

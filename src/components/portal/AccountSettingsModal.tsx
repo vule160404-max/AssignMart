@@ -1942,33 +1942,19 @@ export function AccountSettingsModal({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="pt-1">
                       <button
                         type="button"
                         disabled={topupBusy}
                         onClick={handleGenerateTopupQr}
-                        className="v4-btn-solid v4-btn-sm flex-1"
+                        className="v4-btn-solid v4-btn-sm flex w-full items-center justify-center gap-2"
                       >
                         {topupBusy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <QrCode className="h-3.5 w-3.5" />
                         )}
-                        <span>Tạo mã QR</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={checkingTopup}
-                        onClick={() => void verifyTopupTransaction(true)}
-                        className="v4-btn-outline v4-btn-sm"
-                        title="Kiểm tra giao dịch nạp tiền vào ví"
-                      >
-                        {checkingTopup ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        <span>Kiểm tra GD</span>
+                        <span>Tạo mã QR nạp ví</span>
                       </button>
                     </div>
                   </div>

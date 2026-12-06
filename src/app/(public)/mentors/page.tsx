@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CheckCircle2, Search, Star } from "lucide-react";
 import { listVerifiedMentorDossiers } from "@/modules/orders/dto-mapper";
+import { ensureShowcaseExpertsSeeded } from "@/modules/community/seed-mentors.service";
 import { AmIcon } from "@/components/icons/AmIcon";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
@@ -9,9 +10,21 @@ export const dynamic = "force-dynamic";
 interface MentorsPageProps {
   searchParams: Promise<{
     tier?: string;
+    field?: string;
     q?: string;
   }>;
 }
+
+const FIELD_FILTERS = [
+  { key: "ALL", label: "Tất cả ngành", keywords: "" },
+  { key: "stat", label: "Thống kê & Kinh tế lượng", keywords: "stata|spss|smartpls|r studio|r /|kinh tế lượng|gmm|arima" },
+  { key: "biz", label: "Kinh tế & Quản trị", keywords: "marketing|imc|chuỗi cung ứng|logistics|nhân sự|qtkd" },
+  { key: "fin", label: "Tài chính - Kế toán", keywords: "dcf|bctc|kiểm toán|ifrs|ngân hàng|basel|var|cfa" },
+  { key: "tech", label: "CNTT, AI & Dữ liệu", keywords: "python|pytorch|machine learning|sql|power bi|nlp|c++" },
+  { key: "eng", label: "Kỹ thuật & Mô phỏng", keywords: "matlab|simulink|plc|autocad|solidworks|cơ khí|điều khiển" },
+  { key: "lang", label: "Ngôn ngữ & Bài báo ISI", keywords: "ielts|proofreading|scopus|turnitin|dịch thuật|essay" },
+  { key: "nckh", label: "Đề cương & NCKH", keywords: "đề cương|literature review|bảng hỏi|nvivo|latex" },
+] as const;
 
 const TIER_FILTERS = [
   { key: "ALL", label: "Tất cả bậc" },
@@ -37,14 +50,28 @@ function getTierLabel(tier: string) {
 export default async function MentorsDirectoryPage({
   searchParams,
 }: MentorsPageProps) {
+  await ensureShowcaseExpertsSeeded();
+
   const sp = await searchParams;
   const activeTier = sp.tier?.trim().toUpperCase() || "ALL";
+  const activeField = sp.field?.trim().toLowerCase() || "all";
   const activeQuery = sp.q?.trim() || "";
+  const matchedField =
+    FIELD_FILTERS.find((f) => f.key.toLowerCase() === activeField) ??
+    FIELD_FILTERS[0];
 
-  const mentors = await listVerifiedMentorDossiers({
+  const mentorsByField = await listVerifiedMentorDossiers({
     tier: activeTier,
-    specialty: activeQuery || undefined,
+    specialty: matchedField.keywords || undefined,
   });
+
+  const mentors = activeQuery
+    ? mentorsByField.filter((m) => {
+        const q = activeQuery.toLowerCase();
+        const hay = `${m.specialties.join(" ")} ${m.verifiedBadgeLabel} ${m.degreeLevel} ${m.bio} ${m.username ?? ""} ${m.publicCode}`.toLowerCase();
+        return hay.includes(q);
+      })
+    : mentorsByField;
 
   return (
     <SharedSubpageShell
@@ -59,45 +86,75 @@ export default async function MentorsDirectoryPage({
     >
       {/* Filter Strip */}
       <section className="subpage-filter-strip">
-        <div className="wrap flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div className="subpage-filter-pills">
-            {TIER_FILTERS.map((t) => {
-              const active = activeTier === t.key;
+        <div className="wrap space-y-3">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+            <div className="subpage-filter-pills">
+              {TIER_FILTERS.map((t) => {
+                const active = activeTier === t.key;
+                const qs = new URLSearchParams();
+                if (t.key !== "ALL") qs.set("tier", t.key);
+                if (matchedField.key !== "ALL") qs.set("field", matchedField.key);
+                if (activeQuery) qs.set("q", activeQuery);
+                const href = qs.toString() ? `/mentors?${qs.toString()}` : "/mentors";
+                return (
+                  <Link
+                    key={t.key}
+                    href={href}
+                    className={`subpage-pill${active ? " is-active" : ""}`}
+                  >
+                    {t.label}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <form action="/mentors" method="get" className="flex items-center gap-2">
+              {activeTier !== "ALL" && (
+                <input type="hidden" name="tier" value={activeTier} />
+              )}
+              {matchedField.key !== "ALL" && (
+                <input type="hidden" name="field" value={matchedField.key} />
+              )}
+              <div className="relative flex-1 sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  name="q"
+                  defaultValue={activeQuery}
+                  enterKeyHint="search"
+                  placeholder="Tìm môn học: Stata, SPSS, Python..."
+                  className="w-full rounded-xl border border-[#0B1528]/14 bg-[#FAFBFD] py-2 pl-9 pr-3 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:bg-white focus:outline-none sm:text-xs"
+                />
+              </div>
+              <button type="submit" className="v4-btn-solid v4-btn-sm shrink-0 cursor-pointer">
+                Tìm
+              </button>
+            </form>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+            {FIELD_FILTERS.map((f) => {
+              const active = matchedField.key === f.key;
               const qs = new URLSearchParams();
-              if (t.key !== "ALL") qs.set("tier", t.key);
+              if (activeTier !== "ALL") qs.set("tier", activeTier);
+              if (f.key !== "ALL") qs.set("field", f.key);
               if (activeQuery) qs.set("q", activeQuery);
               const href = qs.toString() ? `/mentors?${qs.toString()}` : "/mentors";
               return (
                 <Link
-                  key={t.key}
+                  key={f.key}
                   href={href}
-                  className={`subpage-pill${active ? " is-active" : ""}`}
+                  className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors ${
+                    active
+                      ? "border-[#12489B] bg-[#EEF4FF] text-[#12489B]"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-[#12489B]/40 hover:text-[#0B2559]"
+                  }`}
                 >
-                  {t.label}
+                  {f.label}
                 </Link>
               );
             })}
           </div>
-
-          <form action="/mentors" method="get" className="flex items-center gap-2">
-            {activeTier !== "ALL" && (
-              <input type="hidden" name="tier" value={activeTier} />
-            )}
-            <div className="relative flex-1 sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                name="q"
-                defaultValue={activeQuery}
-                enterKeyHint="search"
-                placeholder="Tìm môn học: Stata, SPSS, Python..."
-                className="w-full rounded-xl border border-[#0B1528]/14 bg-[#FAFBFD] py-2 pl-9 pr-3 text-base text-[#0B1528] placeholder:text-slate-400 focus:border-[#12489B] focus:bg-white focus:outline-none sm:text-xs"
-              />
-            </div>
-            <button type="submit" className="v4-btn-solid v4-btn-sm shrink-0 cursor-pointer">
-              Tìm
-            </button>
-          </form>
         </div>
       </section>
 
@@ -135,12 +192,19 @@ export default async function MentorsDirectoryPage({
                       <div className="flex items-start gap-3">
                         <AmIcon name="worker-pro" cushion="md" size={18} />
                         <div className="min-w-0 flex-1">
-                          <Link
-                            href={`/mentors/${cleanCode}`}
-                            className="mono block whitespace-nowrap text-sm font-extrabold text-[#0B2559] hover:text-[#12489B] hover:underline"
-                          >
-                            Chuyên gia #{cleanCode}
-                          </Link>
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <Link
+                              href={`/mentors/${cleanCode}`}
+                              className="mono block whitespace-nowrap text-sm font-extrabold text-[#0B2559] hover:text-[#12489B] hover:underline"
+                            >
+                              Chuyên gia #{cleanCode}
+                            </Link>
+                            {mentor.username && (
+                              <span className="font-mono text-[11px] font-semibold text-[#1D4ED8]/80">
+                                @{mentor.username}
+                              </span>
+                            )}
+                          </div>
                           <div className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs font-medium text-slate-600">
                             {mentor.verifiedBadgeLabel || mentor.degreeLevel}
                           </div>
