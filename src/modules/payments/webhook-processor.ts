@@ -41,13 +41,31 @@ export function extractWalletTopupPublicCode(rawMemo: string): string | null {
   if (typeof rawMemo !== "string" || !rawMemo.trim()) {
     return null;
   }
-  const match = rawMemo.match(
-    /(?<![A-Z0-9])(?:NAPVI|TOPUP|UE\s+NAP)\s*[-_:.\s]*([KM])\s*-?\s*([A-Z0-9]{1,12})(?![A-Z0-9])/i,
+  const normalized = rawMemo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D");
+
+  const match = normalized.match(
+    /(?<![A-Z0-9])(?:NAP\s*VI|TOPUP|UE\s*NAP)\s*[-_:.\s]*([KM])\s*-?\s*([A-Z0-9]{1,12})(?![A-Z0-9])/i,
   );
   if (!match || !match[1] || !match[2]) {
     return null;
   }
-  return `${match[1].toUpperCase()}${match[2].toUpperCase()}`;
+
+  const prefix = match[1].toUpperCase();
+  let codeBody = match[2].toUpperCase();
+
+  // Strip common Vietnamese bank memo suffixes glued right after numeric user codes (e.g. NAPVIK9741CT)
+  const gluedBankSuffix = codeBody.match(
+    /^(\d{2,6})(?:CT|GD|TU|ND|CK|CHUYEN|NAP|FT)$/,
+  );
+  if (gluedBankSuffix && gluedBankSuffix[1]) {
+    codeBody = gluedBankSuffix[1];
+  }
+
+  return `${prefix}${codeBody}`;
 }
 
 export async function processInboundPaymentSignal(
@@ -161,11 +179,24 @@ export async function processInboundPaymentSignal(
           select: { id: true, publicCode: true },
         });
 
-        const topupUser = candidates.find(
+        let topupUser = candidates.find(
           (u) =>
             u.publicCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase() ===
             topupCompactCode,
         );
+
+        // Fallback if a bank concatenated an unknown suffix right onto a numeric publicCode (e.g. NAPVIK9741MB)
+        if (!topupUser) {
+          const numericPrefixMatch = topupCompactCode.match(/^([KM]\d{2,6})[A-Z]+$/);
+          if (numericPrefixMatch && numericPrefixMatch[1]) {
+            const numericOnly = numericPrefixMatch[1];
+            topupUser = candidates.find(
+              (u) =>
+                u.publicCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase() ===
+                numericOnly,
+            );
+          }
+        }
 
         if (topupUser) {
           const wallet = await ensureWallet(tx, topupUser.id);

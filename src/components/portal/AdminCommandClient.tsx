@@ -2811,13 +2811,13 @@ export function AdminCommandClient() {
                   Chuyển khoản lệch mã / thiếu mã chờ gán thủ công ({filteredUnmatchedPayments.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Khách chuyển khoản ghi sai hoặc thiếu mã đơn sẽ hiển thị tại đây để bạn gán đúng vào bài tương ứng.
+                  Khách chuyển khoản ghi sai/thiếu mã sẽ hiển thị tại đây. Nhập mã đơn (UE-...) để gán vào đơn, hoặc nhập #K-xxxx / @username / email để cộng thẳng vào ví thành viên, hoặc bấm Bỏ qua nếu là tin rác.
                 </p>
               </div>
             </div>
             {filteredUnmatchedPayments.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                Mọi giao dịch chuyển khoản ngân hàng đều đã được tự động khớp mã đơn thành công.
+                Mọi giao dịch chuyển khoản ngân hàng đều đã được tự động khớp mã thành công.
               </div>
             ) : (
               <>
@@ -2828,7 +2828,7 @@ export function AdminCommandClient() {
                         <th className="px-6 py-3">Mã giao dịch</th>
                         <th className="px-6 py-3">Nội dung chuyển khoản gốc</th>
                         <th className="px-6 py-3 text-right">Số tiền</th>
-                        <th className="px-6 py-3 text-right">Gán vào mã đơn</th>
+                        <th className="px-6 py-3 text-right">Khớp vào đơn / Cộng ví</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2849,10 +2849,10 @@ export function AdminCommandClient() {
                             {formatVndClient(tx.amount)}
                           </td>
                           <td className="px-6 py-3.5 text-right">
-                            <div className="inline-flex items-center gap-2">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-2">
                               <input
                                 type="text"
-                                placeholder="UE-261204-XXXX"
+                                placeholder="UE-... / #K-xxxx / email"
                                 value={matchOrderCodes[tx.id] ?? ""}
                                 onChange={(e) =>
                                   setMatchOrderCodes((p) => ({
@@ -2860,12 +2860,13 @@ export function AdminCommandClient() {
                                     [tx.id]: e.target.value,
                                   }))
                                 }
-                                className="w-40 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none"
+                                className="w-48 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none"
                               />
                               <button
                                 type="button"
                                 disabled={
-                                  busyKey !== null || !matchOrderCodes[tx.id]
+                                  busyKey !== null ||
+                                  !(matchOrderCodes[tx.id] ?? "").trim()
                                 }
                                 onClick={() =>
                                   runAction(
@@ -2873,14 +2874,44 @@ export function AdminCommandClient() {
                                     "/api/admin/payments/match",
                                     {
                                       transactionId: tx.id,
+                                      targetCode: matchOrderCodes[tx.id],
                                       orderCode: matchOrderCodes[tx.id],
                                     },
-                                    `Đã gán giao dịch ${tx.externalTxId} vào đơn #${matchOrderCodes[tx.id]}.`
+                                    `Đã đối soát giao dịch ${tx.externalTxId} (${formatVndClient(tx.amount)}) cho ${matchOrderCodes[tx.id]}.`,
+                                    (resJson) => {
+                                      const matched = resJson.matched as
+                                        | { mode?: string; publicCode?: string; orderCode?: string; creditedAmount?: number }
+                                        | undefined;
+                                      if (matched?.mode === "WALLET_TOPUP" && matched.publicCode) {
+                                        setFeedback({
+                                          type: "ok",
+                                          text: `Đã cộng ${formatVndClient(matched.creditedAmount ?? tx.amount)} vào ví thành viên #${matched.publicCode}!`,
+                                        });
+                                      }
+                                    }
                                   )
                                 }
                                 className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
                               >
-                                Gán vào đơn
+                                Khớp đơn / Ví
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyKey !== null}
+                                onClick={() =>
+                                  runAction(
+                                    `ignore-${tx.id}`,
+                                    "/api/admin/payments/match",
+                                    {
+                                      transactionId: tx.id,
+                                      action: "IGNORE",
+                                    },
+                                    `Đã ẩn bỏ qua giao dịch ${tx.externalTxId}.`
+                                  )
+                                }
+                                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                              >
+                                Bỏ qua
                               </button>
                             </div>
                           </td>
@@ -2905,10 +2936,10 @@ export function AdminCommandClient() {
                       <div className="rounded-lg bg-[#F3F7FE] p-2.5 font-mono text-[11px] text-slate-700 break-words [overflow-wrap:anywhere]">
                         {tx.rawDescription}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <input
                           type="text"
-                          placeholder="UE-261204-XXXX"
+                          placeholder="UE-... / #K-xxxx / email"
                           value={matchOrderCodes[tx.id] ?? ""}
                           onChange={(e) =>
                             setMatchOrderCodes((p) => ({
@@ -2920,21 +2951,54 @@ export function AdminCommandClient() {
                         />
                         <button
                           type="button"
-                          disabled={busyKey !== null || !matchOrderCodes[tx.id]}
+                          disabled={
+                            busyKey !== null ||
+                            !(matchOrderCodes[tx.id] ?? "").trim()
+                          }
                           onClick={() =>
                             runAction(
                               `match-${tx.id}`,
                               "/api/admin/payments/match",
                               {
                                 transactionId: tx.id,
+                                targetCode: matchOrderCodes[tx.id],
                                 orderCode: matchOrderCodes[tx.id],
                               },
-                              `Đã gán giao dịch ${tx.externalTxId} vào đơn #${matchOrderCodes[tx.id]}.`
+                              `Đã đối soát giao dịch ${tx.externalTxId} cho ${matchOrderCodes[tx.id]}.`,
+                              (resJson) => {
+                                const matched = resJson.matched as
+                                  | { mode?: string; publicCode?: string; creditedAmount?: number }
+                                  | undefined;
+                                if (matched?.mode === "WALLET_TOPUP" && matched.publicCode) {
+                                  setFeedback({
+                                    type: "ok",
+                                    text: `Đã cộng ${formatVndClient(matched.creditedAmount ?? tx.amount)} vào ví thành viên #${matched.publicCode}!`,
+                                  });
+                                }
+                              }
                             )
                           }
                           className="shrink-0 cursor-pointer rounded-xl bg-[#2447E5] px-4 py-2 font-semibold text-white disabled:opacity-50"
                         >
-                          Gán đơn
+                          Khớp đơn / Ví
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            runAction(
+                              `ignore-${tx.id}`,
+                              "/api/admin/payments/match",
+                              {
+                                transactionId: tx.id,
+                                action: "IGNORE",
+                              },
+                              `Đã ẩn bỏ qua giao dịch ${tx.externalTxId}.`
+                            )
+                          }
+                          className="shrink-0 cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                        >
+                          Bỏ qua
                         </button>
                       </div>
                     </div>

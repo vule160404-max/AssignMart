@@ -13,6 +13,10 @@ import {
   PaymentProcessingError,
   processInboundPaymentSignal,
 } from "@/modules/payments/webhook-processor";
+import { prisma } from "@/lib/db";
+import { toSafeVndNumber } from "@/lib/codes";
+import { recordUserActivity } from "@/modules/activity/activity.service";
+import { sendWalletDepositCreditedTelegram } from "@/modules/notifications/telegram.service";
 
 function getLegacyWebhookSecret(): string {
   return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
@@ -83,6 +87,39 @@ export async function POST(request: Request) {
 
   try {
     const result = await processInboundPaymentSignal(signal);
+
+    if (
+      !result.alreadyProcessed &&
+      result.walletTopupUserId &&
+      result.creditedWalletAmount > 0
+    ) {
+      const wallet = await prisma.wallet
+        .findUnique({
+          where: { userId: result.walletTopupUserId },
+          select: { availableBalance: true },
+        })
+        .catch(() => null);
+      const availableBalance = toSafeVndNumber(
+        wallet?.availableBalance ?? BigInt(result.creditedWalletAmount),
+      );
+
+      await Promise.all([
+        recordUserActivity({
+          userId: result.walletTopupUserId,
+          actionType: "WALLET_DEPOSIT",
+          title: `Nạp tiền vào ví +${result.creditedWalletAmount.toLocaleString("vi-VN")}đ`,
+          detail: `Nạp ví tự động qua chuyển khoản ngân hàng (${result.walletTopupPublicCode ?? signal.externalTransactionId})`,
+          amountVnd: result.creditedWalletAmount,
+        }).catch(() => undefined),
+        sendWalletDepositCreditedTelegram({
+          userId: result.walletTopupUserId,
+          amount: result.creditedWalletAmount,
+          availableBalance,
+          referenceCode: signal.externalTransactionId,
+        }).catch(() => undefined),
+      ]);
+    }
+
     return NextResponse.json(
       {
         ok: true,

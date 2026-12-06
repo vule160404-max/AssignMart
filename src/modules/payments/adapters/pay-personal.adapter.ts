@@ -229,16 +229,24 @@ export const payPersonalAdapter: PaymentWebhookAdapter = {
           ? Number(rawAmount)
           : NaN;
 
-    const rawDescriptionValue =
-      record.content ??
-      record.description ??
-      record.rawDescription ??
-      record.memo ??
-      "";
+    const contentPart =
+      typeof record.content === "string" ? record.content.trim() : "";
+    const descriptionPart =
+      typeof record.description === "string" ? record.description.trim() : "";
+    const fallbackPart =
+      typeof record.rawDescription === "string"
+        ? record.rawDescription.trim()
+        : typeof record.memo === "string"
+          ? record.memo.trim()
+          : "";
+
     const rawDescription =
-      typeof rawDescriptionValue === "string"
-        ? rawDescriptionValue
-        : String(rawDescriptionValue);
+      contentPart &&
+      descriptionPart &&
+      !contentPart.includes(descriptionPart) &&
+      !descriptionPart.includes(contentPart)
+        ? `${contentPart} | ${descriptionPart}`
+        : contentPart || descriptionPart || fallbackPart;
 
     const rawDate =
       record.transactionDate ??

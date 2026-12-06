@@ -235,6 +235,16 @@ function doPost(e) {
 
   var action = String((payload && payload.action) || "").trim().toLowerCase();
 
+  if (action === "scan_now") {
+    scanBankEmailsTrigger();
+    return jsonResponse({
+      ok: true,
+      action: "scan_now",
+      scanned: true,
+      ts: Date.now()
+    });
+  }
+
   if (action === "bank_push") {
     var sender = String(payload.sender || "");
     var title = String(payload.title || "");
@@ -401,7 +411,7 @@ function parseBankNotificationText(sender, subject, rawBody, occurredAt, fallbac
     transactionDate: (occurredAt instanceof Date ? occurredAt : new Date()).toISOString(),
     accountNumber: extractAccountNumberFromText(plainText) || SHOP_ACCOUNT_NO,
     content: memo,
-    description: plainText.slice(0, 500),
+    description: plainText.slice(0, 2000),
     transferType: transferType,
     transferAmount: amount,
     referenceCode: referenceCode
@@ -432,6 +442,32 @@ function detectBankCode(sender, text) {
 
 function detectTransferDirection(text) {
   var norm = removeVietnameseAccents(text).toLowerCase();
+  var cleanShopAcc = String(SHOP_ACCOUNT_NO || "").replace(/[^0-9]/g, "");
+  var shopAccNoZero = cleanShopAcc.replace(/^0+/, "");
+
+  // 1. Chính xác nhất cho Cake / ngân hàng có ghi rõ "Tài khoản nhận" vs "Tài khoản chuyển"
+  if (cleanShopAcc.length >= 6) {
+    var accPattern = shopAccNoZero && shopAccNoZero !== cleanShopAcc
+      ? "(?:0?" + shopAccNoZero + ")"
+      : cleanShopAcc;
+    var isShopReceiver = new RegExp("tai khoan nhan[^\\n]{0,40}" + accPattern, "i").test(norm);
+    var isShopSender = new RegExp("(?:tai khoan chuyen|tai khoan nguon|tai khoan trich no)[^\\n]{0,40}" + accPattern, "i").test(norm);
+
+    if (isShopReceiver && !isShopSender) {
+      return "in";
+    }
+    if (isShopSender && !isShopReceiver) {
+      return "out";
+    }
+  }
+
+  // 2. Biên lai chuyển tiền ĐI từ ngân hàng nguồn (VCB/BIDV/TCB/MB/Cake gửi đi)
+  if (
+    /(?:chuyen tien nhanh den tai khoan|chuyen tien thanh cong|chuyen khoan thanh cong|tai khoan trich no|tai khoan nguon|so hoa don)/i.test(norm) &&
+    !/(?:tai khoan nhan|nhan tien thanh cong|ghi co|so tien ghi co)/i.test(norm)
+  ) {
+    return "out";
+  }
 
   if (
     /(?:^|\\s)-\\s*[0-9.,]{3,}\\s*(?:vnd|d|dong)?(?:\\s|$)/i.test(norm) ||
@@ -487,8 +523,22 @@ function extractAccountNumberFromText(text) {
 }
 
 function cleanBankTransferMemo(text) {
-  var memoMatch = text.match(/(?:noi dung|content|dien giai|memo|mo ta)[\\s:]+([^\\n]{3,220})/i);
-  var rawMemo = memoMatch && memoMatch[1] ? memoMatch[1] : text;
+  var norm = removeVietnameseAccents(text);
+
+  // 1. Ưu tiên quét trực tiếp mã AssignMart trong TOÀN BỘ email (tránh bị cắt cụt với email dài như Cake)
+  var priorityCodeMatch =
+    norm.match(/\\bUE[-_\\s]?(?:ORD|WAL)[-_\\s]?[A-Z0-9]{4,16}\\b/i) ||
+    norm.match(/\\bUE-\\d{6}-\\d{4}\\b/i) ||
+    norm.match(/\\b(?:NAP\\s*VI|TOPUP|UE\\s*NAP)\\s*[-_:.\\s]*[KM]\\s*-?\\s*[A-Z0-9]{2,10}\\b/i);
+  var priorityCode = priorityCodeMatch
+    ? priorityCodeMatch[0].replace(/\\s+/g, " ").trim().toUpperCase()
+    : "";
+
+  // 2. Bắt đúng dòng "Nội dung giao dịch" / "Nội dung chuyển khoản" sau khi bỏ dấu tiếng Việt
+  var memoMatch = norm.match(
+    /(?:noi dung giao dich|noi dung chuyen khoan|noi dung|content|dien giai|loi nhan|memo|mo ta)[\\s:]+([^\\n]{2,260})/i
+  );
+  var rawMemo = memoMatch && memoMatch[1] ? memoMatch[1] : norm;
 
   // Giữ lại mã NAPVI / UE-... / UEORD / UEWAL, loại bỏ nhiễu NAPAS liên ngân hàng
   var cleaned = rawMemo
@@ -499,7 +549,11 @@ function cleanBankTransferMemo(text) {
     .replace(/\\s+/g, " ")
     .trim();
 
-  return cleaned.slice(0, 240);
+  if (priorityCode && cleaned.toUpperCase().indexOf(priorityCode) === -1) {
+    cleaned = priorityCode + " | " + cleaned;
+  }
+
+  return cleaned.slice(0, 300);
 }
 
 function stripHtmlToPlainText(html) {

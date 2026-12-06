@@ -35,6 +35,10 @@ import {
   MentorUsernameField,
   checkMentorUsernameRules,
 } from "./MentorUsernameField";
+import {
+  TopupSuccessCelebration,
+  TransactionCheckActionBar,
+} from "./TopupCelebrationCard";
 
 export type SettingsTabKey = "withdraw" | "topup" | "profile" | "bank";
 
@@ -107,6 +111,19 @@ export function AccountSettingsClient({
   const [topupAmount, setTopupAmount] = useState("500000");
   const [topupQr, setTopupQr] = useState<TopupQrState | null>(null);
   const [topupBusy, setTopupBusy] = useState<null | "qr" | "refresh">(null);
+  const [topupBaselineBalance, setTopupBaselineBalance] = useState<number | null>(
+    null
+  );
+  const [checkingTopup, setCheckingTopup] = useState(false);
+  const [topupCheckNotice, setTopupCheckNotice] = useState<{
+    type: "info" | "warn" | "ok" | "err";
+    text: string;
+  } | null>(null);
+  const [topupSuccess, setTopupSuccess] = useState<{
+    creditedVnd: number;
+    newBalance: number;
+    referenceCode?: string | null;
+  } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Tab 3 & 4: Profile & Telegram Notifications
@@ -297,6 +314,8 @@ export function AccountSettingsClient({
 
   async function handleGenerateTopupQr() {
     setFeedback(null);
+    setTopupCheckNotice(null);
+    setTopupSuccess(null);
     setTopupBusy("qr");
     try {
       const res = await fetch("/api/wallet/topup", {
@@ -312,6 +331,7 @@ export function AccountSettingsClient({
         });
         return;
       }
+      setTopupBaselineBalance(wallet.availableBalance);
       setTopupQr({
         qrImageUrl: data.qrImageUrl,
         qrPayload: data.qrPayload,
@@ -328,6 +348,103 @@ export function AccountSettingsClient({
       setTopupBusy(null);
     }
   }
+
+  const verifyTopupTransaction = useCallback(
+    async (triggerScan: boolean) => {
+      if (triggerScan) {
+        setCheckingTopup(true);
+        setTopupCheckNotice(null);
+      }
+      const baseline = topupBaselineBalance ?? wallet.availableBalance;
+      try {
+        const res = await fetch("/api/wallet/topup/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            triggerScan,
+            baselineBalance: baseline,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (triggerScan) {
+            setTopupCheckNotice({
+              type: "err",
+              text: data.error || "Không thể kiểm tra giao dịch lúc này.",
+            });
+          }
+          return;
+        }
+
+        if (typeof data.availableBalance === "number") {
+          setWallet((prev) => ({
+            ...prev,
+            availableBalance: data.availableBalance,
+            lockedClientEscrow:
+              typeof data.lockedClientEscrow === "number"
+                ? data.lockedClientEscrow
+                : prev.lockedClientEscrow,
+            lockedMentorBond:
+              typeof data.lockedMentorBond === "number"
+                ? data.lockedMentorBond
+                : prev.lockedMentorBond,
+            totalBalance:
+              data.availableBalance +
+              (typeof data.lockedClientEscrow === "number"
+                ? data.lockedClientEscrow
+                : prev.lockedClientEscrow) +
+              (typeof data.lockedMentorBond === "number"
+                ? data.lockedMentorBond
+                : prev.lockedMentorBond) +
+              prev.pendingClearance,
+          }));
+        }
+
+        if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
+          setTopupSuccess({
+            creditedVnd: data.deltaVnd,
+            newBalance: data.availableBalance,
+            referenceCode: data.latestDeposit?.referenceCode ?? null,
+          });
+          setTopupBaselineBalance(data.availableBalance);
+          setTopupCheckNotice(null);
+          window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+          router.refresh();
+          return;
+        }
+
+        if (triggerScan) {
+          const checkedAt = new Date().toLocaleTimeString("vi-VN");
+          setTopupCheckNotice({
+            type: "info",
+            text: data.gasTriggered
+              ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
+              : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động theo dõi mỗi 4 giây — vui lòng kiểm tra đúng nội dung chuyển khoản.`,
+          });
+        }
+      } catch {
+        if (triggerScan) {
+          setTopupCheckNotice({
+            type: "err",
+            text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
+          });
+        }
+      } finally {
+        if (triggerScan) {
+          setCheckingTopup(false);
+        }
+      }
+    },
+    [topupBaselineBalance, wallet.availableBalance, router]
+  );
+
+  useEffect(() => {
+    if (activeTab !== "topup" || !topupQr || topupSuccess) return;
+    const interval = setInterval(() => {
+      void verifyTopupTransaction(false);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [activeTab, topupQr, topupSuccess, verifyTopupTransaction]);
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -1044,16 +1161,33 @@ export function AccountSettingsClient({
                 </button>
                 <button
                   type="button"
-                  onClick={refreshSettingsState}
+                  disabled={checkingTopup}
+                  onClick={() => void verifyTopupTransaction(true)}
                   className="v4-btn-outline v4-btn-sm"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" /> Làm mới
+                  {checkingTopup ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}{" "}
+                  Kiểm tra giao dịch
                 </button>
               </div>
             </div>
 
             <div className="lg:col-span-7">
-              {topupQr ? (
+              {topupSuccess ? (
+                <TopupSuccessCelebration
+                  creditedVnd={topupSuccess.creditedVnd}
+                  newBalance={topupSuccess.newBalance}
+                  referenceCode={topupSuccess.referenceCode}
+                  onTopupMore={() => {
+                    setTopupSuccess(null);
+                    setTopupCheckNotice(null);
+                    setTopupBaselineBalance(wallet.availableBalance);
+                  }}
+                />
+              ) : topupQr ? (
                 <div className="escrow-voucher">
                   <div className="voucher-crest">
                     <div className="vc-left">
@@ -1063,7 +1197,7 @@ export function AccountSettingsClient({
                     <span className="vc-serial">{topupQr.addInfo}</span>
                   </div>
 
-                  <div className="voucher-top">
+                  <div className="voucher-top space-y-4">
                     <div className="grid grid-cols-1 items-center gap-5 sm:grid-cols-[auto_minmax(0,1fr)]">
                       <div className="mx-auto rounded-2xl border border-[#DCE5FA] bg-white p-3">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1139,12 +1273,25 @@ export function AccountSettingsClient({
                         </div>
                       </div>
                     </div>
+
+                    <TransactionCheckActionBar
+                      checking={checkingTopup}
+                      onCheckNow={() => void verifyTopupTransaction(true)}
+                      statusNotice={topupCheckNotice}
+                    />
                   </div>
                 </div>
               ) : (
-                <div className="subpage-card flex h-full items-center justify-center p-10 text-center text-sm text-slate-500">
-                  Chọn số tiền và bấm <strong>Tạo mã QR nạp ví</strong> để hiển
-                  thị mã VietQR quét thanh toán ngay.
+                <div className="subpage-card flex h-full flex-col items-center justify-center gap-3 p-10 text-center text-sm text-slate-500">
+                  <div>
+                    Chọn số tiền và bấm <strong>Tạo mã QR nạp ví</strong> để hiển
+                    thị mã VietQR quét thanh toán ngay.
+                  </div>
+                  {topupCheckNotice && (
+                    <div className="max-w-md rounded-lg border border-[#DCE5FA] bg-white px-3 py-2 text-xs font-medium text-slate-700">
+                      {topupCheckNotice.text}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

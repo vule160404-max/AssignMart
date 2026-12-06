@@ -7,6 +7,8 @@ import {
   ensureWallet,
   lockClientOrderEscrow,
 } from "@/modules/ledger/escrow.service";
+import { recordUserActivity } from "@/modules/activity/activity.service";
+import { sendWalletDepositCreditedTelegram } from "@/modules/notifications/telegram.service";
 import { OrderDomainError } from "@/modules/orders/order.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
@@ -17,18 +19,61 @@ export async function POST(request: Request) {
     if (
       !body ||
       typeof body.transactionId !== "string" ||
-      !body.transactionId.trim() ||
-      typeof body.orderCode !== "string" ||
-      !body.orderCode.trim()
+      !body.transactionId.trim()
     ) {
       throw new OrderDomainError(
-        "Vui lòng chọn giao dịch và nhập mã đơn hàng cần gán.",
+        "Vui lòng chọn giao dịch ngân hàng cần xử lý.",
         400
       );
     }
 
     const cleanTxId = body.transactionId.trim();
-    const cleanOrderCode = body.orderCode.trim().replace(/^#/, "").toUpperCase();
+    const action =
+      typeof body.action === "string" ? body.action.trim().toUpperCase() : "MATCH";
+
+    // Option 1: Mark noise / outgoing / non-AssignMart row as IGNORED
+    if (action === "IGNORE") {
+      const updated = await prisma.paymentTransaction.updateMany({
+        where: { id: cleanTxId, matchStatus: "UNMATCHED" },
+        data: {
+          matchStatus: "IGNORED",
+          matchedByAdminId: admin.id,
+        },
+      });
+      if (updated.count === 0) {
+        const existing = await prisma.paymentTransaction.findUnique({
+          where: { id: cleanTxId },
+        });
+        if (!existing) {
+          throw new OrderDomainError("Không tìm thấy giao dịch ngân hàng.", 404);
+        }
+        throw new OrderDomainError("Giao dịch này đã được xử lý trước đó.", 409);
+      }
+
+      return NextResponse.json({
+        ok: true,
+        ignored: true,
+        transactionId: cleanTxId,
+      });
+    }
+
+    const rawTarget =
+      typeof body.targetCode === "string" && body.targetCode.trim()
+        ? body.targetCode.trim()
+        : typeof body.orderCode === "string"
+          ? body.orderCode.trim()
+          : "";
+
+    if (!rawTarget) {
+      throw new OrderDomainError(
+        "Vui lòng nhập mã đơn hàng (VD: UE-...) hoặc mã/email/@username thành viên cần cộng ví.",
+        400
+      );
+    }
+
+    const cleanUpper = rawTarget.replace(/^#/, "").toUpperCase();
+    const cleanCompactCode = cleanUpper.replace(/[^A-Z0-9]/g, "");
+    const cleanHandle = rawTarget.replace(/^@/, "").trim().toLowerCase();
 
     const result = await prisma.$transaction(async (tx) => {
       const paymentTx = await tx.paymentTransaction.findUnique({
@@ -41,14 +86,89 @@ export async function POST(request: Request) {
         throw new OrderDomainError("Giao dịch này đã được đối soát trước đó.", 409);
       }
 
+      // First try matching an Order by orderCode
       const order = await tx.order.findUnique({
-        where: { orderCode: cleanOrderCode },
+        where: { orderCode: cleanUpper },
       });
+
       if (!order) {
-        throw new OrderDomainError(
-          `Không tìm thấy đơn hàng ${cleanOrderCode}.`,
-          404
+        // Fallback: match directly to a Member's Wallet (by #K-xxxx / #M-xxx, @username, or email)
+        let targetUser = await tx.user.findFirst({
+          where: {
+            OR: [
+              { publicCode: cleanUpper },
+              { publicCode: `#${cleanUpper}` },
+              { username: cleanHandle },
+              { email: cleanHandle },
+            ],
+          },
+          select: { id: true, publicCode: true, email: true, username: true },
+        });
+
+        // Case-insensitive & compact publicCode fallback (works identically on SQLite & Postgres)
+        if (!targetUser) {
+          const allUsers = await tx.user.findMany({
+            select: { id: true, publicCode: true, email: true, username: true },
+          });
+          targetUser =
+            allUsers.find((u) => {
+              const normCode = u.publicCode
+                .replace(/[^A-Za-z0-9]/g, "")
+                .toUpperCase();
+              return (
+                normCode === cleanCompactCode ||
+                u.email.toLowerCase() === cleanHandle ||
+                (u.username ? u.username.toLowerCase() === cleanHandle : false)
+              );
+            }) ?? null;
+        }
+
+        if (!targetUser) {
+          throw new OrderDomainError(
+            `Không tìm thấy đơn hàng hoặc thành viên khớp với "${rawTarget}".`,
+            404
+          );
+        }
+
+        const claimed = await tx.paymentTransaction.updateMany({
+          where: { id: paymentTx.id, matchStatus: "UNMATCHED" },
+          data: {
+            extractedCode: targetUser.publicCode,
+            matchStatus: "MATCHED",
+            matchedByAdminId: admin.id,
+          },
+        });
+        if (claimed.count === 0) {
+          throw new OrderDomainError(
+            "Giao dịch này đã được đối soát trước đó.",
+            409
+          );
+        }
+
+        const deposit = await depositToWalletFromWebhook(
+          {
+            userId: targetUser.id,
+            amount: paymentTx.amount,
+            referenceCode: paymentTx.externalTxId,
+            note: `Admin khớp thủ công giao dịch nạp ví (${paymentTx.externalTxId}) cho #${targetUser.publicCode}`,
+          },
+          tx
         );
+
+        return {
+          mode: "WALLET_TOPUP" as const,
+          transactionId: paymentTx.id,
+          externalTxId: paymentTx.externalTxId,
+          userId: targetUser.id,
+          publicCode: targetUser.publicCode,
+          email: targetUser.email,
+          username: targetUser.username,
+          matchStatus: "MATCHED" as const,
+          creditedAmount: deposit.creditedAmount,
+          availableBalance: deposit.availableBalance,
+          lockedAmount: 0,
+          remainingShortfall: 0,
+        };
       }
 
       if (order.status !== "DRAFT_UNPAID") {
@@ -114,6 +234,7 @@ export async function POST(request: Request) {
         });
 
         return {
+          mode: "ORDER_MATCH" as const,
           transactionId: paymentTx.id,
           orderCode: order.orderCode,
           orderStatus: order.status,
@@ -170,6 +291,7 @@ export async function POST(request: Request) {
       });
 
       return {
+        mode: "ORDER_MATCH" as const,
         transactionId: paymentTx.id,
         orderCode: order.orderCode,
         orderStatus: "FUNDED_PENDING_APPROVAL",
@@ -179,6 +301,24 @@ export async function POST(request: Request) {
         remainingShortfall: 0,
       };
     });
+
+    if (result.mode === "WALLET_TOPUP") {
+      await Promise.all([
+        recordUserActivity({
+          userId: result.userId,
+          actionType: "WALLET_DEPOSIT",
+          title: `Nạp tiền vào ví +${result.creditedAmount.toLocaleString("vi-VN")}đ`,
+          detail: `Admin khớp thủ công giao dịch ngân hàng (${result.externalTxId}) vào ví #${result.publicCode}`,
+          amountVnd: result.creditedAmount,
+        }).catch(() => undefined),
+        sendWalletDepositCreditedTelegram({
+          userId: result.userId,
+          amount: result.creditedAmount,
+          availableBalance: result.availableBalance,
+          referenceCode: result.externalTxId,
+        }).catch(() => undefined),
+      ]);
+    }
 
     return NextResponse.json({ ok: true, matched: result });
   } catch (err) {

@@ -7,7 +7,9 @@ import {
   computeHmacSha256Signature,
   DEFAULT_WEBHOOK_SIGNATURE_HEADER,
   extractPaymentCode,
+  extractWalletTopupPublicCode,
   hmacWebhookAdapter,
+  payPersonalAdapter,
   processInboundPaymentSignal,
   WebhookPayloadError,
 } from "@/modules/payments";
@@ -186,6 +188,30 @@ describe("Payment Memo Parser, HMAC Adapter & Atomic Webhook Processor", () => {
       ).toBeNull();
       expect(extractPaymentCode("850.000d thanh toan dich vu")).toBeNull();
       expect(extractPaymentCode("")).toBeNull();
+    });
+
+    it("extracts NAPVI wallet top-up codes across spaced, hyphenated, accented, and concatenated bank memos", () => {
+      expect(extractWalletTopupPublicCode("NAPVI K9741")).toBe("K9741");
+      expect(extractWalletTopupPublicCode("NAP VI K-9741")).toBe("K9741");
+      expect(extractWalletTopupPublicCode("MBVCB.123.NAPVIK9741CT tu VU")).toBe(
+        "K9741",
+      );
+      expect(extractWalletTopupPublicCode("Nạp ví M-002")).toBe("M002");
+      expect(extractWalletTopupPublicCode("TOPUP K1204")).toBe("K1204");
+
+      // Pay-Personal adapter combines content + description when distinct so description codes are never hidden
+      const signal = payPersonalAdapter.parsePayload(
+        JSON.stringify({
+          id: "CAKE-COMBINED-1",
+          gateway: "CAKE",
+          transferType: "in",
+          transferAmount: 200000,
+          content: "[CAKE] Thong bao giao dich thanh cong Chao Le Doan Minh Vu",
+          description:
+            "Tai khoan nhan 0334438325 So tien +200.000 VND Noi dung giao dich NAPVI K9741",
+        }),
+      );
+      expect(extractWalletTopupPublicCode(signal.rawDescription)).toBe("K9741");
     });
   });
 

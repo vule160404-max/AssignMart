@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Wallet,
@@ -27,6 +27,10 @@ import {
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import { openSettingsModal } from "./PageTransitionShell";
+import {
+  TopupSuccessCelebration,
+  TransactionCheckActionBar,
+} from "./TopupCelebrationCard";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
 import type { UserBankAccountDto } from "@/lib/auth";
 
@@ -82,13 +86,26 @@ export function MentorPortalClient({
     paymentCode: string;
     expectedAmount: number;
   } | null>(null);
+  const [topupBaselineBalance, setTopupBaselineBalance] = useState<number | null>(
+    null
+  );
+  const [checkingTopup, setCheckingTopup] = useState(false);
+  const [topupCheckNotice, setTopupCheckNotice] = useState<{
+    type: "info" | "warn" | "ok" | "err";
+    text: string;
+  } | null>(null);
+  const [topupSuccess, setTopupSuccess] = useState<{
+    creditedVnd: number;
+    newBalance: number;
+    referenceCode?: string | null;
+  } | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
 
-  async function refreshWallet() {
+  const refreshWallet = useCallback(async () => {
     const res = await fetch("/api/mentor/withdraw", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
@@ -97,10 +114,12 @@ export function MentorPortalClient({
     }
     window.dispatchEvent(new Event("uniescrow:wallet-sync"));
     router.refresh();
-  }
+  }, [router]);
 
   async function handleCreateTopup() {
     setMsg(null);
+    setTopupCheckNotice(null);
+    setTopupSuccess(null);
     setBusy("topup");
     try {
       const res = await fetch("/api/mentor/wallet/topup", {
@@ -113,6 +132,7 @@ export function MentorPortalClient({
         setMsg({ type: "err", text: data.error || "Không tạo được mã nạp ví." });
         return;
       }
+      setTopupBaselineBalance(wallet.availableBalance);
       setTopupIntent({
         paymentCode: data.intent.paymentCode,
         expectedAmount: data.intent.expectedAmount,
@@ -121,6 +141,85 @@ export function MentorPortalClient({
       setBusy(null);
     }
   }
+
+  const verifyTopupTransaction = useCallback(
+    async (triggerScan: boolean) => {
+      if (triggerScan) {
+        setCheckingTopup(true);
+        setTopupCheckNotice(null);
+      }
+      const baseline = topupBaselineBalance ?? wallet.availableBalance;
+      try {
+        const res = await fetch("/api/wallet/topup/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            triggerScan,
+            baselineBalance: baseline,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (triggerScan) {
+            setTopupCheckNotice({
+              type: "err",
+              text: data.error || "Không thể kiểm tra giao dịch lúc này.",
+            });
+          }
+          return;
+        }
+
+        if (typeof data.availableBalance === "number") {
+          setWallet((prev) => ({
+            ...prev,
+            availableBalance: data.availableBalance,
+          }));
+        }
+
+        if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
+          setTopupSuccess({
+            creditedVnd: data.deltaVnd,
+            newBalance: data.availableBalance,
+            referenceCode: data.latestDeposit?.referenceCode ?? null,
+          });
+          setTopupBaselineBalance(data.availableBalance);
+          setTopupCheckNotice(null);
+          await refreshWallet();
+          return;
+        }
+
+        if (triggerScan) {
+          const checkedAt = new Date().toLocaleTimeString("vi-VN");
+          setTopupCheckNotice({
+            type: "info",
+            text: data.gasTriggered
+              ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
+              : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động theo dõi mỗi 4 giây — vui lòng kiểm tra đúng nội dung chuyển khoản.`,
+          });
+        }
+      } catch {
+        if (triggerScan) {
+          setTopupCheckNotice({
+            type: "err",
+            text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
+          });
+        }
+      } finally {
+        if (triggerScan) {
+          setCheckingTopup(false);
+        }
+      }
+    },
+    [topupBaselineBalance, wallet.availableBalance, refreshWallet]
+  );
+
+  useEffect(() => {
+    if (!topupIntent || topupSuccess) return;
+    const interval = setInterval(() => {
+      void verifyTopupTransaction(false);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [topupIntent, topupSuccess, verifyTopupTransaction]);
 
   const verStatus = profile?.verificationStatus ?? "PENDING";
   const verLabel =
@@ -257,14 +356,33 @@ export function MentorPortalClient({
             </button>
           </div>
 
-          {topupIntent && (
-            <div className="space-y-3">
-              <VietQrBox
-                paymentCode={topupIntent.paymentCode}
-                amount={topupIntent.expectedAmount}
-                title={`Chuyển khoản nạp ví (${topupIntent.paymentCode})`}
-              />
-            </div>
+          {topupSuccess ? (
+            <TopupSuccessCelebration
+              creditedVnd={topupSuccess.creditedVnd}
+              newBalance={topupSuccess.newBalance}
+              referenceCode={topupSuccess.referenceCode}
+              subtitle="Tiền cọc đã sẵn sàng trong ví — bạn có thể nhận bài trên Sảnh đơn ngay lập tức."
+              onTopupMore={() => {
+                setTopupSuccess(null);
+                setTopupCheckNotice(null);
+                setTopupBaselineBalance(wallet.availableBalance);
+              }}
+            />
+          ) : (
+            topupIntent && (
+              <div className="space-y-3">
+                <VietQrBox
+                  paymentCode={topupIntent.paymentCode}
+                  amount={topupIntent.expectedAmount}
+                  title={`Chuyển khoản nạp ví (${topupIntent.paymentCode})`}
+                />
+                <TransactionCheckActionBar
+                  checking={checkingTopup}
+                  onCheckNow={() => void verifyTopupTransaction(true)}
+                  statusNotice={topupCheckNotice}
+                />
+              </div>
+            )
           )}
         </div>
 

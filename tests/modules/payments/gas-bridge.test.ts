@@ -286,6 +286,86 @@ describe("Google Apps Script Pay-Personal Bridge", () => {
     expect(parsedOut.transferAmount).toBe(350000);
   });
 
+  it("extracts NAPVI code from verbose Cake email (>500 chars) and classifies outgoing bank receipts as 'out'", () => {
+    const code = generateGoogleAppsScriptBridgeCode({
+      assignMartBaseUrl: "http://localhost:3000",
+      webhookSecret: TEST_SECRET,
+      shopBankCode: "CAKE",
+      shopAccountNumber: "0334438325",
+      shopAccountHolder: "LE DOAN MINH VU",
+    });
+    const { sandbox } = createGasSandbox(code);
+
+    const verboseCakeHtml = `
+      <div>
+        <h2>[CAKE] Thông báo giao dịch thành công</h2>
+        <p>Chào Lê Doãn Minh Vũ, cảm ơn Quý khách đã tin tưởng và sử dụng dịch vụ Ngân hàng số Cake by VPBank.
+        Thông tin chi tiết giao dịch chuyển tiền nhanh Napas 247 đến tài khoản thanh toán của Quý khách được ghi nhận
+        tự động trên hệ thống trung tâm dữ liệu Ngân hàng số Cake by VPBank. Nếu Quý khách có bất kỳ thắc mắc nào liên quan
+        đến sao kê hoặc biên lai giao dịch, vui lòng liên hệ tổng đài chăm sóc khách hàng 1900 636 686 hoặc gửi email hỗ trợ 24/7.</p>
+        <table>
+          <tr><td>Tài khoản nhận</td><td>0334438325</td></tr>
+          <tr><td>Số tiền giao dịch</td><td>+ 200.000 VND</td></tr>
+          <tr><td>Nội dung giao dịch</td><td>NAPVI K9741</td></tr>
+        </table>
+      </div>
+    `;
+
+    const parsedCake = sandbox.parseBankNotificationText(
+      "Cake by VPBank <no-reply@cake.vn>",
+      "[CAKE] Thông báo giao dịch thành công",
+      verboseCakeHtml,
+      new Date(),
+      "CAKE-VERBOSE-200K",
+    ) as {
+      gateway: string;
+      transferType: string;
+      transferAmount: number;
+      content: string;
+      description: string;
+    };
+
+    expect(parsedCake).not.toBeNull();
+    expect(parsedCake.gateway).toBe("CAKE");
+    expect(parsedCake.transferType).toBe("in");
+    expect(parsedCake.transferAmount).toBe(200000);
+    expect(parsedCake.content).toContain("NAPVI K9741");
+
+    const outgoingReceipt = `
+      <div>
+        <p>Chuyển tiền nhanh đến tài khoản ngân hàng nội địa thành công</p>
+        <p>Tài khoản chuyển: 0334438325</p>
+        <p>Tài khoản nhận: 19038889990011</p>
+        <p>Số tiền: 200.000 VND</p>
+        <p>Số hoá đơn: FT26340991122</p>
+      </div>
+    `;
+    const parsedOutgoing = sandbox.parseBankNotificationText(
+      "Cake by VPBank <no-reply@cake.vn>",
+      "Thông báo chuyển tiền thành công",
+      outgoingReceipt,
+      new Date(),
+      "CAKE-OUT-RECEIPT",
+    ) as { transferType: string };
+
+    expect(parsedOutgoing).not.toBeNull();
+    expect(parsedOutgoing.transferType).toBe("out");
+
+    // Verify doPost supports action: "scan_now" with valid secret
+    const scanOut = sandbox.doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: "scan_now",
+          secret: TEST_SECRET,
+        }),
+      },
+    }) as { _text: string };
+    expect(JSON.parse(scanOut._text)).toMatchObject({
+      ok: true,
+      action: "scan_now",
+    });
+  });
+
   it("credits user Wallet + LedgerEntry end-to-end via GAS webhook and safely ignores testConnectionToAssignMart", async () => {
     const suffix = crypto.randomBytes(2).toString("hex").toUpperCase();
     const user = await prisma.user.create({

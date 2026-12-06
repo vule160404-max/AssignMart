@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { VietQrBox } from "./VietQrBox";
+import { TransactionCheckActionBar } from "./TopupCelebrationCard";
 import { formatVndClient, ORDER_STATUS_META, orderProgress } from "./formatters";
 import { PortalPage, ProgressRing } from "./PortalHero";
 
@@ -32,7 +33,11 @@ interface OrderPayState {
 export function OrderPayClient({ initial }: { initial: OrderPayState }) {
   const router = useRouter();
   const [state, setState] = useState<OrderPayState>(initial);
-  const [busy, setBusy] = useState<"wallet" | null>(null);
+  const [busy, setBusy] = useState<"wallet" | "verify" | null>(null);
+  const [verifyNotice, setVerifyNotice] = useState<{
+    type: "info" | "warn" | "ok" | "err";
+    text: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "warn" | "err";
     text: string;
@@ -85,6 +90,57 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
     const timer = setInterval(pollOrderStatus, 2000);
     return () => clearInterval(timer);
   }, [state.status, pollOrderStatus]);
+
+  async function handleVerifyTransferNow() {
+    setVerifyNotice(null);
+    setBusy("verify");
+    try {
+      const res = await fetch("/api/wallet/topup/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          triggerScan: true,
+          orderCode: state.orderCode,
+          baselineBalance: state.walletAvailableBalance,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      await pollOrderStatus();
+
+      if (!res.ok) {
+        setVerifyNotice({
+          type: "err",
+          text: data.error || "Không thể kiểm tra giao dịch lúc này.",
+        });
+        return;
+      }
+
+      if (data.orderFunded) {
+        setVerifyNotice({
+          type: "ok",
+          text: "Sàn đã nhận đủ 100% tiền giữ hộ cho đơn hàng này!",
+        });
+        window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+        router.refresh();
+        return;
+      }
+
+      const checkedAt = new Date().toLocaleTimeString("vi-VN");
+      setVerifyNotice({
+        type: "info",
+        text: data.gasTriggered
+          ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
+          : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động kiểm tra liên tục — vui lòng đối chiếu đúng nội dung chuyển khoản.`,
+      });
+    } catch {
+      setVerifyNotice({
+        type: "err",
+        text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function handlePayWithWallet() {
     setFeedback(null);
@@ -197,9 +253,17 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
       )}
 
       {isFunded ? (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">
-          <div className="flex items-start gap-3.5">
-            <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-700" />
+        <div className="am-success-card rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-[#EEF5FF] p-6 shadow-[0_18px_40px_-20px_rgba(5,150,105,0.28)]">
+          <div className="flex items-start gap-4">
+            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="am-success-halo pointer-events-none absolute inset-0 rounded-full border-2 border-emerald-400/70 bg-emerald-400/15"
+              />
+              <div className="relative z-10 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-600 text-white shadow-[0_6px_16px_-4px_rgba(5,150,105,0.65)]">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+            </div>
             <div>
               <h2 className="text-lg font-extrabold text-emerald-950">
                 Sàn đã nhận đủ 100% tiền giữ hộ!
@@ -231,11 +295,17 @@ export function OrderPayClient({ initial }: { initial: OrderPayState }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          <div className="space-y-3.5 lg:col-span-7">
             <VietQrBox
               orderCode={state.orderCode}
               paymentCode={state.paymentCode}
               amount={state.remainingShortfall || state.orderAmount}
+            />
+            <TransactionCheckActionBar
+              checking={busy === "verify"}
+              onCheckNow={() => void handleVerifyTransferNow()}
+              statusNotice={verifyNotice}
+              autoPollingLabel="Tự động kiểm tra trạng thái thanh toán liên tục"
             />
           </div>
 
