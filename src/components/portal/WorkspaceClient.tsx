@@ -1170,11 +1170,11 @@ export function WorkspaceClient({
             ) && (
               <div className="subpage-card subpage-card-featured space-y-3 border-emerald-200">
                 <div className="text-sm font-bold text-emerald-950">
-                  Xác nhận bài làm &amp; Mở khóa file gốc
+                  Xác nhận bản hướng dẫn chi tiết &amp; Mở khóa file gốc
                 </div>
                 {order.deliveryNote && (
                   <div className="rounded-xl bg-[#F3F7FE] p-3 text-xs text-slate-700 break-words [overflow-wrap:anywhere]">
-                    <strong>Lời nhắn của người làm:</strong> {order.deliveryNote}
+                    <strong>Lời nhắn của Cố vấn hướng dẫn:</strong> {order.deliveryNote}
                   </div>
                 )}
                 <button

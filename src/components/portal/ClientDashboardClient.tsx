@@ -309,7 +309,7 @@ export function ClientDashboardClient({
             {formatVndClient(wallet.lockedMentorBond)}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            Dành riêng cho tài khoản người nhận làm bài
+            Dành riêng cho Cộng tác viên đã xét duyệt hướng dẫn chi tiết
           </div>
         </div>
 

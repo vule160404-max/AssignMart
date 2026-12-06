@@ -242,10 +242,10 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
 
   // --- Homepage Minimal Value Cards & Royal CTA ---
   "GIẢI PHÁP CHO HAI CHIỀU": "SOLUTIONS FOR BOTH SIDES",
-  "AssignMart giải quyết trọn vẹn rủi ro khi thuê và nhận làm bài ngoài nhóm chat.":
-    "AssignMart eliminates every risk of hiring or working in unverified chat groups.",
-  "Khách hàng hết lo chuyển cọc xong bị chặn, nhận bài chép AI sơ sài. Cộng tác viên hết cảnh thức trắng đêm làm xong rồi bị khách im lặng quỵt tiền công.":
-    "Clients never lose deposits or get stuck with sloppy AI copy-paste. Advisors never pull all-nighters only to be ghosted without pay.",
+  "AssignMart giải quyết trọn vẹn rủi ro khi tìm định hướng phương pháp và hướng dẫn chi tiết ngoài nhóm chat.":
+    "AssignMart eliminates every risk of seeking methodology guidance and detailed tutoring in unverified chat groups.",
+  "Người học hết lo chuyển cọc xong bị chặn, nhận tài liệu hướng dẫn sơ sài. Cố vấn học thuật hết cảnh thức đêm soạn hướng dẫn chi tiết xong rồi bị im lặng quỵt thù lao.":
+    "Learners never lose deposits or get sloppy guidance. Academic advisors never spend all night preparing detailed guides only to go unpaid.",
   "GIẢI QUYẾT NỖI LO CHUYỂN TIỀN BỊ BÙNG": "NO MORE LOST DEPOSITS",
   "Khách giữ quyền chủ động, xem kỹ mới trả tiền":
     "Clients stay in control — inspect first, pay when satisfied",
@@ -268,7 +268,7 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Mở tài khoản ẩn danh miễn phí để gửi đề bài với phí dịch vụ 0đ hoặc nhận các đơn đã xác thực sẵn ngân sách phù hợp chuyên môn của bạn.":
     "Create your free anonymous account to post briefs with 0đ fee or claim pre-funded orders matching your expertise.",
   "Bắt đầu đăng bài miễn phí": "Post an Order for Free",
-  "Nhận bài làm chuyên gia": "Join as Academic Advisor",
+  "Trở thành Cố vấn hướng dẫn": "Become an Academic Advisor",
 
   // --- Showcase / Demo Board (/sanh-don) ---
   "Sảnh đơn tiêu biểu trên AssignMart": "Featured Orders on AssignMart",

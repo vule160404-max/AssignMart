@@ -14,7 +14,7 @@ export async function POST(
 
     if (!body || typeof body.mentorUserId !== "string" || !body.mentorUserId.trim()) {
       return NextResponse.json(
-        { ok: false, error: "Vui lòng chọn Người nhận làm bài hợp lệ." },
+        { ok: false, error: "Vui lòng chọn Cố vấn hướng dẫn hợp lệ." },
         { status: 400 }
       );
     }

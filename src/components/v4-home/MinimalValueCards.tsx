@@ -39,11 +39,11 @@ export function MinimalValueCards() {
         <div className="v4-values-head">
           <p className="v4-eyebrow">GIẢI PHÁP CHO HAI CHIỀU</p>
           <h2 className="v4-sec-h2" id="v4-values-heading">
-            AssignMart giải quyết trọn vẹn rủi ro khi thuê và nhận làm bài ngoài nhóm chat.
+            AssignMart giải quyết trọn vẹn rủi ro khi tìm định hướng phương pháp và hướng dẫn chi tiết ngoài nhóm chat.
           </h2>
           <p className="v4-sec-lead">
-            Khách hàng hết lo chuyển cọc xong bị chặn, nhận bài chép AI sơ sài.
-            Cộng tác viên hết cảnh thức trắng đêm làm xong rồi bị khách im lặng quỵt tiền công.
+            Người học hết lo chuyển cọc xong bị chặn, nhận tài liệu hướng dẫn sơ sài.
+            Cố vấn học thuật hết cảnh thức đêm soạn hướng dẫn chi tiết xong rồi bị im lặng quỵt thù lao.
           </p>
         </div>
 

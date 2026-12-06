@@ -45,7 +45,7 @@ export default async function OrderWorkspacePage({
               Không thể mở phòng làm việc #{cleanCode}
             </h1>
             <p className="mt-1.5 text-sm text-slate-600">
-              Bài đăng không tồn tại hoặc tài khoản {user.displayAlias} không phải người gửi bài / người nhận làm bài này.
+              Yêu cầu không tồn tại hoặc tài khoản {user.displayAlias} không phải người đặt yêu cầu / cố vấn phụ trách đơn này.
             </p>
             <div className="mt-5">
               <Link

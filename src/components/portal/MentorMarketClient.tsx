@@ -245,7 +245,7 @@ export function MentorMarketClient({
                         ? "Đơn do chính bạn đăng"
                         : claimingCode === o.orderCode
                           ? "Đang đặt cọc & mở phòng..."
-                          : `Đặt cọc & Nhận làm bài này`}
+                          : `Đặt cọc & Nhận hướng dẫn chi tiết`}
                     </button>
 
                     {!hasEnoughBalance && isVerified && !o.isOwnOrder && (

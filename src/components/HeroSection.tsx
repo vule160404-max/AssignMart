@@ -35,22 +35,22 @@ export function HeroSection() {
           </div>
 
           <h1>
-            Chợ Assignment <span className="serif-voice">khóa cọc hai đầu.</span>
+            Định hướng phương pháp <span className="serif-voice">&amp; hướng dẫn chi tiết.</span>
           </h1>
           <p className="hero-lead">
-            Khách gửi tiền sàn giữ, đọc ưng bài mới trả. Người nhận đặt cọc 15%
-            giữ chữ tín, trễ hẹn đền ngay cho khách.
+            Người học gửi ngân sách sàn giữ, kiểm tra kỹ bản hướng dẫn mới trả. Cố vấn đặt cọc 15%
+            cam kết đúng hẹn, trễ hạn đền ngay cho người học.
           </p>
 
           <div className="hero-btns">
-            <Link className="btn btn-primary" href="/login?vai-tro=khach">
-              Đăng bài tìm người làm
+            <Link className="btn btn-primary" href="/login">
+              Đăng yêu cầu định hướng
             </Link>
             <Link
               className="btn btn-secondary"
-              href="/login?vai-tro=nguoi-lam"
+              href="/mentor/kyc"
             >
-              Nhận bài kiếm thu nhập
+              Đăng ký Cố vấn hướng dẫn
             </Link>
           </div>
 

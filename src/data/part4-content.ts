@@ -47,7 +47,7 @@ export const PROCESS_SCENARIOS: readonly ProcessScenario[] = [
           "Tải bản gốc sạch sẽ, sàn chuyển thù lao và hoàn đủ tiền cọc cho người làm.",
       },
     ],
-    calloutLead: "Bảo vệ quyền lợi người nhận làm bài:",
+    calloutLead: "Bảo vệ quyền lợi Cố vấn hướng dẫn chi tiết:",
     calloutBody:
       "Quá 72 giờ kể từ lúc nộp bài mà khách quên bấm xác nhận và không có yêu cầu sửa lại, hệ thống tự động quyết toán đủ tiền công và hoàn cọc.",
   },
@@ -187,7 +187,7 @@ export interface RolePricingCard {
 export const PRICING_CARDS: readonly [RolePricingCard, RolePricingCard] = [
   {
     id: "buyer",
-    roleTitle: "Người đi thuê bài",
+    roleTitle: "Người học cần định hướng phương pháp",
     anonymousCode: "#K-xxxx",
     feeHeadline: "Phí dịch vụ: 0đ",
     feeSubnote: "Miễn phí đăng bài & giữ tiền",
@@ -214,7 +214,7 @@ export const PRICING_CARDS: readonly [RolePricingCard, RolePricingCard] = [
   },
   {
     id: "worker",
-    roleTitle: "Người nhận làm bài",
+    roleTitle: "Cố vấn hướng dẫn chi tiết",
     anonymousCode: "#M-xxxx",
     feeHeadline: "Nhận 80% thù lao + Hoàn 100% cọc",
     feeSubnote: "Phí vận hành sàn 20% chỉ thu khi giao dịch thành công",

@@ -31,7 +31,7 @@ export default function SoiBaiDauMoPage() {
             <h2>Vì sao rèm dấu mờ vừa chống bài ẩu vừa chống tải trộm?</h2>
             <p>
               Cơ chế xem trước hai lớp giải quyết dứt điểm nỗi sợ lớn nhất của cả
-              người đi thuê bài lẫn người thức đêm làm bài.
+              người học tìm định hướng phương pháp lẫn cố vấn soạn hướng dẫn chi tiết.
             </p>
           </div>
 

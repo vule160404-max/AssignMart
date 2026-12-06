@@ -34,10 +34,10 @@ export function RoyalCtaBanner() {
                 <V4Icon name="arrow-right" className="v4-btn-arrow" />
               </Link>
               <Link
-                href="/login?vai-tro=nguoi-lam"
+                href="/mentor/kyc"
                 className="v4-btn-banner-ghost"
               >
-                <span>Nhận bài làm chuyên gia</span>
+                <span>Trở thành Cố vấn hướng dẫn</span>
               </Link>
             </div>
           </div>

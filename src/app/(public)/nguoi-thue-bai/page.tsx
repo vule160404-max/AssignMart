@@ -3,9 +3,9 @@ import Link from "next/link";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
 export const metadata: Metadata = {
-  title: "Giải pháp cho Khách hàng đặt bài (Phí 0đ)",
+  title: "Giải pháp cho Người học đặt định hướng phương pháp (Phí 0đ)",
   description:
-    "AssignMart giải quyết dứt điểm 3 nỗi lo của khách đặt bài: chuyển tiền xong bị bùng, nhận bài chép AI sơ sài và lộ thông tin cá nhân.",
+    "AssignMart giải quyết dứt điểm 3 nỗi lo khi tìm định hướng phương pháp và hướng dẫn chi tiết: chuyển tiền xong bị bùng, nhận tài liệu sơ sài và lộ thông tin cá nhân.",
   alternates: {
     canonical: "/nguoi-thue-bai",
   },
@@ -14,10 +14,10 @@ export const metadata: Metadata = {
 export default function NguoiThueBaiPage() {
   return (
     <SharedSubpageShell
-      eyebrow="Giải pháp cho Khách hàng đặt bài (#K-xxxx)"
+      eyebrow="Giải pháp cho Người học tìm định hướng phương pháp (#K-xxxx)"
       title="Hết lo mất cọc, lộ thông tin"
-      accentTitle="xem kỹ bản thảo mới trả tiền."
-      description="Khi thuê làm bài tự phát trên nhóm chat, khách hàng thường gặp cảnh chuyển cọc xong bị chặn, nhận bài sơ sài sát giờ nộp hoặc bị lộ tên trường. AssignMart loại bỏ cả 3 rủi ro đó với phí đặt bài 0đ."
+      accentTitle="xem kỹ bản hướng dẫn mới trả tiền."
+      description="Khi tìm định hướng phương pháp hay hướng dẫn chi tiết tự phát trên nhóm chat, người học thường gặp cảnh chuyển cọc xong bị chặn, nhận tài liệu sơ sài sát giờ nộp hoặc bị lộ tên trường. AssignMart loại bỏ cả 3 rủi ro đó với phí đặt yêu cầu 0đ."
       ctaLabel="Đăng bài miễn phí ngay"
       ctaHref="/client/orders/new"
       secondaryCtaLabel="Xem sảnh đơn mẫu"
@@ -55,7 +55,7 @@ export default function NguoiThueBaiPage() {
             <article className="subpage-card">
               <div>
                 <span className="subpage-step-badge mono">Vấn đề 02</span>
-                <h3>Sợ nhận bài làm sơ sài, sai yêu cầu hoặc chép AI</h3>
+                <h3>Sợ nhận bản hướng dẫn sơ sài, sai phương pháp hoặc chép AI</h3>
                 <p>
                   <strong>Cách sàn giải quyết:</strong> Cộng tác viên nộp bản xem
                   trước có dấu mờ ngay trên web. Bạn có trọn 72 giờ đọc kiểm tra từng
@@ -95,8 +95,8 @@ export default function NguoiThueBaiPage() {
             <div className="subpage-callout-copy">
               <strong>Đăng bài đầu tiên chỉ mất chưa đầy 60 giây</strong>
               <p>
-                Đăng nhập 1 chạm bằng Google, chọn vai trò Khách hàng đặt bài và
-                theo dõi toàn bộ tiến độ mốc 50% – 80% ngay trên web lẫn Telegram.
+                Đăng nhập 1 chạm bằng Google, đặt Username định danh duy nhất và
+                theo dõi toàn bộ tiến độ định hướng phương pháp mốc 50% – 80% ngay trên web lẫn Telegram.
               </p>
             </div>
             <Link className="btn btn-primary" href="/login">

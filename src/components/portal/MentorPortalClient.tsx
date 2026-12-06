@@ -162,7 +162,7 @@ export function MentorPortalClient({
           <div className="subpage-callout-copy text-xs text-amber-950">
             <strong>Tài khoản đang ở trạng thái {verLabel}</strong>
             <p>
-              Bạn chỉ có thể đặt cọc và nhận làm bài sau khi Quản trị viên duyệt xong bằng cấp.
+              Bạn chỉ có thể đặt cọc và nhận hướng dẫn chi tiết sau khi Quản trị viên duyệt xong hồ sơ Cộng tác viên.
             </p>
           </div>
           <Link

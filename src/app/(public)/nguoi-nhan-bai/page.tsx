@@ -3,9 +3,9 @@ import Link from "next/link";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
 export const metadata: Metadata = {
-  title: "Giải pháp cho Cộng tác viên / Cố vấn học tập (#M-xxxx)",
+  title: "Giải pháp cho Cộng tác viên định hướng phương pháp & hướng dẫn chi tiết",
   description:
-    "AssignMart giải quyết nỗi lo lớn nhất của cộng tác viên nhận bài: 100% đơn đã giữ sẵn đủ tiền thật, bản xem trước dấu mờ chống chép trộm và tự giải ngân sau 72 giờ.",
+    "AssignMart giải quyết nỗi lo lớn nhất của cố vấn học thuật: 100% yêu cầu đã giữ sẵn đủ ngân sách thật, bản hướng dẫn đóng dấu mờ chống sao chép và tự giải ngân sau 72 giờ.",
   alternates: {
     canonical: "/nguoi-nhan-bai",
   },
@@ -14,10 +14,10 @@ export const metadata: Metadata = {
 export default function NguoiNhanBaiPage() {
   return (
     <SharedSubpageShell
-      eyebrow="Giải pháp cho Cộng tác viên / Cố vấn học tập (#M-xxxx)"
-      title="Làm bài đúng chuyên môn,"
-      accentTitle="chắc chắn nhận đủ tiền công."
-      description="Chấm dứt cảnh thức đêm hoàn thành bài xong rồi bị khách chặn liên lạc, chê bai vô lý để quỵt công hoặc hẹn trả tiền mãi không thấy. Trên AssignMart, mọi đơn hàng đều đã có sẵn tiền thật tại sàn."
+      eyebrow="Giải pháp cho Cộng tác viên / Cố vấn học thuật (#M-xxxx)"
+      title="Hướng dẫn chi tiết đúng chuyên môn,"
+      accentTitle="chắc chắn nhận đủ thù lao."
+      description="Chấm dứt cảnh thức đêm soạn định hướng phương pháp và hướng dẫn chi tiết xong rồi bị chặn liên lạc, chê bai vô lý để quỵt công. Trên AssignMart, mọi yêu cầu mở nhận đều đã có sẵn ngân sách thật tại sàn."
       ctaLabel="Đăng nhập làm Cộng tác viên"
       ctaHref="/login"
       secondaryCtaLabel="Xem sảnh đơn mẫu"
@@ -38,7 +38,7 @@ export default function NguoiNhanBaiPage() {
             <article className="subpage-card subpage-card-featured">
               <div>
                 <span className="subpage-step-badge mono">Vấn đề 01</span>
-                <h3>Sợ nhận bài làm xong nhưng khách không trả tiền</h3>
+                <h3>Sợ soạn hướng dẫn chi tiết xong nhưng người học không trả thù lao</h3>
                 <p>
                   <strong>Cách sàn giải quyết:</strong> Đơn chưa nạp đủ 100% ngân
                   sách không bao giờ được mở nhận. Khi bạn nhận đơn, toàn bộ tiền
@@ -93,8 +93,9 @@ export default function NguoiNhanBaiPage() {
             <div className="subpage-callout-copy">
               <strong>Đăng ký làm Cộng tác viên / Cố vấn học tập ngay hôm nay</strong>
               <p>
-                Đăng nhập Google, chọn vai trò Cộng tác viên và gửi bằng cấp xác
-                minh để nhận đơn từ bài tập lẻ 200.000đ đến đồ án, SPSS, luận văn.
+                Đăng nhập Google, đặt Username rồi gửi hồ sơ xét duyệt Cộng tác
+                viên để nhận các yêu cầu định hướng phương pháp &amp; hướng dẫn
+                chi tiết từ 200.000đ đến SPSS, Stata, đồ án chuyên sâu.
               </p>
             </div>
             <Link className="btn btn-primary" href="/login">

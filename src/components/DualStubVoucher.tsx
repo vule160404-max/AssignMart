@@ -74,7 +74,7 @@ export function DualStubVoucher() {
             type="button"
             onClick={() => setRole("buyer")}
           >
-            Tôi đi thuê bài
+            Tôi cần định hướng phương pháp
           </button>
           <button
             className={`seg-tab${role === "worker" ? " active" : ""}`}
@@ -84,7 +84,7 @@ export function DualStubVoucher() {
             type="button"
             onClick={() => setRole("worker")}
           >
-            Tôi nhận làm bài
+            Tôi nhận hướng dẫn chi tiết
           </button>
         </div>
 

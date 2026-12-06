@@ -60,9 +60,10 @@ const EXTRA_FAQ_GROUPS = [
       },
       {
         id: "both-roles-one-account",
-        question: "Một tài khoản có thể vừa đặt bài môn này vừa nhận làm bài môn sở trường khác không?",
+        question:
+          "Một tài khoản có thể vừa đặt định hướng phương pháp môn này vừa nhận hướng dẫn chi tiết môn sở trường khác không?",
         answer:
-          "Có. Bên trong khu vực tài khoản sau khi đăng nhập, bạn có thể chuyển đổi linh hoạt giữa vai trò khách đặt bài (#K-xxxx) và chuyên gia nhận đơn (#M-xxxx) trên cùng một số dư ví minh bạch.",
+          "Có. AssignMart dùng cơ chế Tài khoản Thành viên Hợp nhất: trên cùng một tài khoản và một ví tiền, bạn có thể đăng yêu cầu tìm cố vấn bất cứ lúc nào và sau khi hoàn tất xét duyệt Cộng tác viên sẽ mở thêm quyền nhận hướng dẫn chi tiết các môn đúng sở trường của bạn.",
       },
     ],
   },

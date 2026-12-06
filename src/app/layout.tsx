@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     template: `%s | ${BRAND_CONFIG.name}`,
   },
   description:
-    "Chợ Assignment khóa cọc hai đầu nhận bài từ 200k (200.000đ). Khách gửi tiền sàn giữ, đọc ưng bài mới trả. Người nhận đặt cọc 15% giữ chữ tín, trễ hẹn đền ngay cho khách.",
+    "Nền tảng định hướng phương pháp & hướng dẫn chi tiết học thuật khóa cọc hai đầu từ 200k (200.000đ). Người học gửi tiền sàn giữ, kiểm tra kỹ tài liệu hướng dẫn mới trả. Cố vấn đặt cọc 15% cam kết đúng hẹn.",
   alternates: {
     canonical: "/",
   },
@@ -62,7 +62,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${BRAND_CONFIG.name}: ${BRAND_CONFIG.tagline}`,
     description:
-      "Chợ Assignment khóa cọc 2 đầu nhận bài từ 200k. Đọc bản xem trước ưng ý mới mở khóa trả tiền, bảo mật ẩn danh #K-xxxx và #M-xxxx.",
+      "Định hướng phương pháp & hướng dẫn chi tiết học thuật từ 200k với cơ chế khóa cọc 2 đầu: xem bản hướng dẫn đóng dấu mờ đạt yêu cầu mới mở khóa trả tiền, bảo mật ẩn danh #K-xxxx và #M-xxxx.",
   },
   robots: {
     index: true,

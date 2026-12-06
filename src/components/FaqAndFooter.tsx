@@ -120,8 +120,7 @@ export function FaqAndFooter() {
                 <AssignMartLogo size={24} withWordmark />
               </a>
               <p className="footer-brand-desc">
-                Chợ Assignment khóa cọc hai đầu · Bảo vệ tiền bài của khách thuê
-                và công sức của người nhận làm qua mã định danh ẩn danh.
+                Nền tảng định hướng phương pháp &amp; hướng dẫn chi tiết khóa cọc hai đầu · Bảo vệ ngân sách của người học và công sức của cố vấn qua mã định danh ẩn danh.
               </p>
             </div>
 
