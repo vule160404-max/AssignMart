@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { Navbar } from "@/components/forum/Navbar";
 import { Footer } from "@/components/forum/Footer";
+import { PageTransitionShell } from "@/components/portal/PageTransitionShell";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export default async function AdminPortalLayout({
       <Navbar initialUser={user} />
       <main id="main-content" className="flex-1">
         {allowed ? (
-          children
+          <PageTransitionShell userId={user.id}>{children}</PageTransitionShell>
         ) : (
           <div className="wrap py-14">
           <div className="mx-auto max-w-lg rounded-[20px] border border-[#DCE5FA] bg-white p-8 text-center shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]">

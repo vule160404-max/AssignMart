@@ -200,16 +200,25 @@ describe("Items 1–4 Feature Suite (Brief Upload, Telegram Reminder Cron, Open-
         })
       ).rejects.toThrow();
 
-      // Fund & publish order -> verified mentor CAN preview PROMPT_ATTACHMENT, pending mentor CANNOT (403)
+      // Fund & publish order -> PROMPT_ATTACHMENT stays strictly private BEFORE claim:
+      // Client owner CAN download, while unassigned verified mentor & pending mentor are BOTH blocked (403)
       await fundOrderFromWallet({ orderId: draft.id, clientId: client.id });
       await approveOrderForForum({ orderId: draft.id });
 
-      const previewStream = await streamProtectedOrderFile({
+      const ownerBriefStream = await streamProtectedOrderFile({
         orderCode: draft.orderCode,
         fileId: uploadedBrief.id,
-        requesterId: verifiedMentor.id,
+        requesterId: client.id,
       });
-      expect(previewStream.byteSize).toBeGreaterThan(0);
+      expect(ownerBriefStream.byteSize).toBeGreaterThan(0);
+
+      await expect(
+        streamProtectedOrderFile({
+          orderCode: draft.orderCode,
+          fileId: uploadedBrief.id,
+          requesterId: verifiedMentor.id,
+        })
+      ).rejects.toMatchObject({ statusCode: 403 });
 
       await expect(
         streamProtectedOrderFile({
@@ -219,11 +228,28 @@ describe("Items 1–4 Feature Suite (Brief Upload, Telegram Reminder Cron, Open-
         })
       ).rejects.toMatchObject({ statusCode: 403 });
 
-      // Mentor claims order -> Client edit MUST now be blocked (409)
+      // Mentor claims order -> Assigned verified mentor NOW unlocks PROMPT_ATTACHMENT,
+      // while pending/unassigned mentor stays blocked (403) and Client edit is blocked (409)
       await claimOrderAsMentor({
         orderId: draft.id,
         mentorId: verifiedMentor.id,
       });
+
+      const assignedBriefStream = await streamProtectedOrderFile({
+        orderCode: draft.orderCode,
+        fileId: uploadedBrief.id,
+        requesterId: verifiedMentor.id,
+      });
+      expect(assignedBriefStream.byteSize).toBeGreaterThan(0);
+
+      await expect(
+        streamProtectedOrderFile({
+          orderCode: draft.orderCode,
+          fileId: uploadedBrief.id,
+          requesterId: pendingMentor.id,
+        })
+      ).rejects.toMatchObject({ statusCode: 403 });
+
       await expect(
         updateOpenOrderByClient({
           orderCode: draft.orderCode,

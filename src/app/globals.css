@@ -4028,9 +4028,30 @@ section[id],
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
+@keyframes page-enter-glide {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes modal-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modal-dialog-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.965); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
 @keyframes popover-pop-in {
   from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.96); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes route-progress-glide {
+  0% { transform: translate3d(-100%, 0, 0); }
+  60% { transform: translate3d(-22%, 0, 0); }
+  100% { transform: translate3d(-6%, 0, 0); }
 }
 
 @keyframes marquee-x {
@@ -4060,11 +4081,35 @@ section[id],
 }
 
 .animate-panel-swap {
-  animation: panel-crossfade 190ms var(--ease-out) both;
+  animation: panel-crossfade 210ms var(--ease-out) both;
+}
+
+.am-page-enter {
+  animation: page-enter-glide 230ms var(--ease-out) both;
+}
+
+.am-modal-backdrop {
+  animation: modal-backdrop-in 180ms var(--ease-out) both;
+}
+
+.am-modal-dialog {
+  animation: modal-dialog-in 210ms var(--ease-out) both;
 }
 
 .am-popover-enter {
   animation: popover-pop-in 160ms var(--ease-out) both;
+}
+
+.am-tab-slider {
+  transition:
+    transform 230ms var(--ease-out),
+    width 230ms var(--ease-out),
+    opacity 160ms ease;
+  will-change: transform, width;
+}
+
+.am-route-progress {
+  animation: route-progress-glide 1.8s var(--ease-out) forwards;
 }
 
 .marquee-track {
@@ -4098,11 +4143,29 @@ section[id],
   transform: translate3d(0, 0, 0);
 }
 
+html[data-reduced-motion="true"] .animate-panel-swap,
+html[data-reduced-motion="true"] .am-page-enter,
+html[data-reduced-motion="true"] .am-modal-dialog,
+html[data-reduced-motion="true"] .am-popover-enter {
+  animation: fade-only-in 130ms ease-out both !important;
+  transform: none !important;
+}
+
+html[data-reduced-motion="true"] .am-tab-slider {
+  transition: opacity 120ms ease !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-panel-swap,
+  .am-page-enter,
+  .am-modal-dialog,
   .am-popover-enter {
     animation: fade-only-in 140ms ease-out both !important;
     transform: none !important;
+  }
+
+  .am-tab-slider {
+    transition: opacity 120ms ease !important;
   }
 
   .animate-hero-lead,

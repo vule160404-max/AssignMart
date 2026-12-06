@@ -22,6 +22,7 @@ import {
   ORDER_STATUS_META,
 } from "./formatters";
 import { PortalPage } from "./PortalHero";
+import { SlidingTabBar } from "./SlidingTabBar";
 
 export interface TrackedOrderLedgerItem {
   id: string;
@@ -280,38 +281,16 @@ export function OrderTrackingClient({
           )}
         </div>
 
-        <div
-          className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
-          role="tablist"
-          aria-label="Lọc trạng thái đơn hàng"
-        >
-          {FILTER_TABS.map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(t.key)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
-                  active
-                    ? "bg-[#1D4ED8] text-white shadow-[0_2px_0_#1532B5]"
-                    : "border border-[#DCE5FA] bg-[#FAFBFD] text-slate-700 hover:bg-[#F3F7FE]"
-                }`}
-              >
-                <span>{t.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                    active ? "bg-white/20 text-white" : "bg-white text-slate-600"
-                  }`}
-                >
-                  {counts[t.key]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <SlidingTabBar
+          items={FILTER_TABS.map((t) => ({
+            key: t.key,
+            label: t.label,
+            badge: counts[t.key],
+          }))}
+          activeKey={activeTab}
+          onSelect={setActiveTab}
+          ariaLabel="Lọc trạng thái đơn hàng"
+        />
       </div>
 
       {/* Animated Order Tracking List */}

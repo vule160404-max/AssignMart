@@ -38,6 +38,7 @@ import {
   TIER_LABELS,
 } from "./formatters";
 import { IconCushion, PortalPage } from "./PortalHero";
+import { SlidingTabBar } from "./SlidingTabBar";
 import { NapasBankPicker } from "./NapasBankPicker";
 import { SeasonCalculatorPanel } from "./SeasonCalculatorPanel";
 
@@ -984,42 +985,19 @@ export function AdminCommandClient() {
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
-        {tabs.map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              style={active ? { color: "#ffffff" } : undefined}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-[border-color,color,transform] duration-150 active:scale-[0.98] ${
-                active
-                  ? "border-[#2447E5] bg-[#2447E5] !text-white shadow-[0_2px_0_#1532B5]"
-                  : "border-[#DCE5FA] bg-white text-slate-700 hover:border-[#2447E5]/40 hover:bg-[#F3F7FE]"
-              }`}
-            >
-              <span style={active ? { color: "#ffffff" } : undefined}>
-                {tab.label}
-              </span>
-              {tab.badge > 0 && (
-                <span
-                  className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
-                    active
-                      ? "bg-white/20 text-white"
-                      : tab.key === "dlp" || tab.key === "disputes"
-                        ? "bg-rose-50 text-rose-700"
-                        : "bg-indigo-50 text-[#2447E5]"
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Tabs with Smooth Sliding Indicator */}
+      <SlidingTabBar
+        items={tabs.map((tab) => ({
+          key: tab.key,
+          label: tab.label,
+          badge: tab.badge,
+          badgeTone:
+            tab.key === "dlp" || tab.key === "disputes" ? "danger" : "default",
+        }))}
+        activeKey={activeTab}
+        onSelect={setActiveTab}
+        ariaLabel="Điều hướng quản trị AssignMart"
+      />
 
       {feedback && (
         <div

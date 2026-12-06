@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import {
   Banknote,
@@ -14,6 +13,7 @@ import {
 import type { UserBankAccountDto } from "@/lib/auth";
 import { formatVndClient } from "./formatters";
 import { IconCushion } from "./PortalHero";
+import { openSettingsModal } from "./PageTransitionShell";
 
 export function QuickPinWithdrawCard({
   availableBalance,
@@ -106,10 +106,14 @@ export function QuickPinWithdrawCard({
           .
         </p>
         <div>
-          <Link href="/settings?tab=withdraw" className="v4-btn-solid v4-btn-sm">
+          <button
+            type="button"
+            onClick={() => openSettingsModal("bank")}
+            className="v4-btn-solid v4-btn-sm cursor-pointer"
+          >
             <span>Thiết lập ngân hàng &amp; Mã PIN 6 số</span>
             <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          </button>
         </div>
       </div>
     );
@@ -124,12 +128,13 @@ export function QuickPinWithdrawCard({
           </IconCushion>
           <span>Rút tiền nhanh bằng mã PIN</span>
         </div>
-        <Link
-          href="/settings?tab=withdraw"
-          className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+        <button
+          type="button"
+          onClick={() => openSettingsModal("withdraw")}
+          className="cursor-pointer text-xs font-semibold text-[#1D4ED8] hover:underline"
         >
           Xem lịch sử rút &amp; quản lý →
-        </Link>
+        </button>
       </div>
 
       {feedback && (

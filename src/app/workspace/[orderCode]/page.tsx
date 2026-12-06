@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getMaskedWorkspaceOrder } from "@/modules/orders/dto-mapper";
 import { getOrderChatMessages } from "@/modules/chat/chat.service";
 import { WorkspaceClient } from "@/components/portal/WorkspaceClient";
+import { PageTransitionShell } from "@/components/portal/PageTransitionShell";
 
 export const dynamic = "force-dynamic";
 
@@ -82,11 +83,13 @@ export default async function OrderWorkspacePage({
     <div className="site-shell flex min-h-screen flex-col">
       <Navbar initialUser={user} />
       <main id="main-content" className="flex-1">
-        <WorkspaceClient
-          initialOrder={order}
-          initialThread={thread}
-          backHref={backHref}
-        />
+        <PageTransitionShell userId={user.id}>
+          <WorkspaceClient
+            initialOrder={order}
+            initialThread={thread}
+            backHref={backHref}
+          />
+        </PageTransitionShell>
       </main>
       <Footer />
     </div>

@@ -26,6 +26,7 @@ import {
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
+import { openSettingsModal } from "./PageTransitionShell";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
 import type { UserBankAccountDto } from "@/lib/auth";
 
@@ -139,9 +140,13 @@ export function MentorPortalClient({
         description: `${TIER_LABELS[profile?.tier ?? "TIER_1_NOVICE"]} • Điểm uy tín ${profile?.reputationScore ?? 100} • Giao đúng hẹn ${profile?.onTimeRate ?? 100}%`,
         actions: (
           <>
-            <Link href="/settings?tab=withdraw" className="v4-btn-outline v4-btn-sm">
+            <button
+              type="button"
+              onClick={() => openSettingsModal("withdraw")}
+              className="v4-btn-outline v4-btn-sm cursor-pointer"
+            >
               <Settings className="h-4 w-4" /> Cài đặt &amp; Rút tiền
-            </Link>
+            </button>
             <Link href="/mentor/kyc" className="v4-btn-outline v4-btn-sm">
               <FileBadge2 className="h-4 w-4" /> Nộp bằng cấp
             </Link>

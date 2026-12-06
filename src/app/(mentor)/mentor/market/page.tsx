@@ -31,12 +31,7 @@ export default async function MentorMarketPage() {
       client: { select: { publicCode: true } },
       files: {
         where: { fileStage: "PROMPT_ATTACHMENT" },
-        select: {
-          id: true,
-          sanitizedFilename: true,
-          byteSize: true,
-        },
-        orderBy: { createdAt: "asc" },
+        select: { id: true },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -51,7 +46,7 @@ export default async function MentorMarketPage() {
       title: o.title,
       publicSummary: o.publicSummary,
       privateInstructions: isVerified ? o.privateInstructions : null,
-      promptFiles: isVerified ? o.files : [],
+      promptFilesCount: o.files.length,
       categoryName: o.category.name,
       academicLevel: o.academicLevel,
       clientAlias: `Khách hàng #${o.client.publicCode}`,

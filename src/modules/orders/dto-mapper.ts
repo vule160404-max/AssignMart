@@ -314,8 +314,8 @@ export function toPublicOrderDetailDto(
     canOpenWorkspace,
     canClaimAsMentor,
     privateInstructionsPreviewNote: canSeePrivateInstructions
-      ? "Đã xác thực quyền xem đề bài chi tiết."
-      : "Nội dung đề bài gốc & tệp dữ liệu đính kèm chỉ mở cho Chuyên gia đã xác thực bằng cấp (VERIFIED) nhằm chống sao chép đề tài.",
+      ? "Đã xác thực quyền xem mô tả chi tiết (tệp tài liệu đính kèm chỉ mở khóa sau khi Cộng tác viên được duyệt đặt cọc nhận đơn)."
+      : "Nội dung đề bài gốc & tệp dữ liệu đính kèm được bảo mật, chỉ mở khóa khi Cộng tác viên đã được duyệt bằng cấp nhận đơn này.",
     ...(canSeePrivateInstructions
       ? { privateInstructions: order.privateInstructions }
       : {}),

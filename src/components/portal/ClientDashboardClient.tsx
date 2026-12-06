@@ -28,6 +28,7 @@ import {
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
+import { openSettingsModal } from "./PageTransitionShell";
 import type { UserBankAccountDto } from "@/lib/auth";
 
 export interface ClientOrderRow {
@@ -253,12 +254,13 @@ export function ClientDashboardClient({
             >
               <RefreshCw className="h-3.5 w-3.5" /> Làm mới
             </button>
-            <Link
-              href="/settings?tab=withdraw"
-              className="v4-btn-outline v4-btn-sm"
+            <button
+              type="button"
+              onClick={() => openSettingsModal("withdraw")}
+              className="v4-btn-outline v4-btn-sm cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5" /> Cài đặt &amp; Rút tiền
-            </Link>
+            </button>
             <Link href="/client/orders/new" className="v4-btn-solid">
               <PlusCircle className="h-4 w-4" /> Đăng bài mới
             </Link>

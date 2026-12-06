@@ -269,20 +269,17 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
     { href: "/client", label: "Đơn của tôi", matchExact: true },
     { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
-    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
   ],
   MENTOR: [
     { href: "/mentor", label: "Bàn làm việc", matchExact: true },
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
     { href: "/mentor/kyc", label: "Bằng cấp", matchExact: true },
-    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
   ],
   ADMIN: [
     { href: "/admin", label: "Điều hành sàn", matchExact: true },
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
-    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
   ],
 };
 

@@ -4,6 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { Navbar } from "@/components/forum/Navbar";
 import { Footer } from "@/components/forum/Footer";
 import { TelegramPromptModal } from "@/components/portal/TelegramPromptModal";
+import { PageTransitionShell } from "@/components/portal/PageTransitionShell";
 import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function ClientPortalLayout({
         {allowed ? (
           <>
             <TelegramPromptModal user={user} />
-            {children}
+            <PageTransitionShell userId={user.id}>{children}</PageTransitionShell>
           </>
         ) : (
           <div className="wrap py-14">

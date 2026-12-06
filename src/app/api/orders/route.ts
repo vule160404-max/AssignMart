@@ -125,13 +125,7 @@ export async function GET(request: Request) {
           client: { select: { publicCode: true } },
           files: {
             where: { fileStage: "PROMPT_ATTACHMENT" },
-            select: {
-              id: true,
-              sanitizedFilename: true,
-              byteSize: true,
-              mimeType: true,
-            },
-            orderBy: { createdAt: "asc" },
+            select: { id: true },
           },
         },
         orderBy: { createdAt: "desc" },
@@ -153,7 +147,7 @@ export async function GET(request: Request) {
             title: o.title,
             publicSummary: o.publicSummary,
             privateInstructions: isVerified ? o.privateInstructions : null,
-            promptFiles: isVerified ? o.files : [],
+            promptFilesCount: o.files.length,
             categoryName: o.category.name,
             categorySlug: o.category.slug,
             academicLevel: o.academicLevel,

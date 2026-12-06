@@ -978,31 +978,43 @@ export async function streamProtectedOrderFile(params: {
   const isMentor = Boolean(
     (order.mentorId && order.mentorId === user.id) || isInHouseMentor
   );
-  const isAdmin = user.role === "ADMIN";
-  const isVerifiedMarketMentorPreview = Boolean(
-    user.status === "ACTIVE" &&
-      user.role === "MENTOR" &&
-      user.mentorProfile?.verificationStatus === "VERIFIED" &&
-      order.status === "PUBLISHED_OPEN" &&
-      file.fileStage === "PROMPT_ATTACHMENT"
+  const isAssignedVerifiedMentor = Boolean(
+    isInHouseMentor ||
+      (order.mentorId &&
+        order.mentorId === user.id &&
+        user.status === "ACTIVE" &&
+        user.mentorProfile?.verificationStatus === "VERIFIED")
   );
+  const isAdmin = user.role === "ADMIN";
 
-  if (!isClient && !isMentor && !isAdmin && !isVerifiedMarketMentorPreview) {
+  if (!isClient && !isMentor && !isAdmin) {
     throw new ChatAccessError(
-      "Bạn không phải thành viên tham gia phòng làm việc của đơn hàng này.",
+      file.fileStage === "PROMPT_ATTACHMENT"
+        ? "Tài liệu khách đính kèm không hiển thị công khai và chỉ mở khóa khi Cộng tác viên đã được duyệt nhận đơn này."
+        : "Bạn không phải thành viên tham gia phòng làm việc của đơn hàng này.",
       403
     );
   }
 
-  const allowed =
-    isVerifiedMarketMentorPreview ||
-    canViewerDownloadFile({
-      file,
-      orderStatus: order.status,
-      isClient,
-      isMentor,
-      isAdmin,
-    });
+  if (
+    file.fileStage === "PROMPT_ATTACHMENT" &&
+    !isClient &&
+    !isAdmin &&
+    !isAssignedVerifiedMentor
+  ) {
+    throw new ChatAccessError(
+      "Tài liệu khách đính kèm chỉ được mở cho Cộng tác viên đã được duyệt bằng cấp và đã nhận đơn hàng này.",
+      403
+    );
+  }
+
+  const allowed = canViewerDownloadFile({
+    file,
+    orderStatus: order.status,
+    isClient,
+    isMentor,
+    isAdmin,
+  });
 
   if (!allowed) {
     throw new ChatAccessError(
