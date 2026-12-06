@@ -85,13 +85,10 @@ export function verifyTelegramWebhookSecretHeader(
   headerToken: string | null
 ): boolean {
   if (!botToken || !headerToken) return false;
-  const expected = computeTelegramWebhookSecret(botToken);
-  const actual = headerToken.trim();
-  if (expected.length !== actual.length) return false;
-  return crypto.timingSafeEqual(
-    Buffer.from(expected, "utf8"),
-    Buffer.from(actual, "utf8")
-  );
+  const expectedBuf = Buffer.from(computeTelegramWebhookSecret(botToken), "utf8");
+  const actualBuf = Buffer.from(headerToken.trim(), "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
 export async function resolveTelegramBotUsername(
@@ -342,81 +339,93 @@ export async function handleInboundTelegramUpdate(update: unknown): Promise<{
   const tgUsername = from?.username?.trim() || null;
   const appBase = getAppBaseUrl();
 
-  // Step 1: User taps /start -> Bot asks them to type their web Username
-  if (/^\/start(?:\s|$)/i.test(rawText)) {
-    if (cfg.botToken) {
-      await sendDirectTelegramHtmlMessage({
-        botToken: cfg.botToken,
-        chatId: chatIdStr,
-        html: [
-          `<b>👋 AssignMart Bot</b>`,
-          `Nhập đúng <b>Username web</b> của bạn tại đây để bật thông báo đơn &amp; ví (VD: <code>minhkhoa98</code>).`,
-        ].join("\n"),
-        ctaLabel: "Mở AssignMart →",
-        ctaHref: `${appBase}/login`,
-      }).catch(() => undefined);
-    }
-    return { handled: true };
-  }
+  // Step 1: Secure single-use cryptographic deep-link token (/start am_tg_<hex> or pasted am_tg_<hex>)
+  // NEVER link by public web username, which would allow unauthenticated notification hijacking!
+  const startMatch = rawText.match(/^\/start(?:\s+(\S+))?/i);
+  const candidateToken = startMatch
+    ? (startMatch[1] ?? "").trim()
+    : /^am_tg_[a-f0-9]{16,64}$/i.test(rawText)
+      ? rawText.trim()
+      : "";
 
-  // Ignore other slash commands
-  if (rawText.startsWith("/")) {
+  if (!candidateToken) {
+    if (startMatch || !rawText.startsWith("/")) {
+      if (cfg.botToken) {
+        await sendDirectTelegramHtmlMessage({
+          botToken: cfg.botToken,
+          chatId: chatIdStr,
+          html: [
+            `<b>🔐 Liên kết bảo mật AssignMart Bot</b>`,
+            `Để bảo vệ tài khoản và số dư ví, vui lòng mở <b>Cài đặt → Thông báo Telegram</b> trên web AssignMart rồi bấm trực tiếp nút <b>Mở Telegram Bot</b> (hoặc quét mã QR liên kết riêng của bạn).`,
+          ].join("\n"),
+          ctaLabel: "Mở Cài đặt AssignMart →",
+          ctaHref: `${appBase}/settings`,
+        }).catch(() => undefined);
+      }
+      return { handled: true };
+    }
     return { handled: false };
   }
 
-  // Step 2: User types their web Username (accepts "minhkhoa98" or "@minhkhoa98")
-  const cleanedUsername = rawText.replace(/^@+/, "").trim().toLowerCase();
-  if (!/^[a-z0-9]{3,24}$/.test(cleanedUsername)) {
+  if (!/^am_tg_[a-f0-9]{16,64}$/i.test(candidateToken)) {
     if (cfg.botToken) {
       await sendDirectTelegramHtmlMessage({
         botToken: cfg.botToken,
         chatId: chatIdStr,
-        html: `<b>⚠️ Sai định dạng Username</b>\nChỉ gồm 3–24 ký tự <code>a-z, 0-9</code> viết liền, không dấu (VD: <code>minhkhoa98</code>).`,
+        html: `<b>⚠️ Mã liên kết không hợp lệ hoặc đã hết hạn</b>\nVui lòng bấm lại nút <b>Mở Telegram Bot</b> từ trang Cài đặt trên web AssignMart.`,
+        ctaLabel: "Mở Cài đặt AssignMart →",
+        ctaHref: `${appBase}/settings`,
       }).catch(() => undefined);
     }
     return { handled: true };
   }
 
-  const user = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { username: cleanedUsername },
-        { mentorProfile: { username: cleanedUsername } },
-      ],
-    },
+  const user = await prisma.user.findUnique({
+    where: { telegramLinkToken: candidateToken },
     select: {
       id: true,
       publicCode: true,
       username: true,
       role: true,
+      status: true,
       mentorProfile: { select: { username: true } },
     },
   });
 
-  if (!user) {
+  if (!user || user.status !== "ACTIVE") {
     if (cfg.botToken) {
       await sendDirectTelegramHtmlMessage({
         botToken: cfg.botToken,
         chatId: chatIdStr,
-        html: `<b>❌ Không thấy Username <code>@${escapeHtml(cleanedUsername)}</code></b>\nHãy đặt Username trên web trước rồi nhắn lại tại đây.`,
-        ctaLabel: "Đặt Username trên web →",
-        ctaHref: `${appBase}/login`,
+        html: `<b>❌ Mã liên kết đã hết hạn hoặc đã được sử dụng</b>\nVui lòng tải lại trang Cài đặt trên AssignMart để lấy đường dẫn kết nối mới.`,
+        ctaLabel: "Mở Cài đặt AssignMart →",
+        ctaHref: `${appBase}/settings`,
       }).catch(() => undefined);
     }
     return { handled: true };
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
+  // Atomically consume the single-use link token so replay is impossible
+  const consumed = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      telegramLinkToken: candidateToken,
+      status: "ACTIVE",
+    },
     data: {
-      username: user.username || cleanedUsername,
       telegramChatId: chatIdStr,
       telegramUsername: tgUsername,
       notifyTelegram: true,
+      telegramLinkToken: null,
     },
   });
 
-  const webUsername = user.username || user.mentorProfile?.username || cleanedUsername;
+  if (consumed.count === 0) {
+    return { handled: true };
+  }
+
+  const webUsername =
+    user.username || user.mentorProfile?.username || user.publicCode.replace(/^#+/, "");
   const roleName =
     user.role === "MENTOR"
       ? "Mentor"
@@ -869,6 +878,11 @@ export async function sendWithdrawalCreatedUserTelegram(params: {
   bankName: string;
   bankAccountNo: string;
 }) {
+  const digits = params.bankAccountNo.replace(/\s+/g, "");
+  const maskedAcc =
+    digits.length > 4
+      ? `${"*".repeat(Math.min(6, digits.length - 4))}${digits.slice(-4)}`
+      : "****";
   return sendUserOrderTelegramAlert({
     userId: params.userId,
     eventType: "WITHDRAWAL_CREATED_USER",
@@ -876,7 +890,7 @@ export async function sendWithdrawalCreatedUserTelegram(params: {
     heading: params.withdrawalCode,
     lines: [
       `• Số tiền: <b>${escapeHtml(formatVnd(params.amount))}</b>`,
-      `• Nhận về: <b>${escapeHtml(params.bankName)}</b> · <code>${escapeHtml(params.bankAccountNo)}</code>`,
+      `• Nhận về: <b>${escapeHtml(params.bankName)}</b> · <code>${escapeHtml(maskedAcc)}</code>`,
     ],
     ctaLabel: "Xem lệnh rút →",
     ctaPath: `/settings?tab=withdraw`,

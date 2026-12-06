@@ -20,6 +20,11 @@ import {
   validateWithdrawalPinFormat,
   verifyPassword,
 } from "@/lib/auth";
+import {
+  assertPinNotLocked,
+  clearPinFailures,
+  recordPinFailure,
+} from "@/lib/pin-rate-limit";
 
 export class AntiCheatBalanceError extends Error {
   public readonly statusCode: number = 409;
@@ -84,24 +89,37 @@ export async function withUserWalletLock<T>(
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
-  userWalletLocks.set(
-    userId,
-    prev.catch(() => undefined).then(() => current)
-  );
+  const chained = prev.catch(() => undefined).then(() => current);
+  userWalletLocks.set(userId, chained);
   await prev.catch(() => undefined);
   try {
     return await fn();
   } finally {
     release();
-    if (userWalletLocks.get(userId) === current) {
+    if (userWalletLocks.get(userId) === chained) {
       userWalletLocks.delete(userId);
     }
   }
 }
 
 function getWithdrawalHmacSecret(): string {
+  const dedicated = process.env.WITHDRAWAL_HMAC_SECRET?.trim();
+  if (dedicated && dedicated !== "assignmart-withdrawal-hmac-secret-2026") {
+    return dedicated;
+  }
+  const oauthSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  if (oauthSecret) {
+    return crypto
+      .createHmac("sha256", oauthSecret)
+      .update("assignmart:withdrawal-hmac:v2")
+      .digest("hex");
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "WITHDRAWAL_HMAC_SECRET (or GOOGLE_CLIENT_SECRET) must be configured in production."
+    );
+  }
   return (
-    process.env.WITHDRAWAL_HMAC_SECRET ||
     process.env.PAYMENT_WEBHOOK_SECRET ||
     "assignmart-withdrawal-hmac-secret-2026"
   );
@@ -145,7 +163,7 @@ export function verifyWithdrawalIntegrity(req: {
   integrityHmac?: string | null;
 }): boolean {
   if (!req.integrityHmac) {
-    return true;
+    return false;
   }
   const bank = findBank(req.bankCode || req.bankName);
   const expected = computeWithdrawalIntegrityHmac({
@@ -454,7 +472,7 @@ export async function createWithdrawalRequest(params: {
             bankAccountHolder: cleanHolder,
             status: "PENDING",
             integrityHmac,
-            reconciledBalanceBefore: reconciledAvailable,
+            reconciledBalanceBefore: Math.min(reconciledAvailable, 2_147_483_647),
           },
         });
 
@@ -615,10 +633,28 @@ export async function createPinnedWithdrawalRequest(params: {
     );
   }
 
+  try {
+    await assertPinNotLocked(user.id);
+  } catch (pinLockErr) {
+    throw new AuthError(
+      pinLockErr instanceof Error
+        ? pinLockErr.message
+        : "Tài khoản đang tạm khóa xác thực PIN.",
+      429
+    );
+  }
+
   const pinOk = await verifyPassword(pinRes.normalized, user.withdrawalPinHash);
   if (!pinOk) {
-    throw new AuthError("Mã PIN rút tiền 6 số không chính xác.", 403);
+    const fail = await recordPinFailure(user.id);
+    throw new AuthError(
+      fail.locked
+        ? "Bạn đã nhập sai mã PIN 5 lần liên tiếp. Rút tiền tạm khóa 15 phút để bảo vệ ví."
+        : `Mã PIN rút tiền 6 số không chính xác (còn ${fail.remainingAttempts} lần thử).`,
+      fail.locked ? 429 : 403
+    );
   }
+  await clearPinFailures(user.id);
 
   const targetAccount = params.bankAccountId?.trim()
     ? user.bankAccounts.find((acc) => acc.id === params.bankAccountId?.trim())

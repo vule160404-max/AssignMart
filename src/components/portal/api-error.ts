@@ -87,6 +87,8 @@ export function apiErrorResponse(err: unknown) {
     );
   }
 
-  const message = rawMessage || "Đã xảy ra lỗi hệ thống nội bộ.";
-  return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  return NextResponse.json(
+    { ok: false, error: "Đã xảy ra lỗi hệ thống nội bộ. Vui lòng thử lại sau." },
+    { status: 500 }
+  );
 }

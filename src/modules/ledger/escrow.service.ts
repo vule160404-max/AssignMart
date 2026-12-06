@@ -250,17 +250,24 @@ export async function refundClientOrderEscrow(
       );
     }
 
-    const [updatedWallet] = await Promise.all([
-      db.wallet.findUniqueOrThrow({
-        where: { id: wallet.id },
-      }),
-      db.order.update({
-        where: { id: order.id },
-        data: {
-          escrowLockedAmount: { decrement: amountBig },
-        },
-      }),
-    ]);
+    const orderUpdated = await db.order.updateMany({
+      where: {
+        id: order.id,
+        escrowLockedAmount: { gte: amountBig },
+      },
+      data: {
+        escrowLockedAmount: { decrement: amountBig },
+      },
+    });
+    if (orderUpdated.count === 0) {
+      throw new EscrowInvariantError(
+        "Đơn hàng không đủ số dư ký quỹ để hoàn trả hoặc đã được hoàn trước đó."
+      );
+    }
+
+    const updatedWallet = await db.wallet.findUniqueOrThrow({
+      where: { id: wallet.id },
+    });
 
     await db.ledgerEntry.create({
       data: {
@@ -389,10 +396,32 @@ export async function settleCompletedOrder(
       throw new EscrowInvariantError("Đơn hàng này đã được quyết toán trước đó.");
     }
 
-    const escrowBig =
-      order.escrowLockedAmount > 0n ? order.escrowLockedAmount : order.orderAmount;
+    const escrowBig = order.escrowLockedAmount;
     if (escrowBig <= 0n) {
-      throw new EscrowInvariantError("Không có tiền ký quỹ để quyết toán.");
+      throw new EscrowInvariantError("Không có tiền ký quỹ đang khóa để quyết toán.");
+    }
+
+    const now = new Date();
+
+    // Atomically claim the settlement transition FIRST so concurrent accept/cron calls can never double-settle
+    const claimedSettlement = await db.order.updateMany({
+      where: {
+        id: order.id,
+        status: { not: "SETTLED" },
+        escrowLockedAmount: { gte: escrowBig },
+      },
+      data: {
+        status: "SETTLED",
+        escrowLockedAmount: 0n,
+        mentorBondLocked: false,
+        acceptedAt: order.acceptedAt ?? now,
+        settledAt: now,
+      },
+    });
+    if (claimedSettlement.count === 0) {
+      throw new EscrowInvariantError(
+        "Đơn hàng này đã được quyết toán hoặc đang xử lý đồng thời."
+      );
     }
 
     const clientWallet = await ensureWallet(db, order.clientId);
@@ -411,8 +440,6 @@ export async function settleCompletedOrder(
         "Số dư ký quỹ đang khóa của Khách hàng không đủ để giải ngân quyết toán."
       );
     }
-
-    const now = new Date();
 
     // Calculate prior settled spend for Client loyalty cashback (Tier 2: +2%, Tier 3: +4%)
     const priorSettledAgg = await db.order.aggregate({
@@ -453,6 +480,7 @@ export async function settleCompletedOrder(
             amount: cashbackBig,
             balanceAfter: freshClientWallet.availableBalance + cashbackBig,
             referenceCode: order.orderCode,
+            idempotencyKey: `settle-cb:${order.id}`,
             note: `Hoàn tiền ưu đãi ${clientTier.badgeVi} (+${clientTier.cashbackBps / 100}%) đơn #${order.orderCode}`,
           },
         });
@@ -468,18 +496,8 @@ export async function settleCompletedOrder(
           amount: netInHouseBig,
           balanceAfter: 0n,
           referenceCode: order.orderCode,
+          idempotencyKey: `settle-inhouse:${order.id}`,
           note: `Thu nhập trọn gói từ đơn tự thực hiện #${order.orderCode}`,
-        },
-      });
-
-      await db.order.update({
-        where: { id: order.id },
-        data: {
-          status: "SETTLED",
-          escrowLockedAmount: 0n,
-          mentorBondLocked: false,
-          acceptedAt: order.acceptedAt ?? now,
-          settledAt: now,
         },
       });
 
@@ -535,6 +553,7 @@ export async function settleCompletedOrder(
           amount: bondReturnedBig,
           balanceAfter: balanceBefore + bondReturnedBig,
           referenceCode: order.orderCode,
+          idempotencyKey: `settle-bond:${order.id}`,
           note: `Hoàn lại 100% tiền cọc cam kết đúng hẹn đơn #${order.orderCode}`,
         },
       });
@@ -557,6 +576,7 @@ export async function settleCompletedOrder(
         amount: mentorPayoutBig,
         balanceAfter: balanceBefore + bondReturnedBig + mentorPayoutBig,
         referenceCode: order.orderCode,
+        idempotencyKey: `settle-pay:${order.id}`,
         note: `Trả tiền công hoàn thành bài (${100 - order.platformFeeBps / 100}%) đơn #${order.orderCode}`,
       },
     });
@@ -585,6 +605,7 @@ export async function settleCompletedOrder(
           amount: cashbackBig,
           balanceAfter: freshClientWallet.availableBalance + cashbackBig,
           referenceCode: order.orderCode,
+          idempotencyKey: `settle-cb:${order.id}`,
           note: `Hoàn tiền ưu đãi ${clientTier.badgeVi} (+${clientTier.cashbackBps / 100}%) đơn #${order.orderCode}`,
         },
       });
@@ -601,21 +622,11 @@ export async function settleCompletedOrder(
           amount: netPlatformFeeBig,
           balanceAfter: 0n,
           referenceCode: order.orderCode,
+          idempotencyKey: `settle-fee:${order.id}`,
           note: `Phí dịch vụ trung gian (${order.platformFeeBps / 100}%${cashbackBig > 0n ? ` trừ hoàn tiền ${clientTier.badgeVi}` : ""}) đơn #${order.orderCode}`,
         },
       });
     }
-
-    await db.order.update({
-      where: { id: order.id },
-      data: {
-        status: "SETTLED",
-        escrowLockedAmount: 0n,
-        mentorBondLocked: false,
-        acceptedAt: order.acceptedAt ?? now,
-        settledAt: now,
-      },
-    });
 
     return {
       orderCode: order.orderCode,
@@ -640,8 +651,13 @@ export async function slashMentorBond(
   tx?: Prisma.TransactionClient
 ) {
   const compBps = params.clientCompensationBps ?? 5000; // Default 50/50 split
-  if (!Number.isFinite(compBps) || compBps < 0 || compBps > 10000) {
-    throw new EscrowInvariantError("Tỷ lệ đền bù phải nằm trong khoảng 0..10000 bps.");
+  if (
+    !Number.isFinite(compBps) ||
+    !Number.isInteger(compBps) ||
+    compBps < 0 ||
+    compBps > 10000
+  ) {
+    throw new EscrowInvariantError("Tỷ lệ đền bù phải là số nguyên trong khoảng 0..10000 bps.");
   }
 
   const execute = async (db: Prisma.TransactionClient) => {
@@ -654,6 +670,22 @@ export async function slashMentorBond(
     if (!order.mentorId || !order.mentorBondLocked || order.mentorBondAmount <= 0n) {
       throw new EscrowInvariantError(
         "Đơn hàng không có Cọc Trách Nhiệm Chuyên gia đang khóa để tịch thu."
+      );
+    }
+
+    const claimedSlash = await db.order.updateMany({
+      where: {
+        id: order.id,
+        mentorBondLocked: true,
+        mentorBondAmount: { gt: 0n },
+      },
+      data: {
+        mentorBondLocked: false,
+      },
+    });
+    if (claimedSlash.count === 0) {
+      throw new EscrowInvariantError(
+        "Cọc Trách Nhiệm của đơn hàng này đã được xử lý trước đó."
       );
     }
 

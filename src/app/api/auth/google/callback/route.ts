@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
@@ -33,7 +34,14 @@ export async function GET(request: Request) {
   const expectedState = cookieStore.get(GOOGLE_OAUTH_STATE_COOKIE)?.value;
   cookieStore.delete(GOOGLE_OAUTH_STATE_COOKIE);
 
-  if (!code || !state || !expectedState || state !== expectedState) {
+  const stateValid = (() => {
+    if (!state || !expectedState) return false;
+    const a = Buffer.from(state, "utf8");
+    const b = Buffer.from(expectedState, "utf8");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  })();
+
+  if (!code || !stateValid) {
     return NextResponse.redirect(
       new URL("/login?google_error=invalid_state", origin),
       { status: 302 }
@@ -107,13 +115,19 @@ export async function GET(request: Request) {
         { status: 302 }
       );
     }
+    if (profile.email_verified !== true) {
+      return NextResponse.redirect(
+        new URL("/login?google_error=email_not_verified", origin),
+        { status: 302 }
+      );
+    }
 
     const user = await authenticateOrCreateGoogleUser({
       googleId: profile.sub,
       email: profile.email,
       name: profile.name,
       avatarUrl: profile.picture ?? null,
-      emailVerified: Boolean(profile.email_verified ?? true),
+      emailVerified: true,
     });
 
     await setSessionCookie(user.id);

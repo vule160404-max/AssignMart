@@ -17,21 +17,33 @@ export async function GET(
       requesterId: user.id,
     });
 
-    // Final deliverables are strictly download-only (never rendered inline);
-    // Watermarked PDF previews & images open inline inside the embedded viewer.
-    const isFinalDeliverable = file.fileStage === "FINAL_DELIVERABLE";
-    const isInlineView =
-      !isFinalDeliverable &&
-      (file.mimeType === "application/pdf" || file.mimeType.startsWith("image/"));
+    // Final deliverables & non-preview docs are strictly download-only;
+    // ONLY watermarked PDF previews & Sharp-reencoded raster images open inline.
+    const safeFilename = file.filename.replace(/["\r\n\\]/g, "_");
+    const isRasterImage =
+      file.mimeType === "image/png" ||
+      file.mimeType === "image/jpeg" ||
+      file.mimeType === "image/webp";
+    const isPreviewPdf =
+      file.fileStage === "WATERMARKED_PREVIEW" &&
+      file.mimeType === "application/pdf";
+    const isInlineView = isPreviewPdf || (file.fileStage !== "FINAL_DELIVERABLE" && isRasterImage);
+
+    const responseMime = isInlineView
+      ? file.mimeType
+      : "application/octet-stream";
 
     return new NextResponse(new Uint8Array(file.buffer), {
       status: 200,
       headers: {
-        "Content-Type": file.mimeType || "application/octet-stream",
+        "Content-Type": responseMime,
         "Content-Length": String(file.byteSize),
-        "Content-Disposition": `${isInlineView ? "inline" : "attachment"}; filename="${file.filename}"`,
+        "Content-Disposition": `${isInlineView ? "inline" : "attachment"}; filename="${safeFilename}"`,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": isInlineView
+          ? "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'"
+          : "default-src 'none'; sandbox",
       },
     });
   } catch (err) {

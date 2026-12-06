@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
 
+const IS_PROD = process.env.NODE_ENV === "production";
+
 const BASE_CSP_DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  IS_PROD
+    ? "script-src 'self' 'unsafe-inline'"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
@@ -15,7 +19,10 @@ const BASE_CSP_DIRECTIVES = [
 
 const PAGE_CSP = [...BASE_CSP_DIRECTIVES, "frame-ancestors 'none'"].join("; ");
 const PREVIEW_FILE_CSP = [
-  ...BASE_CSP_DIRECTIVES,
+  "default-src 'none'",
+  "img-src 'self' data: blob:",
+  "style-src 'unsafe-inline'",
+  "object-src 'self'",
   "frame-ancestors 'self'",
 ].join("; ");
 
@@ -33,6 +40,14 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          ...(IS_PROD
+            ? [
+                {
+                  key: "Strict-Transport-Security",
+                  value: "max-age=63072000; includeSubDomains; preload",
+                },
+              ]
+            : []),
           {
             key: "X-Content-Type-Options",
             value: "nosniff",
@@ -56,8 +71,21 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Allow same-origin watermarked preview iframe inside WorkspaceClient
+        // Allow same-origin watermarked preview iframe inside WorkspaceClient with zero script execution
         source: "/api/orders/:orderCode/files/:fileId",
+        headers: [
+          {
+            key: "X-Frame-Options",
+            value: "SAMEORIGIN",
+          },
+          {
+            key: "Content-Security-Policy",
+            value: PREVIEW_FILE_CSP,
+          },
+        ],
+      },
+      {
+        source: "/api/admin/kyc/files/:docId",
         headers: [
           {
             key: "X-Frame-Options",

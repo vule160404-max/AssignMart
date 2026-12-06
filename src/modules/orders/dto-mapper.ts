@@ -290,7 +290,10 @@ export function toPublicOrderDetailDto(
   );
 
   const canSeePrivateInstructions = Boolean(
-    isClientOwner || isAssignedMentor || isAdmin || isVerifiedMentor
+    isClientOwner ||
+      isAssignedMentor ||
+      isAdmin ||
+      (isVerifiedMentor && order.status === "PUBLISHED_OPEN" && !order.mentorId)
   );
   const isVirtualSeed = isVirtualSeedEmail(order.client?.email);
   const displayPrivateInstructions =
@@ -630,17 +633,22 @@ export async function getPublicOrderByCode(
     return null;
   }
 
-  // Draft/unapproved orders are only visible to their owner or Admin
+  // Draft/unapproved/disputed orders are only visible to their participants or Admin
   const isRestrictedStatus = [
     "DRAFT_UNPAID",
     "FUNDED_PENDING_APPROVAL",
     "REJECTED_REFUNDED",
     "CANCELLED_REFUNDED",
+    "DISPUTED",
+    "DISPUTED_OR_REASSIGNING",
   ].includes(order.status);
 
   if (
     isRestrictedStatus &&
-    (!viewer || (viewer.id !== order.clientId && viewer.role !== "ADMIN"))
+    (!viewer ||
+      (viewer.id !== order.clientId &&
+        viewer.id !== order.mentorId &&
+        viewer.role !== "ADMIN"))
   ) {
     return null;
   }

@@ -74,7 +74,7 @@ export async function getShopPaymentConfig(): Promise<ShopPaymentConfig> {
   const webhookSecret = pickStr(
     "webhookSecret",
     process.env.PAY_PERSONAL_WEBHOOK_SECRET || process.env.PAYMENT_WEBHOOK_SECRET,
-    "uniescrow-hmac-secret-2026",
+    process.env.NODE_ENV === "production" ? "" : "uniescrow-hmac-secret-2026",
   );
   const accountNumber = normalizeAccountNumber(
     pickStr(

@@ -1079,36 +1079,47 @@ export async function releaseVirtualSeedOrderClaim(params: {
       order.mentorBondLocked &&
       order.mentorBondAmount > 0n
     ) {
-      const mentorWallet = await ensureWallet(tx, previousMentorId);
-      const bond = order.mentorBondAmount;
-      const safeLockedDecrement =
-        mentorWallet.lockedMentorBond >= bond
-          ? bond
-          : mentorWallet.lockedMentorBond;
-
-      const updatedWallet = await tx.wallet.update({
-        where: { id: mentorWallet.id },
-        data: {
-          lockedMentorBond: { decrement: safeLockedDecrement },
-          availableBalance: { increment: bond },
-        },
+      const claimedBond = await tx.order.updateMany({
+        where: { id: order.id, mentorBondLocked: true },
+        data: { mentorBondLocked: false },
       });
+      if (claimedBond.count > 0) {
+        const mentorWallet = await ensureWallet(tx, previousMentorId);
+        const bond = order.mentorBondAmount;
+        const released = await tx.wallet.updateMany({
+          where: {
+            id: mentorWallet.id,
+            lockedMentorBond: { gte: bond },
+          },
+          data: {
+            lockedMentorBond: { decrement: bond },
+            availableBalance: { increment: bond },
+          },
+        });
+        if (released.count === 0) {
+          throw new Error("Số dư cọc đang khóa của CTV không khớp để hoàn trả.");
+        }
 
-      await tx.ledgerEntry.create({
-        data: {
-          walletId: mentorWallet.id,
-          orderId: order.id,
-          entryType: "RELEASE_MENTOR_BOND",
-          bucket: "AVAILABLE",
-          direction: "CREDIT",
-          amount: bond,
-          balanceAfter: updatedWallet.availableBalance,
-          referenceCode: order.orderCode,
-          note: `Hoàn 100% cọc cam kết do hủy nhận đơn #${order.orderCode}`,
-        },
-      });
+        const updatedWallet = await tx.wallet.findUniqueOrThrow({
+          where: { id: mentorWallet.id },
+        });
 
-      refundedBondVnd = toSafeVndNumber(bond);
+        await tx.ledgerEntry.create({
+          data: {
+            walletId: mentorWallet.id,
+            orderId: order.id,
+            entryType: "RELEASE_MENTOR_BOND",
+            bucket: "AVAILABLE",
+            direction: "CREDIT",
+            amount: bond,
+            balanceAfter: updatedWallet.availableBalance,
+            referenceCode: order.orderCode,
+            note: `Hoàn 100% cọc cam kết do hủy nhận đơn #${order.orderCode}`,
+          },
+        });
+
+        refundedBondVnd = toSafeVndNumber(bond);
+      }
     }
 
     await tx.dispute.updateMany({

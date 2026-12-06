@@ -35,10 +35,33 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const amount = Number(body?.amount);
 
-    if (!Number.isFinite(amount) || amount < 50_000) {
+    if (
+      !Number.isFinite(amount) ||
+      !Number.isInteger(amount) ||
+      !Number.isSafeInteger(amount) ||
+      amount < 50_000 ||
+      amount > 500_000_000
+    ) {
       return NextResponse.json(
-        { ok: false, error: "Số tiền nạp ví tối thiểu là 50.000đ." },
+        {
+          ok: false,
+          error:
+            "Số tiền nạp ví phải là số nguyên từ 50.000đ đến 500.000.000đ.",
+        },
         { status: 400 }
+      );
+    }
+
+    const pendingCount = await prisma.paymentIntent.count({
+      where: { userId: user.id, purpose: "TOPUP_WALLET", status: "PENDING" },
+    });
+    if (pendingCount >= 20) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Bạn có quá nhiều mã nạp ví đang chờ. Vui lòng dùng mã hiện có.",
+        },
+        { status: 429 }
       );
     }
 
@@ -48,7 +71,7 @@ export async function POST(request: Request) {
         userId: user.id,
         paymentCode,
         purpose: "TOPUP_WALLET",
-        expectedAmount: BigInt(Math.round(amount)),
+        expectedAmount: BigInt(amount),
         receivedAmount: 0n,
         status: "PENDING",
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),

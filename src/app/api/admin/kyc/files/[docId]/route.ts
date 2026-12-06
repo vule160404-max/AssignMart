@@ -64,15 +64,24 @@ export async function GET(
       );
     }
 
-    const filename = path.basename(safeKey);
+    const filename = path.basename(safeKey).replace(/["\r\n\\]/g, "_");
     const mime = guessContentType(filename);
+    const isRasterImage =
+      mime === "image/jpeg" ||
+      mime === "image/png" ||
+      mime === "image/webp" ||
+      mime === "image/gif";
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         "Content-Type": mime,
-        "Content-Disposition": `inline; filename="${filename.replace(/"/g, "")}"`,
+        "Content-Disposition": `${isRasterImage || mime === "application/pdf" ? "inline" : "attachment"}; filename="${filename}"`,
         "Cache-Control": "private, no-store, max-age=0",
         "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy":
+          isRasterImage || mime === "application/pdf"
+            ? "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'"
+            : "default-src 'none'; sandbox",
       },
     });
   } catch (err) {

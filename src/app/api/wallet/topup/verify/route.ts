@@ -148,10 +148,11 @@ export async function POST(request: Request) {
     const deltaVnd =
       baseline !== null ? Math.max(0, availableBalance - baseline) : 0;
 
+    const canViewOrder = Boolean(
+      orderRow && (orderRow.clientId === user.id || user.role === "ADMIN")
+    );
     const orderFunded = Boolean(
-      orderRow &&
-        (orderRow.clientId === user.id || user.role === "ADMIN") &&
-        orderRow.status !== "DRAFT_UNPAID"
+      canViewOrder && orderRow && orderRow.status !== "DRAFT_UNPAID"
     );
 
     return NextResponse.json({
@@ -162,7 +163,7 @@ export async function POST(request: Request) {
       deltaVnd,
       credited: deltaVnd > 0 || orderFunded,
       orderFunded,
-      orderStatus: orderRow?.status ?? null,
+      orderStatus: canViewOrder ? (orderRow?.status ?? null) : null,
       gasTriggered: gasScanResult.triggered,
       gasThrottled: Boolean(gasScanResult.throttled),
       latestDeposit: recentDepositEntry

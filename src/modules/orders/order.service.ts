@@ -117,16 +117,14 @@ async function withOrderClaimSerialization<T>(
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
-  claimLocks.set(
-    key,
-    previous.catch(() => undefined).then(() => current)
-  );
+  const chained = previous.catch(() => undefined).then(() => current);
+  claimLocks.set(key, chained);
   await previous.catch(() => undefined);
   try {
     return await fn();
   } finally {
     release();
-    if (claimLocks.get(key) === current) {
+    if (claimLocks.get(key) === chained) {
       claimLocks.delete(key);
     }
   }
@@ -470,6 +468,37 @@ export async function fundOrderFromWallet(params: {
       );
     }
 
+    const claimedFund = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: "DRAFT_UNPAID",
+      },
+      data: {
+        status: "FUNDED_PENDING_APPROVAL",
+      },
+    });
+    if (claimedFund.count === 0) {
+      const latest = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+      if (
+        latest.status === "FUNDED_PENDING_APPROVAL" &&
+        latest.escrowLockedAmount >= latest.orderAmount
+      ) {
+        return {
+          id: latest.id,
+          orderCode: latest.orderCode,
+          title: latest.title,
+          status: latest.status,
+          orderAmountBig: latest.orderAmount,
+          orderAmount: toSafeVndNumber(latest.orderAmount),
+          escrowLockedAmount: toSafeVndNumber(latest.escrowLockedAmount),
+          alreadyFunded: true,
+        };
+      }
+      throw new OrderDomainError(
+        `Đơn hàng đang ở trạng thái ${latest.status}, không thể nạp cọc lại.`
+      );
+    }
+
     const shortfall = order.orderAmount - order.escrowLockedAmount;
     if (shortfall > 0n) {
       await lockClientOrderEscrow(
@@ -484,11 +513,8 @@ export async function fundOrderFromWallet(params: {
       );
     }
 
-    const updatedOrder = await tx.order.update({
+    const updatedOrder = await tx.order.findUniqueOrThrow({
       where: { id: order.id },
-      data: {
-        status: "FUNDED_PENDING_APPROVAL",
-      },
     });
 
     await tx.paymentIntent.updateMany({
@@ -582,6 +608,22 @@ export async function boostOrderBudget(params: {
       );
     }
 
+    const boostApplied = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: { in: ["FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN"] },
+        mentorId: null,
+      },
+      data: {
+        orderAmount: { increment: deltaBig },
+      },
+    });
+    if (boostApplied.count === 0) {
+      throw new OrderDomainError(
+        "Chỉ có thể tăng ngân sách khi đơn chưa có Chuyên gia nhận."
+      );
+    }
+
     await lockClientOrderEscrow(
       {
         clientId: order.clientId,
@@ -592,13 +634,13 @@ export async function boostOrderBudget(params: {
       tx
     );
 
-    const newTotal = order.orderAmount + deltaBig;
+    const postBoost = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+    const newTotal = postBoost.orderAmount;
     const newBond = calculateRequiredMentorBond(newTotal, "TIER_2_VERIFIED");
 
     const updated = await tx.order.update({
       where: { id: order.id },
       data: {
-        orderAmount: newTotal,
         mentorBondAmount: newBond,
       },
     });
@@ -655,8 +697,12 @@ export async function approveOrderForForum(params: {
     const preserveSeedMeta =
       isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
 
-    const updated = await tx.order.update({
-      where: { id: order.id },
+    const approved = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: "FUNDED_PENDING_APPROVAL",
+        ...(!isVirtualSeed ? { escrowLockedAmount: { gte: order.orderAmount } } : {}),
+      },
       data: {
         status: "PUBLISHED_OPEN",
         approvalNote: preserveSeedMeta
@@ -665,6 +711,12 @@ export async function approveOrderForForum(params: {
             "Đã kiểm tra nội dung hợp lệ & xác nhận sàn đang giữ đủ 100% tiền."),
       },
     });
+    if (approved.count === 0) {
+      throw new OrderDomainError(
+        "Đơn hàng đã thay đổi trạng thái hoặc bị hủy trước khi duyệt."
+      );
+    }
+    const updated = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
 
     return {
       id: updated.id,
@@ -749,6 +801,25 @@ export async function rejectOrderAndRefund(params: {
     });
     const isVirtualSeed = isVirtualSeedEmail(client?.email);
 
+    const preserveSeedMeta =
+      isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
+
+    const claimedReject = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: "FUNDED_PENDING_APPROVAL",
+      },
+      data: {
+        status: "REJECTED_REFUNDED",
+        approvalNote: preserveSeedMeta ? order.approvalNote : params.reason.trim(),
+      },
+    });
+    if (claimedReject.count === 0) {
+      throw new OrderDomainError(
+        "Đơn hàng đã được xử lý hoặc bị khách hủy trước đó."
+      );
+    }
+
     let refundedAmount = 0;
     if (!isVirtualSeed || order.escrowLockedAmount > 0n) {
       const refund = await refundClientOrderEscrow(
@@ -761,16 +832,7 @@ export async function rejectOrderAndRefund(params: {
       refundedAmount = refund.refundedAmount;
     }
 
-    const preserveSeedMeta =
-      isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
-
-    const updated = await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: "REJECTED_REFUNDED",
-        approvalNote: preserveSeedMeta ? order.approvalNote : params.reason.trim(),
-      },
-    });
+    const updated = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
 
     return {
       id: updated.id,
@@ -1382,27 +1444,42 @@ export async function assignOrderToMentorByAdmin(params: {
         order.mentorBondLocked &&
         order.mentorBondAmount > 0n
       ) {
-        const oldMentorWallet = await ensureWallet(tx, order.mentorId);
-        await tx.wallet.update({
-          where: { id: oldMentorWallet.id },
-          data: {
-            lockedMentorBond: { decrement: order.mentorBondAmount },
-            availableBalance: { increment: order.mentorBondAmount },
-          },
+        const claimedOldBond = await tx.order.updateMany({
+          where: { id: order.id, mentorBondLocked: true },
+          data: { mentorBondLocked: false },
         });
-        await tx.ledgerEntry.create({
-          data: {
-            walletId: oldMentorWallet.id,
-            orderId: order.id,
-            entryType: "RELEASE_MENTOR_BOND",
-            bucket: "AVAILABLE",
-            direction: "CREDIT",
-            amount: order.mentorBondAmount,
-            balanceAfter: oldMentorWallet.availableBalance + order.mentorBondAmount,
-            referenceCode: order.orderCode,
-            note: `Hoàn cọc do Admin điều phối chuyển đơn #${order.orderCode}`,
-          },
-        });
+        if (claimedOldBond.count > 0) {
+          const oldMentorWallet = await ensureWallet(tx, order.mentorId);
+          const releasedOld = await tx.wallet.updateMany({
+            where: {
+              id: oldMentorWallet.id,
+              lockedMentorBond: { gte: order.mentorBondAmount },
+            },
+            data: {
+              lockedMentorBond: { decrement: order.mentorBondAmount },
+              availableBalance: { increment: order.mentorBondAmount },
+            },
+          });
+          if (releasedOld.count === 0) {
+            throw new OrderDomainError(
+              "Số dư cọc khóa của Chuyên gia cũ không khớp để hoàn trả.",
+              409
+            );
+          }
+          await tx.ledgerEntry.create({
+            data: {
+              walletId: oldMentorWallet.id,
+              orderId: order.id,
+              entryType: "RELEASE_MENTOR_BOND",
+              bucket: "AVAILABLE",
+              direction: "CREDIT",
+              amount: order.mentorBondAmount,
+              balanceAfter: oldMentorWallet.availableBalance + order.mentorBondAmount,
+              referenceCode: order.orderCode,
+              note: `Hoàn cọc do Admin điều phối chuyển đơn #${order.orderCode}`,
+            },
+          });
+        }
       }
 
       const alreadySameMentorBonded =
@@ -1915,8 +1992,15 @@ export async function autoAcceptExpiredDeliverables(referenceNow: Date = new Dat
 
   const settledCodes: string[] = [];
   for (const ord of expiredOrders) {
-    await acceptDeliverable({ orderId: ord.id, clientId: ord.clientId });
-    settledCodes.push(ord.orderCode);
+    try {
+      await acceptDeliverable({ orderId: ord.id, clientId: ord.clientId });
+      settledCodes.push(ord.orderCode);
+    } catch (err) {
+      console.error(
+        `[AutoAccept] Bỏ qua đơn #${ord.orderCode} lỗi khi tự giải ngân:`,
+        err
+      );
+    }
   }
   return { count: settledCodes.length, settledCodes };
 }
@@ -2029,19 +2113,29 @@ export async function openDispute(params: {
       );
     }
 
+    const claimedDispute = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: {
+          in: ["IN_PROGRESS", "DELIVERED_AWAITING_CLIENT", "REVISION_REQUESTED"],
+        },
+      },
+      data: {
+        status: "DISPUTED",
+      },
+    });
+    if (claimedDispute.count === 0) {
+      throw new OrderDomainError(
+        "Đơn hàng đã chuyển trạng thái hoặc đã hoàn tất, không thể mở tranh chấp."
+      );
+    }
+
     const dispute = await tx.dispute.create({
       data: {
         orderId: order.id,
         openedById: params.openedById,
         reason,
         status: "OPEN",
-      },
-    });
-
-    await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: "DISPUTED",
       },
     });
 
@@ -2151,6 +2245,26 @@ export async function resolveDisputeByAdmin(params: {
       );
     }
 
+    // Atomically claim OPEN dispute so concurrent Admin resolution clicks can never double-refund/double-pay
+    const targetDisputeStatus =
+      params.resolution === "REFUND_CLIENT"
+        ? "RESOLVED_REFUND_CLIENT"
+        : params.resolution === "PAY_MENTOR"
+          ? "RESOLVED_PAY_MENTOR"
+          : "RESOLVED_SPLIT";
+    const claimedDisputeRow = await tx.dispute.updateMany({
+      where: { id: dispute.id, status: "OPEN" },
+      data: {
+        status: targetDisputeStatus,
+        resolutionNote: note,
+        resolvedBy: params.adminId,
+        resolvedAt: now,
+      },
+    });
+    if (claimedDisputeRow.count === 0) {
+      throw new OrderDomainError("Tranh chấp này đang được phân xử hoặc đã hoàn tất trước đó.");
+    }
+
     if (params.resolution === "REFUND_CLIENT") {
       let bondSlashed = false;
       if (params.slashBond && order.mentorId && order.mentorBondLocked && order.mentorBondAmount > 0n) {
@@ -2167,27 +2281,41 @@ export async function resolveDisputeByAdmin(params: {
       } else {
         // Return mentor bond unslashed if locked, then refund client 100%
         if (order.mentorId && order.mentorBondLocked && order.mentorBondAmount > 0n) {
-          const mentorWallet = await ensureWallet(tx, order.mentorId);
-          await tx.wallet.update({
-            where: { id: mentorWallet.id },
-            data: {
-              lockedMentorBond: { decrement: order.mentorBondAmount },
-              availableBalance: { increment: order.mentorBondAmount },
-            },
+          const claimedBond = await tx.order.updateMany({
+            where: { id: order.id, mentorBondLocked: true },
+            data: { mentorBondLocked: false },
           });
-          await tx.ledgerEntry.create({
-            data: {
-              walletId: mentorWallet.id,
-              orderId: order.id,
-              entryType: "RELEASE_MENTOR_BOND",
-              bucket: "AVAILABLE",
-              direction: "CREDIT",
-              amount: order.mentorBondAmount,
-              balanceAfter: mentorWallet.availableBalance + order.mentorBondAmount,
-              referenceCode: order.orderCode,
-              note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài đơn #${order.orderCode}`,
-            },
-          });
+          if (claimedBond.count > 0) {
+            const mentorWallet = await ensureWallet(tx, order.mentorId);
+            const releasedBond = await tx.wallet.updateMany({
+              where: {
+                id: mentorWallet.id,
+                lockedMentorBond: { gte: order.mentorBondAmount },
+              },
+              data: {
+                lockedMentorBond: { decrement: order.mentorBondAmount },
+                availableBalance: { increment: order.mentorBondAmount },
+              },
+            });
+            if (releasedBond.count === 0) {
+              throw new OrderDomainError(
+                "Số dư cọc khóa của Chuyên gia không khớp để hoàn trả."
+              );
+            }
+            await tx.ledgerEntry.create({
+              data: {
+                walletId: mentorWallet.id,
+                orderId: order.id,
+                entryType: "RELEASE_MENTOR_BOND",
+                bucket: "AVAILABLE",
+                direction: "CREDIT",
+                amount: order.mentorBondAmount,
+                balanceAfter: mentorWallet.availableBalance + order.mentorBondAmount,
+                referenceCode: order.orderCode,
+                note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài đơn #${order.orderCode}`,
+              },
+            });
+          }
         }
         if (order.escrowLockedAmount > 0n) {
           await refundClientOrderEscrow({ orderId: order.id, reason: note }, tx);
@@ -2323,28 +2451,42 @@ export async function resolveDisputeByAdmin(params: {
           order.mentorBondLocked &&
           order.mentorBondAmount > 0n
         ) {
-          const mentorWallet = await ensureWallet(tx, order.mentorId);
-          await tx.wallet.update({
-            where: { id: mentorWallet.id },
-            data: {
-              lockedMentorBond: { decrement: order.mentorBondAmount },
-              availableBalance: { increment: order.mentorBondAmount },
-            },
+          const claimedBond = await tx.order.updateMany({
+            where: { id: order.id, mentorBondLocked: true },
+            data: { mentorBondLocked: false },
           });
-          await tx.ledgerEntry.create({
-            data: {
-              walletId: mentorWallet.id,
-              orderId: order.id,
-              entryType: "RELEASE_MENTOR_BOND",
-              bucket: "AVAILABLE",
-              direction: "CREDIT",
-              amount: order.mentorBondAmount,
-              balanceAfter:
-                mentorWallet.availableBalance + order.mentorBondAmount,
-              referenceCode: order.orderCode,
-              note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài SPLIT đơn #${order.orderCode}`,
-            },
-          });
+          if (claimedBond.count > 0) {
+            const mentorWallet = await ensureWallet(tx, order.mentorId);
+            const releasedBond = await tx.wallet.updateMany({
+              where: {
+                id: mentorWallet.id,
+                lockedMentorBond: { gte: order.mentorBondAmount },
+              },
+              data: {
+                lockedMentorBond: { decrement: order.mentorBondAmount },
+                availableBalance: { increment: order.mentorBondAmount },
+              },
+            });
+            if (releasedBond.count === 0) {
+              throw new OrderDomainError(
+                "Số dư cọc khóa của Chuyên gia không khớp để hoàn trả."
+              );
+            }
+            await tx.ledgerEntry.create({
+              data: {
+                walletId: mentorWallet.id,
+                orderId: order.id,
+                entryType: "RELEASE_MENTOR_BOND",
+                bucket: "AVAILABLE",
+                direction: "CREDIT",
+                amount: order.mentorBondAmount,
+                balanceAfter:
+                  mentorWallet.availableBalance + order.mentorBondAmount,
+                referenceCode: order.orderCode,
+                note: `Hoàn cọc trách nhiệm theo phán quyết trọng tài SPLIT đơn #${order.orderCode}`,
+              },
+            });
+          }
         }
         await tx.order.update({
           where: { id: order.id },

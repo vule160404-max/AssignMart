@@ -1,5 +1,6 @@
 import path from "node:path";
 import crypto from "node:crypto";
+import sharp from "sharp";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -9,9 +10,22 @@ import {
 } from "@/modules/ledger/wallet.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 import { putStorageObject } from "@/modules/storage/r2-storage.service";
+import { sanitizeDocumentBuffer } from "@/modules/dlp/doc-sanitizer";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 const MAX_KYC_FILE_BYTES = 10 * 1024 * 1024; // 10MB per file
+const MAX_KYC_REQUEST_BYTES = 55 * 1024 * 1024; // 55MB aggregate multipart ceiling
+const ALLOWED_KYC_DOC_TYPES = new Set([
+  "ID_CARD_FRONT",
+  "ID_CARD_BACK",
+  "SELFIE_HOLDING_ID",
+  "DEGREE",
+  "TRANSCRIPT",
+  "SAMPLE_WORK",
+  "ID_CARD",
+]);
+const ALLOWED_KYC_IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+const ALLOWED_KYC_DOC_EXTS = new Set([".pdf", ".docx", ".xlsx", ".pptx", ".zip"]);
 
 async function savePrivateKycFile(
   publicCode: string,
@@ -24,15 +38,58 @@ async function savePrivateKycFile(
   if (file.size > MAX_KYC_FILE_BYTES) {
     throw new Error(`Tệp "${file.name}" vượt quá giới hạn tối đa 10MB.`);
   }
-  const safeBase = path
-    .basename(file.name)
-    .replace(/[^A-Za-z0-9._-]/g, "_")
-    .slice(0, 80);
-  const safeName = `${Date.now()}_${slotPrefix}_${safeBase || "evidence.bin"}`;
+  const cleanSlot = slotPrefix.replace(/[^a-z0-9_-]/gi, "_").slice(0, 32) || "doc";
+  const rawExt = path.extname(file.name || "").toLowerCase();
+  const rawBuf = Buffer.from(await file.arrayBuffer());
   const cleanCode = publicCode.replace(/[^A-Za-z0-9_-]/g, "");
+  let finalBuf: Buffer;
+  let finalExt: string;
+  let finalMime: string;
+
+  if (ALLOWED_KYC_IMAGE_EXTS.has(rawExt)) {
+    // Re-encode KYC images through Sharp with pixel cap to strip EXIF/polyglots
+    const sharpOpts = { failOn: "error" as const, limitInputPixels: 25_000_000 };
+    if (rawExt === ".png") {
+      finalBuf = await sharp(rawBuf, sharpOpts).rotate().png().toBuffer();
+      finalExt = ".png";
+      finalMime = "image/png";
+    } else if (rawExt === ".webp") {
+      finalBuf = await sharp(rawBuf, sharpOpts).rotate().webp({ quality: 90 }).toBuffer();
+      finalExt = ".webp";
+      finalMime = "image/webp";
+    } else {
+      finalBuf = await sharp(rawBuf, sharpOpts).rotate().jpeg({ quality: 90 }).toBuffer();
+      finalExt = ".jpg";
+      finalMime = "image/jpeg";
+    }
+  } else if (ALLOWED_KYC_DOC_EXTS.has(rawExt)) {
+    if (rawExt === ".pdf" || rawExt === ".docx" || rawExt === ".xlsx" || rawExt === ".pptx") {
+      const sanitized = await sanitizeDocumentBuffer(
+        rawBuf,
+        rawExt.slice(1),
+        `${Date.now()}_${cleanSlot}`
+      );
+      finalBuf = sanitized.cleanBuffer;
+      finalExt = rawExt;
+      finalMime = rawExt === ".pdf" ? "application/pdf" : "application/octet-stream";
+    } else {
+      // .zip sample work — reject executables/disguised binaries
+      if (rawBuf.length < 4 || rawBuf[0] !== 0x50 || rawBuf[1] !== 0x4b) {
+        throw new Error("Tệp nén .zip không đúng định dạng hợp lệ.");
+      }
+      finalBuf = rawBuf;
+      finalExt = ".zip";
+      finalMime = "application/zip";
+    }
+  } else {
+    throw new Error(
+      `Định dạng tệp "${rawExt || "không rõ"}" không được hỗ trợ cho hồ sơ xác minh (chỉ nhận JPG, PNG, WebP, PDF, DOCX, XLSX, PPTX, ZIP).`
+    );
+  }
+
+  const safeName = `${Date.now()}_${cleanSlot}_${crypto.randomBytes(4).toString("hex")}${finalExt}`;
   const relKey = `kyc/${cleanCode}/${safeName}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
-  return putStorageObject(relKey, buffer, file.type || "application/octet-stream");
+  return putStorageObject(relKey, finalBuf, finalMime);
 }
 
 function maskIdNumber(raw: string): string {
@@ -120,6 +177,13 @@ export async function POST(request: Request) {
     }> = [];
 
     if (contentType.includes("multipart/form-data")) {
+      const contentLen = Number(request.headers.get("content-length") || "0");
+      if (Number.isFinite(contentLen) && contentLen > MAX_KYC_REQUEST_BYTES) {
+        return NextResponse.json(
+          { ok: false, error: "Tổng dung lượng hồ sơ tải lên vượt quá giới hạn cho phép." },
+          { status: 413 }
+        );
+      }
       const formData = await request.formData();
       degreeLevel = String(formData.get("degreeLevel") || "Thạc sĩ").trim();
       const rawSpec = String(formData.get("specialties") || "");
@@ -128,7 +192,12 @@ export async function POST(request: Request) {
         .map((s) => s.trim())
         .filter(Boolean);
       bio = String(formData.get("bio") || "").trim();
-      docType = String(formData.get("docType") || "DEGREE").trim();
+      const requestedDocType = String(formData.get("docType") || "DEGREE")
+        .trim()
+        .toUpperCase();
+      docType = ALLOWED_KYC_DOC_TYPES.has(requestedDocType)
+        ? requestedDocType
+        : "DEGREE";
       note = String(formData.get("note") || "").trim();
       idNumber = String(formData.get("idNumber") || "")
         .replace(/\s+/g, "")
@@ -383,10 +452,14 @@ export async function POST(request: Request) {
           if (!primaryDocId) primaryDocId = created.id;
         }
       } else if (!dossierPayload) {
+        // Strictly reject forged KYC_DOSSIER JSON injection via fallback branch
+        const safeFallbackDocType = ALLOWED_KYC_DOC_TYPES.has(docType.toUpperCase())
+          ? docType.toUpperCase()
+          : "DEGREE";
         const fallbackDoc = await tx.mentorKycDocument.create({
           data: {
             mentorId: user.id,
-            docType,
+            docType: safeFallbackDocType,
             privateStorageKey: `kyc/${user.publicCode}/submitted-${Date.now()}.txt`,
             note: note || `Hồ sơ ${degreeLevel} (${specialties.join(", ")})`,
             idNumberHash,

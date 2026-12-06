@@ -105,10 +105,13 @@ export async function GET(request: Request) {
 
   if (
     parsedAmount !== undefined &&
-    (!Number.isFinite(parsedAmount) || parsedAmount < 0)
+    (!Number.isFinite(parsedAmount) ||
+      !Number.isSafeInteger(parsedAmount) ||
+      parsedAmount < 0 ||
+      parsedAmount > 500_000_000)
   ) {
     return NextResponse.json(
-      { ok: false, error: "Số tiền amount không hợp lệ." },
+      { ok: false, error: "Số tiền amount phải nằm trong khoảng 0..500.000.000đ." },
       { status: 400 },
     );
   }

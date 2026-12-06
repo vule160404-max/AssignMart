@@ -18,8 +18,17 @@ import { toSafeVndNumber } from "@/lib/codes";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 import { sendWalletDepositCreditedTelegram } from "@/modules/notifications/telegram.service";
 
+const INSECURE_DEFAULT_WEBHOOK_SECRET = "uniescrow-hmac-secret-2026";
+
 function getLegacyWebhookSecret(): string {
-  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+  const envVal = process.env.PAYMENT_WEBHOOK_SECRET?.trim() || "";
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!envVal || envVal === INSECURE_DEFAULT_WEBHOOK_SECRET)
+  ) {
+    return "";
+  }
+  return envVal;
 }
 
 export async function POST(request: Request) {
@@ -36,13 +45,30 @@ export async function POST(request: Request) {
   const shopCfg = await getShopPaymentConfig();
   const legacySecret = getLegacyWebhookSecret();
 
-  const isValidPrimary = verifyPayPersonalHeaders(rawBody, request.headers, {
-    secret: shopCfg.webhookSecret,
-    apiKey: shopCfg.apiKey,
-  });
+  if (
+    process.env.NODE_ENV === "production" &&
+    !shopCfg.webhookSecret &&
+    !legacySecret
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        success: false,
+        error: "Payment webhook secret is not configured on server.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const isValidPrimary = Boolean(shopCfg.webhookSecret) &&
+    verifyPayPersonalHeaders(rawBody, request.headers, {
+      secret: shopCfg.webhookSecret,
+      apiKey: shopCfg.apiKey,
+    });
 
   const isValidLegacyFallback =
     !isValidPrimary &&
+    Boolean(legacySecret) &&
     shopCfg.source === "env_default" &&
     legacySecret !== shopCfg.webhookSecret &&
     hmacWebhookAdapter.verifySignature(rawBody, request.headers, legacySecret);
@@ -129,6 +155,23 @@ export async function POST(request: Request) {
       { status: 200 },
     );
   } catch (error) {
+    // Handle concurrent duplicate webhook race cleanly (Prisma P2002 on externalTxId)
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        {
+          ok: true,
+          success: true,
+          status: "DUPLICATE",
+          alreadyProcessed: true,
+        },
+        { status: 200 },
+      );
+    }
     if (error instanceof PaymentProcessingError) {
       return NextResponse.json(
         { ok: false, success: false, error: error.message },

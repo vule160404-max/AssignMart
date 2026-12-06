@@ -115,6 +115,7 @@ function sanitizeAppXml(xmlContent: string): string {
     attributeNamePrefix: "@_",
     parseTagValue: false,
     trimValues: false,
+    processEntities: false,
   });
 
   let parsed: Record<string, unknown>;
@@ -150,6 +151,56 @@ function sanitizeAppXml(xmlContent: string): string {
     : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${rebuilt}`;
 }
 
+const MAX_OOXML_ZIP_ENTRIES = 500;
+const MAX_OOXML_XML_ENTRY_BYTES = 8 * 1024 * 1024; // 8 MB uncompressed ceiling per XML file
+
+async function readZipEntryBoundedUtf8(
+  entry: JSZip.JSZipObject,
+  maxBytes: number = MAX_OOXML_XML_ENTRY_BYTES
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const stream = entry.nodeStream("nodebuffer");
+    stream.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        settled = true;
+        const destroyable = stream as NodeJS.ReadableStream & {
+          destroy?: () => void;
+        };
+        if (typeof destroyable.destroy === "function") {
+          destroyable.destroy();
+        } else {
+          stream.pause();
+        }
+        reject(
+          new DocumentSanitizationError(
+            "Tệp nén bên trong vượt quá dung lượng giải nén cho phép (chặn ZIP bomb).",
+            "ZIP_BOMB_DETECTED"
+          )
+        );
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on("end", () => {
+      if (!settled) {
+        settled = true;
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      }
+    });
+    stream.on("error", (err: Error) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+  });
+}
+
 async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<Buffer> {
   let zip: JSZip;
   try {
@@ -163,12 +214,27 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   }
 
   const entryNames = Object.keys(zip.files);
+  if (entryNames.length === 0 || entryNames.length > MAX_OOXML_ZIP_ENTRIES) {
+    throw new DocumentSanitizationError(
+      `Tệp .${kind} có cấu trúc nén bất thường (${entryNames.length} mục); từ chối xử lý.`,
+      "ZIP_BOMB_DETECTED"
+    );
+  }
+
+  // Block embedded VBA macros inside OOXML packages
+  if (entryNames.some((n) => /(?:^|\/)vbaproject\.bin$/i.test(n))) {
+    throw new DocumentSanitizationError(
+      "Không cho phép tệp Office chứa mã Macro (vbaProject.bin).",
+      "MACRO_NOT_ALLOWED"
+    );
+  }
+
   const expectedPrefix = kind === "docx" ? "word/" : kind === "xlsx" ? "xl/" : "ppt/";
   const looksValidOoxml =
-    entryNames.includes("[Content_Types].xml") ||
+    entryNames.includes("[Content_Types].xml") &&
     entryNames.some((name) => name.startsWith(expectedPrefix) || name.startsWith("docProps/"));
 
-  if (entryNames.length === 0 || !looksValidOoxml) {
+  if (!looksValidOoxml) {
     throw new DocumentSanitizationError(
       `Invalid .${kind} OOXML structure; rejected fail-closed`,
       "INVALID_OOXML_STRUCTURE"
@@ -178,7 +244,7 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   // Validate existing docProps/core.xml is readable if present, then replace with clean metadata
   const coreEntry = zip.file("docProps/core.xml");
   if (coreEntry) {
-    const rawCore = await coreEntry.async("string");
+    const rawCore = await readZipEntryBoundedUtf8(coreEntry, 512 * 1024);
     const validation = XMLValidator.validate(rawCore);
     if (validation !== true) {
       throw new DocumentSanitizationError(
@@ -193,7 +259,7 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   // Strip personal hints from docProps/app.xml if present
   const appEntry = zip.file("docProps/app.xml");
   if (appEntry) {
-    const rawApp = await appEntry.async("string");
+    const rawApp = await readZipEntryBoundedUtf8(appEntry, 512 * 1024);
     const cleanApp = sanitizeAppXml(rawApp);
     zip.file("docProps/app.xml", cleanApp);
   }
@@ -204,10 +270,10 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
   }
 
   // Anonymize inline comment/revision author attributes in Word XML if present
-  for (const xmlPath of ["word/comments.xml", "word/document.xml"]) {
+  for (const xmlPath of ["word/comments.xml", "word/document.xml", "word/people.xml"]) {
     const entry = zip.file(xmlPath);
     if (entry) {
-      const content = await entry.async("string");
+      const content = await readZipEntryBoundedUtf8(entry);
       if (content.includes("w:author=")) {
         zip.file(xmlPath, content.replace(/w:author="[^"]*"/g, 'w:author="AssignMart"'));
       }
@@ -218,6 +284,24 @@ async function sanitizeOoxmlBuffer(buffer: Buffer, kind: DocumentKind): Promise<
     type: "nodebuffer",
     compression: "DEFLATE",
   });
+}
+
+function stripDangerousPdfCatalogEntries(pdfDoc: PDFDocument): void {
+  const catalogKeys = [
+    "Metadata",
+    "OpenAction",
+    "AA",
+    "JavaScript",
+    "JS",
+    "Launch",
+  ];
+  for (const key of catalogKeys) {
+    try {
+      pdfDoc.catalog.delete(PDFName.of(key));
+    } catch {
+      // Ignore if absent
+    }
+  }
 }
 
 async function sanitizePdfBuffer(buffer: Buffer, safeBase: string): Promise<Buffer> {
@@ -239,12 +323,7 @@ async function sanitizePdfBuffer(buffer: Buffer, safeBase: string): Promise<Buff
   pdfDoc.setSubject("");
   pdfDoc.setKeywords([]);
 
-  // Also remove XMP metadata stream from catalog if present
-  try {
-    pdfDoc.catalog.delete(PDFName.of("Metadata"));
-  } catch {
-    // Ignore if catalog has no XMP metadata entry
-  }
+  stripDangerousPdfCatalogEntries(pdfDoc);
 
   const savedBytes = await pdfDoc.save();
   return Buffer.from(savedBytes);
@@ -309,6 +388,8 @@ const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
   "msi",
   "msp",
   "ps1",
+  "ps2",
+  "psm1",
   "vbs",
   "vbe",
   "scr",
@@ -319,7 +400,56 @@ const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
   "cpl",
   "dmg",
   "pkg",
+  "docm",
+  "xlsm",
+  "pptm",
+  "html",
+  "htm",
+  "xhtml",
+  "svg",
+  "js",
+  "mjs",
+  "cjs",
+  "jse",
+  "wsf",
+  "wsh",
+  "sh",
+  "lnk",
+  "iso",
+  "img",
+  "jar",
+  "apk",
+  "chm",
+  "reg",
+  "url",
 ]);
+
+function hasExecutableBinaryMagic(buffer: Buffer): boolean {
+  if (buffer.length < 4) return false;
+  // Windows PE/MZ executable
+  if (buffer[0] === 0x4d && buffer[1] === 0x5a) return true;
+  // Linux ELF executable
+  if (
+    buffer[0] === 0x7f &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0x4c &&
+    buffer[3] === 0x46
+  ) {
+    return true;
+  }
+  // Mach-O 32/64/universal binaries
+  const u32 = buffer.readUInt32BE(0);
+  if (
+    u32 === 0xfeedface ||
+    u32 === 0xcefaedfe ||
+    u32 === 0xfeedfacf ||
+    u32 === 0xcffaedfe ||
+    u32 === 0xcafebabe
+  ) {
+    return true;
+  }
+  return false;
+}
 
 function extractRawExtension(filenameOrMime: string): string {
   const cleaned = (filenameOrMime || "").trim().toLowerCase();
@@ -349,8 +479,14 @@ export async function sanitizeAnyDeliverableBuffer(
   const rawExt = extractRawExtension(originalFilename);
   if (rawExt && BLOCKED_EXECUTABLE_EXTENSIONS.has(rawExt)) {
     throw new DocumentSanitizationError(
-      `Không cho phép tải lên tệp thực thi nguy hiểm (.${rawExt}).`,
+      `Không cho phép tải lên tệp thực thi hoặc mã chạy nguy hiểm (.${rawExt}).`,
       "BLOCKED_EXECUTABLE_EXTENSION"
+    );
+  }
+  if (hasExecutableBinaryMagic(buffer)) {
+    throw new DocumentSanitizationError(
+      "Phát hiện tệp nhị phân thực thi nguy hiểm (PE/ELF/Mach-O); bị từ chối bảo mật.",
+      "BLOCKED_EXECUTABLE_BINARY"
     );
   }
 
@@ -532,6 +668,9 @@ export async function generateWatermarkedPdfPreview(
     pdfDoc.setCreator("");
     pdfDoc.setProducer("AssignMart Watermarked Preview");
     pdfDoc.setTitle(`Preview - ${safeOrderCode}`);
+    pdfDoc.setSubject("");
+    pdfDoc.setKeywords([]);
+    stripDangerousPdfCatalogEntries(pdfDoc);
 
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     for (const page of pdfDoc.getPages()) {

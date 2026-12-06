@@ -40,22 +40,31 @@ export async function POST(
     let text: string | undefined;
     let attachment: UploadedFileInput | undefined;
 
+const MAX_CHAT_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15MB ceiling
+
     if (contentType.includes("multipart/form-data")) {
+      const contentLen = Number(request.headers.get("content-length") || "0");
+      if (Number.isFinite(contentLen) && contentLen > MAX_CHAT_ATTACHMENT_BYTES + 1_000_000) {
+        return NextResponse.json(
+          { ok: false, error: "Tệp đính kèm tin nhắn vượt quá giới hạn tối đa 15MB." },
+          { status: 413 }
+        );
+      }
       const formData = await request.formData();
       const rawText = formData.get("text");
       text = typeof rawText === "string" ? rawText : undefined;
 
       const file = formData.get("file");
-      const rawStage = formData.get("fileStage");
-      const stage =
-        rawStage === "PROMPT_ATTACHMENT" ||
-        rawStage === "HEARTBEAT_PROOF" ||
-        rawStage === "FINAL_DELIVERABLE" ||
-        rawStage === "CHAT_ATTACHMENT"
-          ? rawStage
-          : "CHAT_ATTACHMENT";
+      // Never allow arbitrary fileStage spoofing (e.g. Client forging FINAL_DELIVERABLE via chat)
+      const stage = "CHAT_ATTACHMENT" as const;
 
       if (file instanceof File && file.size > 0) {
+        if (file.size > MAX_CHAT_ATTACHMENT_BYTES) {
+          return NextResponse.json(
+            { ok: false, error: "Tệp đính kèm tin nhắn vượt quá giới hạn tối đa 15MB." },
+            { status: 413 }
+          );
+        }
         attachment = {
           buffer: Buffer.from(await file.arrayBuffer()),
           filename: file.name || "attachment.bin",

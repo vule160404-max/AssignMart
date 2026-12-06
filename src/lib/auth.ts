@@ -3,6 +3,11 @@ import { cache } from "react";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
+import {
+  assertPinNotLocked,
+  clearPinFailures,
+  recordPinFailure,
+} from "@/lib/pin-rate-limit";
 import { generatePublicAlias, toSafeVndNumber } from "@/lib/codes";
 import { findBank } from "@/modules/payments/banks";
 import { normalizeAccountNumber } from "@/modules/payments/vietqr";
@@ -180,38 +185,81 @@ export function validateMentorEnglishUsername(raw: string): {
   };
 }
 
+const SESSION_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const KNOWN_INSECURE_DEFAULT_SECRETS = new Set([
+  "uniescrow-hmac-secret-2026",
+  "assignmart-withdrawal-hmac-secret-2026",
+]);
+
 function getSessionSecret(): string {
-  return process.env.PAYMENT_WEBHOOK_SECRET || "uniescrow-hmac-secret-2026";
+  const dedicated = process.env.SESSION_SECRET?.trim();
+  if (dedicated && !KNOWN_INSECURE_DEFAULT_SECRETS.has(dedicated)) {
+    return dedicated;
+  }
+  // Domain-separated fallback derived from Google OAuth client secret (isolated from GAS payment webhook secret)
+  const oauthSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  if (oauthSecret) {
+    return crypto
+      .createHmac("sha256", oauthSecret)
+      .update("assignmart:session-signing-key:v2")
+      .digest("hex");
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET (or GOOGLE_CLIENT_SECRET) must be configured in production."
+    );
+  }
+  return "assignmart-local-dev-session-secret-only";
 }
 
 export function createSignedSessionToken(userId: string): string {
+  const exp = Date.now() + SESSION_TOKEN_TTL_MS;
+  const payload = Buffer.from(`${userId}:${exp}`, "utf8").toString("base64url");
   const sig = crypto
     .createHmac("sha256", getSessionSecret())
-    .update(userId)
+    .update(`v2.${payload}`)
     .digest("hex");
-  return `${userId}.${sig}`;
+  return `v2.${payload}.${sig}`;
 }
 
 export function verifySignedSessionToken(token: string | undefined | null): string | null {
   if (!token || !token.includes(".")) {
     return null;
   }
-  const lastDot = token.lastIndexOf(".");
-  const userId = token.slice(0, lastDot);
-  const sig = token.slice(lastDot + 1);
-  if (!userId || !sig) {
-    return null;
+
+  // Signed v2 token format with explicit expiration: v2.<base64url(userId:exp)>.<hexSig>
+  if (token.startsWith("v2.")) {
+    const parts = token.split(".");
+    if (parts.length !== 3) {
+      return null;
+    }
+    const [, payload, sig] = parts;
+    if (!payload || !sig) {
+      return null;
+    }
+    const expected = crypto
+      .createHmac("sha256", getSessionSecret())
+      .update(`v2.${payload}`)
+      .digest("hex");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const decoded = Buffer.from(payload, "base64url").toString("utf8");
+    const colonIdx = decoded.lastIndexOf(":");
+    if (colonIdx <= 0) {
+      return null;
+    }
+    const userId = decoded.slice(0, colonIdx);
+    const expMs = Number(decoded.slice(colonIdx + 1));
+    if (!userId || !Number.isFinite(expMs) || expMs <= Date.now()) {
+      return null;
+    }
+    return userId;
   }
-  const expected = crypto
-    .createHmac("sha256", getSessionSecret())
-    .update(userId)
-    .digest("hex");
-  const sigBuf = Buffer.from(sig, "utf8");
-  const expBuf = Buffer.from(expected, "utf8");
-  if (sigBuf.length !== expBuf.length) {
-    return null;
-  }
-  return crypto.timingSafeEqual(sigBuf, expBuf) ? userId : null;
+
+  return null;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -228,7 +276,7 @@ export async function setSessionCookie(userId: string): Promise<void> {
   cookieStore.set(SESSION_COOKIE_NAME, signed, {
     httpOnly: true,
     sameSite: "lax",
-    secure: false,
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
   });
@@ -302,7 +350,7 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
 
   let user = initialUser;
 
-  if (!user || user.status === "BANNED") {
+  if (!user || user.status !== "ACTIVE") {
     return null;
   }
 
@@ -790,6 +838,12 @@ export async function authenticateOrCreateGoogleUser(params: {
   if (!cleanGoogleId || !normalizedEmail || !normalizedEmail.includes("@")) {
     throw new AuthError("Thông tin tài khoản Google không hợp lệ.", 400);
   }
+  if (params.emailVerified !== true) {
+    throw new AuthError(
+      "Email Google chưa được xác minh nên không thể đăng nhập.",
+      403
+    );
+  }
 
   const isAdminGoogle = isConfiguredAdminEmail(normalizedEmail);
   const isVerifiedMentorGoogle =
@@ -807,8 +861,13 @@ export async function authenticateOrCreateGoogleUser(params: {
   }
 
   if (existing) {
-    if (existing.status === "BANNED" && !isAdminGoogle) {
-      throw new AuthError("Tài khoản đã bị khóa do vi phạm quy định.", 403);
+    if (existing.status !== "ACTIVE") {
+      throw new AuthError(
+        existing.status === "SUSPENDED"
+          ? "Tài khoản đang bị tạm khóa. Vui lòng liên hệ Quản trị viên."
+          : "Tài khoản đã bị khóa do vi phạm quy định.",
+        403
+      );
     }
     const nextMentorCode =
       isVerifiedMentorGoogle && !existing.publicCode.startsWith("M-")
@@ -820,18 +879,16 @@ export async function authenticateOrCreateGoogleUser(params: {
         where: { id: existing.id },
         data: {
           googleId: existing.googleId || cleanGoogleId,
-          emailVerified: Boolean(params.emailVerified ?? true) || existing.emailVerified,
+          emailVerified: true,
           avatarUrl: params.avatarUrl ?? existing.avatarUrl,
           ...(isAdminGoogle
             ? {
                 role: "ADMIN",
-                status: "ACTIVE",
                 onboardingCompleted: true,
               }
             : isVerifiedMentorGoogle
               ? {
                   role: "MENTOR",
-                  status: "ACTIVE",
                   publicCode: nextMentorCode,
                 }
               : {}),
@@ -1248,13 +1305,53 @@ export async function addLockedBankAccount(params: {
         400
       );
     }
+    try {
+      await assertPinNotLocked(user.id);
+    } catch (pinLockErr) {
+      throw new AuthError(
+        pinLockErr instanceof Error
+          ? pinLockErr.message
+          : "Tài khoản đang tạm khóa xác thực PIN.",
+        429
+      );
+    }
     const pinMatched = await verifyPassword(cleanPin, user.withdrawalPinHash);
     if (!pinMatched) {
-      throw new AuthError("Mã PIN rút tiền 6 số không chính xác.", 403);
+      const fail = await recordPinFailure(user.id);
+      throw new AuthError(
+        fail.locked
+          ? "Bạn đã nhập sai mã PIN 5 lần liên tiếp. Tính năng xác thực PIN tạm khóa 15 phút."
+          : `Mã PIN rút tiền 6 số không chính xác (còn ${fail.remainingAttempts} lần thử).`,
+        fail.locked ? 429 : 403
+      );
     }
+    await clearPinFailures(user.id);
   }
 
   const created = await prisma.$transaction(async (tx) => {
+    const existingAccounts = await tx.userBankAccount.findMany({
+      where: { userId: user.id },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    });
+    if (existingAccounts.length >= MAX_LOCKED_BANK_ACCOUNTS) {
+      throw new AuthError(
+        `Mỗi tài khoản chỉ được lưu tối đa ${MAX_LOCKED_BANK_ACCOUNTS} tài khoản ngân hàng nhận tiền cố định.`,
+        400
+      );
+    }
+    const dupInTx = existingAccounts.find(
+      (acc) =>
+        acc.bankCode.toUpperCase() === bankData.savedBankCode.toUpperCase() &&
+        normalizeAccountNumber(acc.accountNumber) === bankData.savedBankAccountNo
+    );
+    if (dupInTx) {
+      throw new AuthError(
+        "Tài khoản ngân hàng này đã được lưu cố định trước đó.",
+        409
+      );
+    }
+    const isActuallyFirst = existingAccounts.length === 0;
+
     const account = await tx.userBankAccount.create({
       data: {
         userId: user.id,
@@ -1263,15 +1360,17 @@ export async function addLockedBankAccount(params: {
         bankName: bankData.savedBankName,
         accountNumber: bankData.savedBankAccountNo,
         accountHolder: bankData.savedBankAccountHolder,
-        isPrimary: isFirstAccount,
+        isPrimary: isActuallyFirst,
       },
     });
 
     await tx.user.update({
       where: { id: user.id },
       data: {
-        ...(nextPinHashToSet ? { withdrawalPinHash: nextPinHashToSet } : {}),
-        ...(isFirstAccount ? bankData : {}),
+        ...(nextPinHashToSet && isActuallyFirst
+          ? { withdrawalPinHash: nextPinHashToSet }
+          : {}),
+        ...(isActuallyFirst ? bankData : {}),
       },
     });
 

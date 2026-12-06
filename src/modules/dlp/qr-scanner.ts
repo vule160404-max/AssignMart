@@ -15,21 +15,24 @@ function resolveJsQr(): JsQrFn {
   throw new Error("jsqr decoder function could not be resolved");
 }
 
+const MAX_SHARP_INPUT_PIXELS = 25_000_000; // 25 MP ceiling prevents pixel-flood OOM
+const PRIMARY_QR_MAX_DIMENSION = 1800;
+
 async function decodeBufferAtScale(
   imageBuffer: Buffer,
-  maxDimension?: number
+  maxDimension: number = PRIMARY_QR_MAX_DIMENSION
 ): Promise<QrScanResult> {
   const decodeQr = resolveJsQr();
 
-  let pipeline = sharp(imageBuffer, { failOn: "error" });
-  if (maxDimension) {
-    pipeline = pipeline.resize({
-      width: maxDimension,
-      height: maxDimension,
-      fit: "inside",
-      withoutEnlargement: true,
-    });
-  }
+  const pipeline = sharp(imageBuffer, {
+    failOn: "error",
+    limitInputPixels: MAX_SHARP_INPUT_PIXELS,
+  }).resize({
+    width: maxDimension,
+    height: maxDimension,
+    fit: "inside",
+    withoutEnlargement: true,
+  });
 
   const { data, info } = await pipeline
     .toColorspace("srgb")
@@ -66,13 +69,16 @@ export async function scanImageForQrCode(imageBuffer: Buffer): Promise<QrScanRes
   }
 
   try {
-    const primary = await decodeBufferAtScale(imageBuffer);
+    const primary = await decodeBufferAtScale(imageBuffer, PRIMARY_QR_MAX_DIMENSION);
     if (primary.hasQr) {
       return primary;
     }
 
     // Fallback pass for very large high-resolution screenshots where downscaling improves QR finder detection
-    const meta = await sharp(imageBuffer, { failOn: "error" }).metadata();
+    const meta = await sharp(imageBuffer, {
+      failOn: "error",
+      limitInputPixels: MAX_SHARP_INPUT_PIXELS,
+    }).metadata();
     if ((meta.width ?? 0) > 1200 || (meta.height ?? 0) > 1200) {
       return await decodeBufferAtScale(imageBuffer, 1000);
     }

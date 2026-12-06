@@ -9,7 +9,10 @@ import {
 } from "@/lib/auth";
 import { POST as registerPost } from "@/app/api/auth/register/route";
 import { POST as loginPost } from "@/app/api/auth/login/route";
-import { handleInboundTelegramUpdate } from "@/modules/notifications/telegram.service";
+import {
+  ensureUserTelegramLinkToken,
+  handleInboundTelegramUpdate,
+} from "@/modules/notifications/telegram.service";
 import { processInboundPaymentSignal } from "@/modules/payments/webhook-processor";
 import {
   acceptDeliverable,
@@ -156,15 +159,19 @@ describe("Independent 3-Persona Full-Project E2E Audit (Client, Mentor, Admin)",
       expect(mentor.role).toBe("MENTOR");
       expect(mentor.publicCode.startsWith("M-")).toBe(true);
 
-      // 3. Mandatory Web Username Setup for Client + Telegram /start -> type username linking
+      // 3. Mandatory Web Username Setup for Client + Cryptographic single-use Telegram /start <token> linking
       await setUserUsername({ userId: client.id, username: clientUsername });
+      const [clientTgToken, mentorTgToken] = await Promise.all([
+        ensureUserTelegramLinkToken(client.id),
+        ensureUserTelegramLinkToken(mentor.id),
+      ]);
 
       const linkClient = await handleInboundTelegramUpdate({
         update_id: 77001,
         message: {
           chat: { id: 9001001, type: "private" },
           from: { username: "tg_khach_audit" },
-          text: clientUsername,
+          text: `/start ${clientTgToken}`,
         },
       });
       expect(linkClient.linkedUserId).toBe(client.id);
@@ -174,7 +181,7 @@ describe("Independent 3-Persona Full-Project E2E Audit (Client, Mentor, Admin)",
         message: {
           chat: { id: 9001002, type: "private" },
           from: { username: "tg_ctv_audit" },
-          text: `@${mentorUsername}`,
+          text: `/start ${mentorTgToken}`,
         },
       });
       expect(linkMentor.linkedUserId).toBe(mentor.id);

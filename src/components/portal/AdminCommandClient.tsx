@@ -1818,26 +1818,28 @@ export function AdminCommandClient() {
                               </strong>
                             </div>
                           )}
-                          {m.kycDossier.credentialLookupUrl && (
+                          {m.kycDossier.credentialLookupUrl &&
+                            /^https:\/\//i.test(m.kycDossier.credentialLookupUrl) && (
                             <div className="truncate">
                               <span className="text-slate-500">Link tra cứu:</span>{" "}
                               <a
                                 href={m.kycDossier.credentialLookupUrl}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="font-semibold text-[#1D4ED8] underline"
                               >
                                 Mở cổng tra cứu ↗
                               </a>
                             </div>
                           )}
-                          {m.kycDossier.verificationVideoUrl && (
+                          {m.kycDossier.verificationVideoUrl &&
+                            /^https:\/\//i.test(m.kycDossier.verificationVideoUrl) && (
                             <div className="truncate">
                               <span className="text-slate-500">Video 10s đối chiếu:</span>{" "}
                               <a
                                 href={m.kycDossier.verificationVideoUrl}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="font-semibold text-emerald-700 underline"
                               >
                                 Xem video xác thực ↗

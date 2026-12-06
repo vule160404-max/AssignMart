@@ -232,8 +232,8 @@ async function resolveParticipantContext(
     throw new ChatAccessError("Không tìm thấy đơn hàng.", 404);
   }
 
-  if (!user || user.status === "BANNED") {
-    throw new ChatAccessError("Tài khoản không hợp lệ.", 401);
+  if (!user || user.status !== "ACTIVE") {
+    throw new ChatAccessError("Tài khoản không hợp lệ hoặc đang bị khóa.", 401);
   }
 
   const isClient = order.clientId === user.id;
@@ -437,20 +437,29 @@ async function persistSanitizedAttachment(params: {
     let outMime = params.attachment.mimeType || "image/png";
     try {
       if (outExt === "jpg" || outExt === "jpeg") {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          failOn: "error",
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .jpeg({ quality: 90 })
           .toBuffer();
         outExt = "jpg";
         outMime = "image/jpeg";
       } else if (outExt === "webp") {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          failOn: "error",
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .webp({ quality: 90 })
           .toBuffer();
         outMime = "image/webp";
       } else {
-        cleanImageBuffer = await sharp(params.attachment.buffer)
+        cleanImageBuffer = await sharp(params.attachment.buffer, {
+          failOn: "error",
+          limitInputPixels: 25_000_000,
+        })
           .rotate()
           .png()
           .toBuffer();
@@ -513,13 +522,21 @@ async function persistSanitizedAttachment(params: {
   }
 
   const isFinalDeliverable = stage === "FINAL_DELIVERABLE";
-  const resolvedMime =
-    params.attachment.mimeType ||
-    (sanitized.sanitizedFilename.endsWith(".pdf")
-      ? "application/pdf"
-      : sanitized.sanitizedFilename.endsWith(".docx")
-        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        : "application/octet-stream");
+  // Derive canonical MIME strictly from sanitized extension (never trust attacker-controlled file.type)
+  const lowerOut = sanitized.sanitizedFilename.toLowerCase();
+  const resolvedMime = lowerOut.endsWith(".pdf")
+    ? "application/pdf"
+    : lowerOut.endsWith(".docx")
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : lowerOut.endsWith(".xlsx")
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : lowerOut.endsWith(".pptx")
+          ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          : lowerOut.endsWith(".zip")
+            ? "application/zip"
+            : lowerOut.endsWith(".txt") || lowerOut.endsWith(".md") || lowerOut.endsWith(".csv")
+              ? "text/plain; charset=utf-8"
+              : "application/octet-stream";
 
   const storageKey = await writeOrderStorageFile(
     params.order.orderCode,
@@ -964,14 +981,18 @@ export async function uploadOrderDeliverable(params: {
       throw err;
     }
 
-    const resolvedFinalMime =
-      params.mimeType && params.mimeType !== "application/octet-stream"
-        ? params.mimeType
-        : sanitizedFinal.sanitizedFilename.endsWith(".pdf")
-          ? "application/pdf"
-          : sanitizedFinal.sanitizedFilename.endsWith(".docx")
-            ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            : "application/octet-stream";
+    const lowerFinal = sanitizedFinal.sanitizedFilename.toLowerCase();
+    const resolvedFinalMime = lowerFinal.endsWith(".pdf")
+      ? "application/pdf"
+      : lowerFinal.endsWith(".docx")
+        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        : lowerFinal.endsWith(".xlsx")
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : lowerFinal.endsWith(".pptx")
+            ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            : lowerFinal.endsWith(".zip")
+              ? "application/zip"
+              : "application/octet-stream";
 
     const previewFilename = `${baseTag}_PREVIEW.pdf`;
 
@@ -1092,8 +1113,8 @@ export async function streamProtectedOrderFile(params: {
     },
   });
 
-  if (!user || user.status === "BANNED") {
-    throw new ChatAccessError("Tài khoản không hợp lệ.", 401);
+  if (!user || user.status !== "ACTIVE") {
+    throw new ChatAccessError("Tài khoản không hợp lệ hoặc đang bị khóa.", 401);
   }
 
   const file = await prisma.orderFile.findFirst({

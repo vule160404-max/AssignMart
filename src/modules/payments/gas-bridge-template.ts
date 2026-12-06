@@ -79,10 +79,17 @@ function scanBankEmailsTrigger() {
 
   try {
     var label = getOrCreateProcessedLabel();
+    // STRICT ANTI-SPOOFING: ONLY accept mail from official bank domains (NEVER "OR subject:")
+    var TRUSTED_BANK_DOMAINS = [
+      "cake.vn", "acb.com.vn", "timo.vn", "vietcombank.com.vn", "mbbank.com.vn",
+      "techcombank.com.vn", "tpb.vn", "vpbank.com.vn", "bidv.com.vn", "vietinbank.com.vn",
+      "vietinbank.vn", "sacombank.com.vn", "agribank.com.vn", "vib.com.vn", "ocb.com.vn",
+      "hdbank.com.vn", "msb.com.vn", "shb.com.vn"
+    ];
     var query =
       "newer_than:2d -label:" +
       PROCESSED_LABEL +
-      " (from:(cake.vn OR acb.com.vn OR timo.vn OR vietcombank.com.vn OR mbbank.com.vn OR techcombank.com.vn OR tpb.vn OR vpbank.com.vn OR bidv.com.vn OR vietinbank.vn OR sacombank.com.vn OR agribank.com.vn OR vib.com.vn OR ocb.com.vn OR hdbank.com.vn OR msb.com.vn OR shb.com.vn) OR subject:(bien dong so du OR thong bao giao dich OR giao dich thanh cong OR nhan tien))";
+      " from:(" + TRUSTED_BANK_DOMAINS.join(" OR ") + ")";
 
     var threads = GmailApp.search(query, 0, 30);
     if (!threads || threads.length === 0) {
@@ -109,6 +116,32 @@ function scanBankEmailsTrigger() {
         }
 
         var sender = msg.getFrom() || "";
+        // Verify sender email domain AND SPF/DKIM pass in Authentication-Results to prevent spoofed bank emails
+        var emailMatch = sender.toLowerCase().match(/[a-z0-9._%+-]+@([a-z0-9.-]+)/);
+        var senderDomain = emailMatch ? emailMatch[1] : "";
+        var trustedDomain = "";
+        for (var td = 0; td < TRUSTED_BANK_DOMAINS.length; td++) {
+          var dom = TRUSTED_BANK_DOMAINS[td];
+          if (senderDomain === dom || senderDomain.slice(-(dom.length + 1)) === "." + dom) {
+            trustedDomain = dom;
+            break;
+          }
+        }
+        var rawHeaders = "";
+        try {
+          rawHeaders = String(msg.getRawContent() || "").slice(0, 8192).toLowerCase();
+        } catch (e) {}
+        var authPassed =
+          rawHeaders.indexOf("dkim=pass") !== -1 ||
+          rawHeaders.indexOf("spf=pass") !== -1;
+
+        if (!trustedDomain || !authPassed) {
+          Logger.log("[AssignMart GAS] Chặn email giả mạo/không xác thực SPF-DKIM từ: " + sender);
+          processedIds.push(msgId);
+          processedMap[msgId] = true;
+          continue;
+        }
+
         var subject = msg.getSubject() || "";
         var body = msg.getBody() || msg.getPlainBody() || "";
         var parsed = parseBankNotificationText(sender, subject, body, msg.getDate(), msgId);

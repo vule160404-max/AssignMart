@@ -154,7 +154,7 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(STRUCTURED_DATA_JSON_LD),
+            __html: JSON.stringify(STRUCTURED_DATA_JSON_LD).replace(/</g, "\\u003c"),
           }}
         />
         <LanguageProvider>

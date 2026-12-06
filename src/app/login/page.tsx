@@ -30,8 +30,13 @@ export default async function LoginPage({
     redirect(user.role === "ADMIN" ? "/admin" : "/client");
   }
   const initialRole = resolveInitialRole(params["vai-tro"]);
+  const safeParamRedirect =
+    typeof params.redirect === "string" &&
+    /^\/(?!\/|\\)/.test(params.redirect)
+      ? params.redirect
+      : undefined;
   const computedRedirect =
-    params.redirect ||
+    safeParamRedirect ||
     (params["muc-gia"]
       ? `/client/orders/new?muc-gia=${encodeURIComponent(params["muc-gia"])}`
       : undefined);

@@ -15,8 +15,9 @@ function getWebhookSecret(): string {
 
 export async function POST(request: Request) {
   if (
-    process.env.NODE_ENV !== "test" &&
-    process.env.ALLOW_PAYMENT_SIMULATOR !== "true"
+    process.env.NODE_ENV === "production" ||
+    (process.env.NODE_ENV !== "test" &&
+      process.env.ALLOW_PAYMENT_SIMULATOR !== "true")
   ) {
     return NextResponse.json(
       {
@@ -77,9 +78,15 @@ export async function POST(request: Request) {
         ? Number(body.amount)
         : NaN;
 
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+  if (
+    !Number.isFinite(numericAmount) ||
+    !Number.isInteger(numericAmount) ||
+    !Number.isSafeInteger(numericAmount) ||
+    numericAmount <= 0 ||
+    numericAmount > 500_000_000
+  ) {
     return NextResponse.json(
-      { ok: false, error: "Số tiền thanh toán phải lớn hơn 0 VNĐ." },
+      { ok: false, error: "Số tiền thanh toán phải là số nguyên từ 1đ đến 500.000.000đ." },
       { status: 400 },
     );
   }
@@ -103,12 +110,12 @@ export async function POST(request: Request) {
       .replace(/[^A-Za-z0-9]/g, "")
       .toUpperCase();
     rawDescription =
-      typeof body.rawDescription === "string" && body.rawDescription.trim()
+      isAdmin && typeof body.rawDescription === "string" && body.rawDescription.trim()
         ? body.rawDescription.trim()
         : `MBVCB.SIM.${Date.now().toString().slice(-6)}.NAPVI ${compactCode}`;
   } else {
     rawDescription =
-      typeof body.rawDescription === "string" && body.rawDescription.trim()
+      isAdmin && typeof body.rawDescription === "string" && body.rawDescription.trim()
         ? body.rawDescription.trim()
         : paymentCode
           ? `MBVCB.SIM.${Date.now().toString().slice(-6)}.${paymentCode} CT tu ${user.publicCode}`

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
+  ensureUserTelegramLinkToken,
   pollTelegramUpdatesForUserLink,
   resolveTelegramBotUsername,
   sendUserOrderTelegramAlert,
@@ -30,10 +31,14 @@ export async function GET() {
       dbUser?.username || dbUser?.mentorProfile?.username || null;
     const requiresUsername = dbUser?.role !== "ADMIN" && !webUsername;
 
-    // Simple personal Bot link: user opens Bot -> taps Start -> types their web username
-    const deepLinkUrl =
+    // Authenticated cryptographic deep-link token prevents public-username hijacking
+    const linkToken =
       !requiresUsername && botUsername
-        ? `https://t.me/${encodeURIComponent(botUsername)}`
+        ? await ensureUserTelegramLinkToken(session.id)
+        : null;
+    const deepLinkUrl =
+      !requiresUsername && botUsername && linkToken
+        ? `https://t.me/${encodeURIComponent(botUsername)}?start=${encodeURIComponent(linkToken)}`
         : null;
 
     return NextResponse.json({

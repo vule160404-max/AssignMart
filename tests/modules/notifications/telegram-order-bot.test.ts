@@ -82,6 +82,10 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     expect(verifyTelegramWebhookSecretHeader(fakeBotToken, "tampered")).toBe(
       false
     );
+    // Multi-byte UTF-8 secret with matching char length must safely return false (never throw RangeError)
+    expect(
+      verifyTelegramWebhookSecretHeader(fakeBotToken, "đ".repeat(validSecret.length))
+    ).toBe(false);
 
     // Rejects unauthorized webhook POST when bot token configured in setting
     await prisma.systemSetting.upsert({
@@ -112,7 +116,7 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
       where: { key: "NOTIFICATION_CONFIG" },
     });
 
-    // 1. /start prompts user to enter their web username (does not auto-link yet)
+    // 1. Bare /start without secret token must NOT link any user
     const startInbound = await handleInboundTelegramUpdate({
       update_id: 991000,
       message: {
@@ -124,30 +128,29 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     expect(startInbound.handled).toBe(true);
     expect(startInbound.linkedUserId).toBeUndefined();
 
-    // 2. Typing an unknown username does NOT link
-    const unknownUsernameInbound = await handleInboundTelegramUpdate({
-      update_id: 991001,
-      message: {
-        chat: { id: 8877665544, type: "private" },
-        from: { username: "sinhvien_bk" },
-        text: `nonexistent${tag}`,
-      },
-    });
-    expect(unknownUsernameInbound.handled).toBe(true);
-    expect(unknownUsernameInbound.linkedUserId).toBeUndefined();
-
-    // 3. Once user sets web username and types it into Bot chat, it links immediately
+    // 2. Typing a public web username MUST NOT link/hijack the victim's Telegram alerts
     await prisma.user.update({
       where: { id: user.id },
       data: { username: `client${tag}` },
     });
+    const hijackAttempt = await handleInboundTelegramUpdate({
+      update_id: 991001,
+      message: {
+        chat: { id: 999111222, type: "private" },
+        from: { username: "attacker_tg" },
+        text: `client${tag}`,
+      },
+    });
+    expect(hijackAttempt.handled).toBe(true);
+    expect(hijackAttempt.linkedUserId).toBeUndefined();
 
+    // 3. Using the authenticated single-use cryptographic /start <token> links cleanly
     const inbound = await handleInboundTelegramUpdate({
       update_id: 991002,
       message: {
         chat: { id: 8877665544, type: "private" },
         from: { username: "sinhvien_bk" },
-        text: `client${tag}`,
+        text: `/start ${token}`,
       },
     });
     expect(inbound.handled).toBe(true);
@@ -159,6 +162,22 @@ describe("Telegram Customer & Mentor Order Notification Bot", () => {
     expect(refreshed.telegramChatId).toBe("8877665544");
     expect(refreshed.telegramUsername).toBe("sinhvien_bk");
     expect(refreshed.notifyTelegram).toBe(true);
+    expect(refreshed.telegramLinkToken).toBeNull();
+
+    // 4. Replaying the same single-use token from another chat must fail
+    const replayAttempt = await handleInboundTelegramUpdate({
+      update_id: 991003,
+      message: {
+        chat: { id: 777000111, type: "private" },
+        from: { username: "replay_attacker" },
+        text: `/start ${token}`,
+      },
+    });
+    expect(replayAttempt.linkedUserId).toBeUndefined();
+    const stillVictim = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+    });
+    expect(stillVictim.telegramChatId).toBe("8877665544");
   });
 
   it("dispatches TELEGRAM-only alerts (zero EMAIL) to Client & Mentor with web usernames across order lifecycle", async () => {
