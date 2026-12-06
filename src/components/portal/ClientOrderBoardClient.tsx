@@ -104,10 +104,10 @@ export function ClientOrderBoardClient({
       hero={{
         crumbs: [{ label: "Sảnh đơn cộng đồng" }],
         eyebrow: `${viewerBadgeLabel} · ${orders.length} yêu cầu trên sàn`,
-        title: "Sảnh đơn trực tiếp,",
-        accent: "gọn rõ giá & tiến độ thật.",
+        title: "Sảnh đơn cộng đồng,",
+        accent: "gọn rõ tiến độ.",
         description:
-          "Xem nhanh các yêu cầu đang hoạt động trên AssignMart (ẩn danh 2 chiều qua @username và #K-xxxx). Bấm \"Đăng tương tự\" để lấy sẵn khung ngân sách phù hợp.",
+          "Xem nhanh các bài đang mở và đang thực hiện trên AssignMart. Bấm \"Đăng tương tự\" để tạo đơn mới theo khung có sẵn.",
         actions: (
           <>
             {isVerifiedContributor ? (

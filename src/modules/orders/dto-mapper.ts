@@ -204,10 +204,7 @@ function formatMaskedMentorAlias(order: {
     return null;
   }
   const cleanMentorCode = normalizePublicCode(order.mentor.publicCode, "M-000");
-  const badge = order.mentor.mentorProfile?.verifiedBadgeLabel;
-  return badge
-    ? `Chuyên gia #${cleanMentorCode} • ${badge}`
-    : `Chuyên gia #${cleanMentorCode}`;
+  return `Chuyên gia #${cleanMentorCode}`;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -274,26 +274,18 @@ export function UnifiedOrderBoardCard({
       {/* Bottom Financial Ribbon + Action Footer */}
       <div className="mt-3 space-y-2.5">
         {financialMode === "mentor" ? (
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E4ECFD] bg-[#F5F8FF] px-3 py-2 tabular-nums">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E4ECFD] bg-[#F5F8FF] px-3 py-2 tabular-nums">
             <div>
               <div className="text-[10px] font-medium text-slate-500">
-                Khách trả
+                Tiền nhận về
               </div>
-              <div className="font-mono text-xs font-bold text-[#06162D]">
-                {formatVndClient(item.orderAmount)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-medium text-slate-500">
-                Thực nhận{typeof item.feeBps === "number" ? ` (-${item.feeBps / 100}%)` : ""}
-              </div>
-              <div className="font-mono text-xs font-extrabold text-emerald-700">
+              <div className="font-mono text-sm font-extrabold text-emerald-700">
                 {formatVndClient(item.estimatedNetPayout ?? item.orderAmount)}
               </div>
             </div>
             <div className="text-right">
               <div className="text-[10px] font-medium text-slate-500">
-                Cọc từ ví
+                Cọc đúng hạn
               </div>
               <div className="font-mono text-xs font-extrabold text-amber-800">
                 {formatVndClient(item.mentorBondAmount)}
@@ -304,7 +296,7 @@ export function UnifiedOrderBoardCard({
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E4ECFD] bg-[#F5F8FF] px-3 py-2 tabular-nums">
             <div>
               <div className="text-[10px] font-medium text-slate-500">
-                Ngân sách giữ hộ
+                Ngân sách đơn
               </div>
               <div className="font-mono text-sm font-extrabold text-[#06162D]">
                 {formatVndClient(item.orderAmount)}
@@ -313,7 +305,7 @@ export function UnifiedOrderBoardCard({
             <div className="text-right">
               <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
                 <ShieldCheck className="h-3 w-3" />
-                <span>Cọc CTV 15%</span>
+                <span>Cọc đúng hạn</span>
               </div>
               <div className="font-mono text-xs font-bold text-emerald-800">
                 {formatVndClient(item.mentorBondAmount)}
@@ -446,8 +438,8 @@ export function UnifiedBoardFilterBar<TGroup extends string, TStatus extends str
             })}
           </div>
         ) : (
-          <span className="text-[11px] font-semibold text-emerald-700">
-            100% đơn đã khóa đủ ngân sách an toàn tại sàn
+          <span className="text-[11px] font-medium text-slate-500">
+            Tiền cọc hoàn 100% cùng tiền công khi giao đúng hạn
           </span>
         )}
         <span className="text-[11.5px] text-slate-500">

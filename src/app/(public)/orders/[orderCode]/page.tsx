@@ -24,6 +24,7 @@ interface OrderDetailPageProps {
 function formatDateTimeVi(iso: string | null): string {
   if (!iso) return "—";
   return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -85,8 +86,16 @@ export default async function PublicOrderDetailPage({
 
   const feePercent = (order.platformFeeBps / 100).toFixed(0);
   const isFulfilledInHouse =
-    Boolean(order.mentorAlias?.includes("Ban Chuyên Môn")) &&
-    order.mentorBondAmount === 0;
+    Boolean(
+      order.mentorAlias?.includes("Ban Chuyên Môn") ||
+        order.mentorAlias?.includes("Đội ngũ")
+    ) && order.mentorBondAmount === 0;
+  const cleanUserCode = user?.publicCode?.replace(/^#+/, "") ?? "";
+  const isMentorViewer = Boolean(
+    user &&
+      user.role === "MENTOR" &&
+      !order.clientAlias.endsWith(`#${cleanUserCode}`)
+  );
 
   const timelineSteps = [
     {
@@ -361,38 +370,52 @@ export default async function PublicOrderDetailPage({
 
               <div className="voucher-top">
                 <div className="amt-row">
-                  <span className="amt-caption">Ngân sách đơn giữ tại sàn</span>
+                  <span className="amt-caption">
+                    {isMentorViewer ? "Tiền nhận về khi xong" : "Ngân sách đơn"}
+                  </span>
                   <span className="amt-big tabular-nums">
-                    {formatVnd(order.orderAmount)}
+                    {formatVnd(
+                      isMentorViewer
+                        ? order.estimatedMentorNetPayout
+                        : order.orderAmount
+                    )}
                   </span>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
-                  <span className="font-semibold text-slate-600">Hạn cần bàn giao</span>
+                  <span className="font-semibold text-slate-600">Hạn bàn giao</span>
                   <CountdownBadge deadlineAt={order.deadlineAt} status={order.status} />
                 </div>
               </div>
 
               <div className="perforation" aria-hidden="true">
                 <div className="perf-line" />
-                <span className="perf-clasp">Khóa hai đầu minh bạch</span>
+                <span className="perf-clasp">
+                  {isMentorViewer ? "Chi tiết đơn nhận làm" : "Thông tin cọc đơn"}
+                </span>
               </div>
 
               <div className="voucher-stubs">
                 <div className="stubs-two">
                   <div className="stub-col">
-                    <small>Cuống khách đặt (100%)</small>
+                    <small>{isMentorViewer ? "Tiền nhận về" : "Ngân sách đơn"}</small>
                     <strong className="tabular-nums">
-                      {formatVnd(order.orderAmount)}
+                      {formatVnd(
+                        isMentorViewer
+                          ? order.estimatedMentorNetPayout
+                          : order.orderAmount
+                      )}
                     </strong>
                     <span className="sub-hint">
-                      {order.isClientEscrow100Locked
-                        ? "Đã giữ đủ tại két sàn · Phí đặt 0đ"
-                        : "Đang chờ khách nạp đủ tiền"}
+                      {isMentorViewer
+                        ? "Chuyển về ví khi khách nghiệm thu"
+                        : order.isClientEscrow100Locked
+                          ? "Đã khóa đủ từ ví"
+                          : "Đang chờ khách cọc"}
                     </span>
                   </div>
                   <div className="stub-col">
-                    <small>Cuống người làm (Cọc)</small>
+                    <small>Cọc đúng hạn</small>
                     <strong className="tabular-nums">
                       {isFulfilledInHouse
                         ? "Miễn cọc"
@@ -400,29 +423,33 @@ export default async function PublicOrderDetailPage({
                     </strong>
                     <span className="sub-hint">
                       {isFulfilledInHouse
-                        ? "Đội ngũ của sàn trực tiếp đảm bảo"
+                        ? "Đội ngũ sàn đảm nhận"
                         : order.mentorBondLocked
-                          ? "Đã khóa cọc cam kết đúng hẹn"
-                          : "Hoàn lại 100% khi giao bài đúng giờ"}
+                          ? "Đã cọc đúng hạn"
+                          : "Hoàn 100% khi giao đúng hạn"}
                     </span>
                   </div>
                 </div>
 
                 <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                  {!isMentorViewer && (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Phí dịch vụ ({feePercent}%):</span>
+                        <strong className="mono tabular-nums text-[#0B1528]">
+                          {formatVnd(order.orderAmount - order.estimatedMentorNetPayout)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Chuyên gia nhận về:</span>
+                        <strong className="mono tabular-nums text-[#059669]">
+                          {formatVnd(order.estimatedMentorNetPayout)}
+                        </strong>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between">
-                    <span>Phí sàn ({feePercent}% chỉ tính trên công):</span>
-                    <strong className="mono tabular-nums text-[#0B1528]">
-                      {formatVnd(order.orderAmount - order.estimatedMentorNetPayout)}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Chuyên gia thực nhận khi xong:</span>
-                    <strong className="mono tabular-nums text-[#059669]">
-                      {formatVnd(order.estimatedMentorNetPayout)}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Bảo hành chỉnh sửa sau khi nhận:</span>
+                    <span>Bảo hành chỉnh sửa:</span>
                     <strong className="text-[#0B1528]">{order.warrantyHours} giờ</strong>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import {
   EscrowInvariantError,
@@ -479,7 +479,7 @@ export async function createWithdrawalRequest(params: {
           userRole: user?.role ?? "CLIENT",
           availableBalanceAfter: toSafeVndNumber(updatedWallet.availableBalance),
         };
-      })
+      }, DB_TX_OPTIONS)
       .catch(async (err) => {
         if (antiCheatDiscrepancyDetected) {
           const snap = antiCheatDiscrepancyDetected as {
@@ -765,7 +765,7 @@ export async function processWithdrawalRequest(params: {
         amount: toSafeVndNumber(req.amount),
         processedAt: now.toISOString(),
       };
-    });
+    }, DB_TX_OPTIONS);
   });
 
   await Promise.all([

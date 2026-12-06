@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { calculateRequiredMentorBond } from "@/config/brand";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import { computeClientLoyaltyCashbackVnd } from "@/lib/member-tiers";
 import { recalculateMentorReputation } from "@/modules/reputation/reputation.service";
@@ -106,7 +106,9 @@ export async function depositToWalletFromWebhook(
     };
   };
 
-  const result = await (tx ? execute(tx) : prisma.$transaction(execute));
+  const result = await (tx
+    ? execute(tx)
+    : prisma.$transaction(execute, DB_TX_OPTIONS));
 
   if (!tx) {
     await Promise.all([
@@ -162,16 +164,17 @@ export async function lockClientOrderEscrow(
       );
     }
 
-    const updatedWallet = await db.wallet.findUniqueOrThrow({
-      where: { id: wallet.id },
-    });
-
-    const order = await db.order.update({
-      where: { id: params.orderId },
-      data: {
-        escrowLockedAmount: { increment: amountBig },
-      },
-    });
+    const [updatedWallet, order] = await Promise.all([
+      db.wallet.findUniqueOrThrow({
+        where: { id: wallet.id },
+      }),
+      db.order.update({
+        where: { id: params.orderId },
+        data: {
+          escrowLockedAmount: { increment: amountBig },
+        },
+      }),
+    ]);
 
     await db.ledgerEntry.create({
       data: {
@@ -197,7 +200,7 @@ export async function lockClientOrderEscrow(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  return tx ? execute(tx) : prisma.$transaction(execute, DB_TX_OPTIONS);
 }
 
 export async function refundClientOrderEscrow(
@@ -247,16 +250,17 @@ export async function refundClientOrderEscrow(
       );
     }
 
-    const updatedWallet = await db.wallet.findUniqueOrThrow({
-      where: { id: wallet.id },
-    });
-
-    await db.order.update({
-      where: { id: order.id },
-      data: {
-        escrowLockedAmount: { decrement: amountBig },
-      },
-    });
+    const [updatedWallet] = await Promise.all([
+      db.wallet.findUniqueOrThrow({
+        where: { id: wallet.id },
+      }),
+      db.order.update({
+        where: { id: order.id },
+        data: {
+          escrowLockedAmount: { decrement: amountBig },
+        },
+      }),
+    ]);
 
     await db.ledgerEntry.create({
       data: {
@@ -281,7 +285,7 @@ export async function refundClientOrderEscrow(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  return tx ? execute(tx) : prisma.$transaction(execute, DB_TX_OPTIONS);
 }
 
 export async function lockMentorBond(
@@ -367,7 +371,7 @@ export async function lockMentorBond(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  return tx ? execute(tx) : prisma.$transaction(execute, DB_TX_OPTIONS);
 }
 
 export async function settleCompletedOrder(
@@ -623,7 +627,7 @@ export async function settleCompletedOrder(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  return tx ? execute(tx) : prisma.$transaction(execute, DB_TX_OPTIONS);
 }
 
 export async function slashMentorBond(
@@ -795,7 +799,7 @@ export async function slashMentorBond(
     };
   };
 
-  return tx ? execute(tx) : prisma.$transaction(execute);
+  return tx ? execute(tx) : prisma.$transaction(execute, DB_TX_OPTIONS);
 }
 
 export async function getPlatformLedgerSummary() {

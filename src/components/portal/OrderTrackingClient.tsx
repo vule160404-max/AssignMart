@@ -298,15 +298,15 @@ export function OrderTrackingClient({
     <PortalPage
       hero={{
         crumbs: [{ label: "Theo dõi đơn hàng" }],
-        eyebrow: `${viewerAlias} · Theo dõi tiến độ trực tiếp`,
+        eyebrow: viewerAlias,
         title: "Theo dõi đơn hàng",
-        accent: "minh bạch từng mốc & dòng tiền.",
+        accent: "theo từng mốc tiến độ.",
         description:
           viewerRole === "MENTOR"
-            ? "Xem nhanh hạn giao bài, mốc kiểm tra 50% – 80%, tiền cọc cam kết và thù lao thực nhận của toàn bộ đơn bạn đang phụ trách."
+            ? "Xem hạn giao bài, mốc tiến độ 50% – 80%, cọc đúng hạn và tiền nhận về của các đơn bạn phụ trách."
             : viewerRole === "ADMIN"
-              ? "Tra cứu tiến độ 5 bước, mốc bàn giao và dòng tiền giữ hộ trên toàn bộ đơn hàng của sàn."
-              : "Theo dõi toàn bộ trạng thái giữ tiền hộ, mốc tiến độ 50% – 80%, bản xem trước và thời hạn bảo hành của các đơn hàng của bạn.",
+              ? "Tra cứu tiến độ 5 bước, mốc bàn giao và trạng thái thanh toán các đơn trên sàn."
+              : "Theo dõi tiến độ thực hiện, bản xem trước và thời hạn bảo hành cho các đơn bạn đã đăng.",
         actions: (
           <Link href={primaryCta.href} className="v4-btn-solid v4-btn-sm">
             {primaryCta.label}
@@ -622,29 +622,35 @@ export function OrderTrackingClient({
                   <div>
                     <div className="text-[11px] text-slate-500">
                       {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
-                        ? "Thù lao thực nhận dự kiến"
-                        : "Giá trị đơn / Giữ hộ"}
+                        ? "Tiền nhận về"
+                        : "Ngân sách đơn"}
                     </div>
                     <div className="mt-0.5 font-mono font-extrabold text-[#06162D] tabular-nums">
                       {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
                         ? formatVndClient(o.estimatedNetPayout)
                         : formatVndClient(o.orderAmount)}
                     </div>
-                    <div
-                      className={`text-[10.5px] font-semibold ${
-                        o.escrowLockedAmount >= o.orderAmount
-                          ? "text-emerald-700"
-                          : "text-amber-800"
-                      }`}
-                    >
-                      {o.escrowLockedAmount >= o.orderAmount
-                        ? "Đã giữ đủ 100% tại sàn"
-                        : "Chờ cọc tiền đăng bài"}
-                    </div>
+                    {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR") ? (
+                      <div className="text-[10.5px] font-semibold text-emerald-700">
+                        Nhận về ví khi xong bài
+                      </div>
+                    ) : (
+                      <div
+                        className={`text-[10.5px] font-semibold ${
+                          o.escrowLockedAmount >= o.orderAmount
+                            ? "text-emerald-700"
+                            : "text-amber-800"
+                        }`}
+                      >
+                        {o.escrowLockedAmount >= o.orderAmount
+                          ? "Đã khóa đủ từ ví"
+                          : "Chờ cọc tiền đăng bài"}
+                      </div>
+                    )}
                   </div>
 
                   <div>
-                    <div className="text-[11px] text-slate-500">Cọc cam kết đúng hẹn</div>
+                    <div className="text-[11px] text-slate-500">Cọc đúng hạn</div>
                     <div className="mt-0.5 font-mono font-bold text-[#0B2559] tabular-nums">
                       {o.fulfilledInHouse
                         ? "Đội ngũ sàn"
@@ -652,9 +658,9 @@ export function OrderTrackingClient({
                     </div>
                     <div className="text-[10.5px] text-slate-500">
                       {o.mentorBondLocked
-                        ? "Đã khóa cọc 15%"
+                        ? "Đã cọc đúng hạn"
                         : o.fulfilledInHouse
-                          ? "Sàn bảo đảm tiến độ"
+                          ? "Đội ngũ sàn đảm nhận"
                           : "Chờ người nhận cọc"}
                     </div>
                   </div>

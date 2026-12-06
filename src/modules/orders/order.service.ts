@@ -4,7 +4,7 @@ import {
   calculateRequiredMentorBond,
   getTierFeeBps,
 } from "@/config/brand";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
 import {
   formatVnd,
   generateOrderCode,
@@ -294,7 +294,7 @@ export async function createOrderDraft(params: {
       deadlineAt: order.deadlineAt.toISOString(),
       createdAt: order.createdAt.toISOString(),
     };
-  });
+  }, DB_TX_OPTIONS);
 
   await recordUserActivity({
     userId: params.clientId,
@@ -458,6 +458,7 @@ export async function fundOrderFromWallet(params: {
         orderCode: order.orderCode,
         title: order.title,
         status: order.status,
+        orderAmountBig: order.orderAmount,
         orderAmount: toSafeVndNumber(order.orderAmount),
         escrowLockedAmount: toSafeVndNumber(order.escrowLockedAmount),
         alreadyFunded: true,
@@ -502,28 +503,30 @@ export async function fundOrderFromWallet(params: {
       },
     });
 
-    await tx.publicActivityEvent.create({
-      data: {
-        eventType: "ORDER_FUNDED",
-        orderCode: order.orderCode,
-        amountVnd: order.orderAmount,
-        maskedMessage: `Khách vừa gửi đủ ${formatVnd(order.orderAmount)} nhờ sàn giữ hộ cho đơn #${order.orderCode} (${order.title.slice(0, 48)})`,
-      },
-    });
-
     return {
       id: updatedOrder.id,
       orderCode: updatedOrder.orderCode,
       title: order.title,
       status: updatedOrder.status,
+      orderAmountBig: order.orderAmount,
       orderAmount: toSafeVndNumber(updatedOrder.orderAmount),
       escrowLockedAmount: toSafeVndNumber(updatedOrder.escrowLockedAmount),
       alreadyFunded: false,
     };
-  });
+  }, DB_TX_OPTIONS);
 
   if (!txOut.alreadyFunded) {
     await Promise.all([
+      prisma.publicActivityEvent
+        .create({
+          data: {
+            eventType: "ORDER_FUNDED",
+            orderCode: txOut.orderCode,
+            amountVnd: txOut.orderAmountBig,
+            maskedMessage: `Khách vừa gửi đủ ${formatVnd(txOut.orderAmountBig)} nhờ sàn giữ hộ cho đơn #${txOut.orderCode} (${txOut.title.slice(0, 48)})`,
+          },
+        })
+        .catch(() => undefined),
       recordUserActivity({
         userId: params.clientId,
         actorRole: "CLIENT",
@@ -616,7 +619,7 @@ export async function boostOrderBudget(params: {
       escrowLockedAmount: toSafeVndNumber(updated.escrowLockedAmount),
       mentorBondAmount: toSafeVndNumber(updated.mentorBondAmount),
     };
-  });
+  }, DB_TX_OPTIONS);
 }
 
 export async function approveOrderForForum(params: {
@@ -625,13 +628,20 @@ export async function approveOrderForForum(params: {
   adminId?: string;
   approvalNote?: string;
 }) {
-  const txOut = await prisma.$transaction(async (tx) => {
-    const order = await findOrderByIdentifier(tx, params);
-    const client = await tx.user.findUnique({
-      where: { id: order.clientId },
+  const preOrder = await findOrderByIdentifier(prisma, params);
+  const [client, category] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: preOrder.clientId },
       select: { email: true },
-    });
-    const isVirtualSeed = isVirtualSeedEmail(client?.email);
+    }),
+    prisma.category.findUnique({
+      where: { id: preOrder.categoryId },
+    }),
+  ]);
+  const isVirtualSeed = isVirtualSeedEmail(client?.email);
+
+  const txOut = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUniqueOrThrow({ where: { id: preOrder.id } });
 
     if (
       order.status !== "FUNDED_PENDING_APPROVAL" ||
@@ -641,10 +651,6 @@ export async function approveOrderForForum(params: {
         "Từ chối duyệt đăng: Đơn hàng chưa được khóa đủ 100% tiền ký quỹ hoặc không ở trạng thái chờ duyệt."
       );
     }
-
-    const category = await tx.category.findUnique({
-      where: { id: order.categoryId },
-    });
 
     const preserveSeedMeta =
       isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
@@ -660,15 +666,6 @@ export async function approveOrderForForum(params: {
       },
     });
 
-    await tx.publicActivityEvent.create({
-      data: {
-        eventType: "ORDER_PUBLISHED",
-        orderCode: order.orderCode,
-        amountVnd: order.orderAmount,
-        maskedMessage: `Đơn #${order.orderCode} (${category?.name ?? "Học thuật"}) vừa mở tìm người nhận bài — Sàn đã giữ đủ ${formatVnd(order.orderAmount)}`,
-      },
-    });
-
     return {
       id: updated.id,
       clientId: order.clientId,
@@ -678,9 +675,21 @@ export async function approveOrderForForum(params: {
       deadlineAt: order.deadlineAt,
       orderCode: updated.orderCode,
       status: updated.status,
+      orderAmountBig: updated.orderAmount,
       orderAmount: toSafeVndNumber(updated.orderAmount),
     };
-  });
+  }, DB_TX_OPTIONS);
+
+  await prisma.publicActivityEvent
+    .create({
+      data: {
+        eventType: "ORDER_PUBLISHED",
+        orderCode: txOut.orderCode,
+        amountVnd: txOut.orderAmountBig,
+        maskedMessage: `Đơn #${txOut.orderCode} (${txOut.categoryName}) vừa mở tìm người nhận bài — Sàn đã giữ đủ ${formatVnd(txOut.orderAmountBig)}`,
+      },
+    })
+    .catch(() => undefined);
 
   if (!txOut.isVirtualSeed) {
     try {
@@ -772,7 +781,7 @@ export async function rejectOrderAndRefund(params: {
       status: updated.status,
       refundedAmount,
     };
-  });
+  }, DB_TX_OPTIONS);
 
   if (!txOut.isVirtualSeed) {
     await Promise.all([
@@ -869,7 +878,7 @@ export async function cancelOpenOrderByClient(params: {
       status: "CANCELLED_REFUNDED",
       refundedAmount,
     };
-  });
+  }, DB_TX_OPTIONS);
 }
 
 export async function claimOrderAsMentor(params: {
@@ -973,16 +982,13 @@ export async function claimOrderAsMentor(params: {
           tx
         );
       },
-      { maxWait: 10_000, timeout: 25_000 }
+      DB_TX_OPTIONS
     );
 
     const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
     const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
     const clientAlias = `Khách hàng #${cleanClientCode}`;
-    const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
-      ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
-      : "";
-    const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
+    const mentorAlias = `Chuyên gia #${cleanMentorCode}`;
 
     // Provision workspace chat room + public event right after atomic commit so TX never times out
     const [room] = await Promise.all([
@@ -1006,7 +1012,7 @@ export async function claimOrderAsMentor(params: {
             eventType: "BOND_LOCKED",
             orderCode: target.orderCode,
             amountVnd: requiredBond,
-            maskedMessage: `Đơn #${target.orderCode} đã có Chuyên gia #${cleanMentorCode} nhận làm và đặt cọc ${formatVnd(requiredBond)} cam kết đúng hẹn`,
+            maskedMessage: `#${cleanMentorCode} đã nhận đơn #${target.orderCode} (cọc đúng hạn ${formatVnd(requiredBond)})`,
           },
         })
         .catch(() => undefined),
@@ -1018,7 +1024,9 @@ export async function claimOrderAsMentor(params: {
           roomId: room.id,
           senderId: mentor.id,
           senderRole: "ADMIN_SYSTEM",
-          content: `Phòng trao đổi kín đã mở: ${clientAlias} (sàn đã giữ đủ 100% tiền) & ${mentorAlias} (đã đặt cọc cam kết đúng hẹn ${formatVnd(requiredBond)}). Hai bên trao đổi ẩn danh an toàn tại đây.`,
+          content: `Phòng làm việc đã mở: #${cleanClientCode} & #${cleanMentorCode}${
+            requiredBond > 0n ? ` (cọc đúng hạn ${formatVnd(requiredBond)})` : ""
+          }.`,
         },
       })
       .catch(() => undefined);
@@ -1114,65 +1122,69 @@ export async function claimOrderInHouseByAdmin(params: {
   const target = await findOrderByIdentifier(prisma, params);
 
   return withOrderClaimSerialization(target.id, async () => {
+    const [admin, client] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: params.adminId },
+        include: { mentorProfile: true },
+      }),
+      prisma.user.findUniqueOrThrow({
+        where: { id: target.clientId },
+        select: { publicCode: true, email: true, notifyEmail: true },
+      }),
+    ]);
+
+    if (!admin || admin.role !== "ADMIN") {
+      throw new OrderDomainError(
+        "Chỉ Quản trị viên Ban Chuyên Môn mới có quyền nhận đơn nội bộ.",
+        403
+      );
+    }
+
+    if (target.clientId === admin.id) {
+      throw new OrderDomainError(
+        "Không thể nhận nội bộ đơn hàng do chính tài khoản này đăng.",
+        400
+      );
+    }
+
+    if (isVirtualSeedEmail(client.email)) {
+      throw new OrderDomainError(
+        "Đây là ĐƠN ẢO (Seed cộng đồng) — đội ngũ sàn không cần tự nhận làm."
+      );
+    }
+
+    if (!admin.mentorProfile) {
+      await prisma.mentorProfile.upsert({
+        where: { userId: admin.id },
+        update: {},
+        create: {
+          userId: admin.id,
+          verificationStatus: "VERIFIED",
+          tier: "IN_HOUSE_ADMIN",
+          degreeLevel: "Ban Chuyên Môn",
+          verifiedBadgeLabel: "Ban Chuyên Môn Nội Bộ",
+          specialties: JSON.stringify(["Đa ngành", "Kiểm định học thuật"]),
+          isInHouse: true,
+        },
+      });
+    }
+
+    const claimedAt = new Date();
+    const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+      claimedAt,
+      target.deadlineAt
+    );
+
     const txOut = await prisma.$transaction(async (tx) => {
-      const [order, admin, client] = await Promise.all([
-        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
-        tx.user.findUnique({
-          where: { id: params.adminId },
-          include: { mentorProfile: true },
-        }),
-        tx.user.findUniqueOrThrow({
-          where: { id: target.clientId },
-          select: { publicCode: true, email: true, notifyEmail: true },
-        }),
-      ]);
-
-      if (!admin || admin.role !== "ADMIN") {
-        throw new OrderDomainError(
-          "Chỉ Quản trị viên Ban Chuyên Môn mới có quyền nhận đơn nội bộ.",
-          403
-        );
-      }
-
-      if (order.clientId === admin.id) {
-        throw new OrderDomainError(
-          "Không thể nhận nội bộ đơn hàng do chính tài khoản này đăng.",
-          400
-        );
-      }
-
-      if (isVirtualSeedEmail(client.email)) {
-        throw new OrderDomainError(
-          "Đây là ĐƠN ẢO (Seed cộng đồng) — đội ngũ sàn không cần tự nhận làm."
-        );
-      }
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: target.id },
+      });
 
       if (order.escrowLockedAmount < order.orderAmount) {
         throw new OrderDomainError(
           "Đơn hàng chưa đóng đủ 100% tiền ký quỹ, chưa thể nhận thực hiện."
         );
       }
-
-      // Ensure In-House Mentor Profile exists on Admin account (#M-001)
-      if (!admin.mentorProfile) {
-        await tx.mentorProfile.create({
-          data: {
-            userId: admin.id,
-            verificationStatus: "VERIFIED",
-            tier: "IN_HOUSE_ADMIN",
-            degreeLevel: "Ban Chuyên Môn",
-            verifiedBadgeLabel: "Ban Chuyên Môn Nội Bộ",
-            specialties: JSON.stringify(["Đa ngành", "Kiểm định học thuật"]),
-            isInHouse: true,
-          },
-        });
-      }
-
-      const claimedAt = new Date();
-      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
-        claimedAt,
-        order.deadlineAt
-      );
 
       const claimed = await tx.order.updateMany({
         where: {
@@ -1203,60 +1215,59 @@ export async function claimOrderInHouseByAdmin(params: {
         throw new OrderAlreadyClaimedError();
       }
 
-      const rawAdminCode = stripLeadingHashes(admin.publicCode, "M-001");
-      const inHouseCode = rawAdminCode.startsWith("M-")
-        ? rawAdminCode
-        : "M-001";
-      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
-      const clientAlias = `Khách hàng #${cleanClientCode}`;
-      const mentorAlias = `Chuyên gia #${inHouseCode} • Ban Chuyên Môn`;
+      return {
+        orderId: order.id,
+        orderCode: order.orderCode,
+        orderTitle: order.title,
+        orderAmount: order.orderAmount,
+        deadlineAt: order.deadlineAt,
+        clientId: order.clientId,
+      };
+    }, DB_TX_OPTIONS);
 
-      const room = await tx.chatRoom.upsert({
-        where: { orderId: order.id },
+    const rawAdminCode = stripLeadingHashes(admin.publicCode, "M-001");
+    const inHouseCode = rawAdminCode.startsWith("M-") ? rawAdminCode : "M-001";
+    const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+    const clientAlias = `Khách hàng #${cleanClientCode}`;
+    const mentorAlias = `Chuyên gia #${inHouseCode} • Ban Chuyên Môn`;
+
+    const [room] = await Promise.all([
+      prisma.chatRoom.upsert({
+        where: { orderId: txOut.orderId },
         update: {
           clientAlias,
           mentorAlias,
           isLocked: false,
         },
         create: {
-          orderId: order.id,
+          orderId: txOut.orderId,
           clientAlias,
           mentorAlias,
           isLocked: false,
         },
-      });
+      }),
+      prisma.publicActivityEvent
+        .create({
+          data: {
+            eventType: "BOND_LOCKED",
+            orderCode: txOut.orderCode,
+            amountVnd: txOut.orderAmount,
+            maskedMessage: `${mentorAlias} đã tiếp nhận đơn #${txOut.orderCode}`,
+          },
+        })
+        .catch(() => undefined),
+    ]);
 
-      await tx.chatMessage.create({
+    await prisma.chatMessage
+      .create({
         data: {
           roomId: room.id,
           senderId: admin.id,
           senderRole: "ADMIN_SYSTEM",
-          content: `Đơn #${order.orderCode} đã được tiếp nhận bởi ${mentorAlias}. Toàn bộ quy trình trao đổi và bàn giao tuân thủ bảo mật ẩn danh 2 chiều.`,
+          content: `Phòng làm việc đã mở: #${cleanClientCode} & ${mentorAlias}.`,
         },
-      });
-
-      await tx.publicActivityEvent.create({
-        data: {
-          eventType: "BOND_LOCKED",
-          orderCode: order.orderCode,
-          amountVnd: order.orderAmount,
-          maskedMessage: `${mentorAlias} vừa nhận hỗ trợ và cam kết đúng hẹn cho đơn #${order.orderCode}`,
-        },
-      });
-
-      return {
-        orderId: order.id,
-        orderCode: order.orderCode,
-        orderTitle: order.title,
-        deadlineAt: order.deadlineAt,
-        clientId: order.clientId,
-        clientEmail: client.email,
-        clientNotifyEmail: client.notifyEmail,
-        mentorAlias,
-        heartbeat50DueAt: heartbeat50DueAt.toISOString(),
-        heartbeat80DueAt: heartbeat80DueAt.toISOString(),
-      };
-    });
+      })
+      .catch(() => undefined);
 
     try {
       await sendOrderClaimedClientTelegram({
@@ -1264,7 +1275,7 @@ export async function claimOrderInHouseByAdmin(params: {
         orderId: txOut.orderId,
         orderCode: txOut.orderCode,
         orderTitle: txOut.orderTitle,
-        mentorAlias: txOut.mentorAlias,
+        mentorAlias,
         deadlineAt: txOut.deadlineAt,
       });
     } catch {
@@ -1278,9 +1289,9 @@ export async function claimOrderInHouseByAdmin(params: {
       fulfilledInHouse: true,
       mentorBondLocked: 0,
       platformFeeBps: 0,
-      mentorAlias: txOut.mentorAlias,
-      heartbeat50DueAt: txOut.heartbeat50DueAt,
-      heartbeat80DueAt: txOut.heartbeat50DueAt ? txOut.heartbeat80DueAt : txOut.heartbeat80DueAt,
+      mentorAlias,
+      heartbeat50DueAt: heartbeat50DueAt.toISOString(),
+      heartbeat80DueAt: heartbeat80DueAt.toISOString(),
     };
   });
 }
@@ -1295,35 +1306,59 @@ export async function assignOrderToMentorByAdmin(params: {
   const target = await findOrderByIdentifier(prisma, params);
 
   return withOrderClaimSerialization(target.id, async () => {
-    const txOut = await prisma.$transaction(async (tx) => {
-      const [order, admin, mentor, client] = await Promise.all([
-        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
-        tx.user.findUnique({ where: { id: params.adminUserId } }),
-        tx.user.findUnique({
-          where: { id: params.mentorUserId },
-          include: { mentorProfile: true, wallet: true },
-        }),
-        tx.user.findUniqueOrThrow({
-          where: { id: target.clientId },
-          select: { publicCode: true, email: true, notifyEmail: true },
-        }),
-      ]);
+    const [admin, mentor, client] = await Promise.all([
+      prisma.user.findUnique({ where: { id: params.adminUserId } }),
+      prisma.user.findUnique({
+        where: { id: params.mentorUserId },
+        include: { mentorProfile: true, wallet: true },
+      }),
+      prisma.user.findUniqueOrThrow({
+        where: { id: target.clientId },
+        select: { publicCode: true, email: true, notifyEmail: true },
+      }),
+    ]);
 
-      if (!admin || admin.role !== "ADMIN") {
-        throw new OrderDomainError("Chỉ Admin mới có quyền điều phối gán đơn.", 403);
-      }
-      if (!mentor || !mentor.mentorProfile) {
-        throw new OrderDomainError("Tài khoản được gán chưa có hồ sơ Cộng tác viên hợp lệ.", 400);
-      }
-      if (mentor.status !== "ACTIVE" || mentor.mentorProfile.verificationStatus !== "VERIFIED") {
-        throw new OrderDomainError(
-          "Chỉ có thể gán đơn cho Chuyên gia đang hoạt động và đã duyệt bằng cấp.",
-          400
-        );
-      }
-      if (order.clientId === mentor.id) {
-        throw new OrderDomainError("Không thể gán đơn cho chính Khách hàng tạo đơn.", 400);
-      }
+    if (!admin || admin.role !== "ADMIN") {
+      throw new OrderDomainError("Chỉ Admin mới có quyền điều phối gán đơn.", 403);
+    }
+    if (!mentor || !mentor.mentorProfile) {
+      throw new OrderDomainError("Tài khoản được gán chưa có hồ sơ Cộng tác viên hợp lệ.", 400);
+    }
+    if (mentor.status !== "ACTIVE" || mentor.mentorProfile.verificationStatus !== "VERIFIED") {
+      throw new OrderDomainError(
+        "Chỉ có thể gán đơn cho Chuyên gia đang hoạt động và đã duyệt bằng cấp.",
+        400
+      );
+    }
+    if (target.clientId === mentor.id) {
+      throw new OrderDomainError("Không thể gán đơn cho chính Khách hàng tạo đơn.", 400);
+    }
+    if (isVirtualSeedEmail(client.email)) {
+      throw new OrderDomainError(
+        "Đây là ĐƠN ẢO (Seed cộng đồng) — không dùng nút gán CTV có thanh toán thật."
+      );
+    }
+
+    const feeBps = getTierFeeBps(
+      mentor.mentorProfile.tier,
+      mentor.mentorProfile.customFeeBps
+    );
+    const requiredBond = calculateRequiredMentorBond(
+      target.orderAmount,
+      mentor.mentorProfile.tier,
+      mentor.mentorProfile.customBondBps
+    );
+    const claimedAt = new Date();
+    const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+      claimedAt,
+      target.deadlineAt
+    );
+
+    const txOut = await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: target.id },
+      });
+
       if (
         !["FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN", "IN_PROGRESS"].includes(
           order.status
@@ -1332,11 +1367,6 @@ export async function assignOrderToMentorByAdmin(params: {
         throw new OrderDomainError(
           `Không thể điều phối gán đơn đang ở trạng thái ${order.status}.`,
           409
-        );
-      }
-      if (isVirtualSeedEmail(client.email)) {
-        throw new OrderDomainError(
-          "Đây là ĐƠN ẢO (Seed cộng đồng) — không dùng nút gán CTV có thanh toán thật."
         );
       }
       if (order.escrowLockedAmount < order.orderAmount) {
@@ -1375,27 +1405,13 @@ export async function assignOrderToMentorByAdmin(params: {
         });
       }
 
-      const feeBps = getTierFeeBps(
-        mentor.mentorProfile.tier,
-        mentor.mentorProfile.customFeeBps
-      );
-      const requiredBond = calculateRequiredMentorBond(
-        order.orderAmount,
-        mentor.mentorProfile.tier,
-        mentor.mentorProfile.customBondBps
-      );
-
+      const alreadySameMentorBonded =
+        order.mentorId === mentor.id && order.mentorBondLocked;
       const mentorWallet = await ensureWallet(tx, mentor.id);
       const canLockBond =
-        !(order.mentorId === mentor.id && order.mentorBondLocked) &&
+        !alreadySameMentorBonded &&
         mentorWallet.availableBalance >= requiredBond &&
         requiredBond > 0n;
-
-      const claimedAt = new Date();
-      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
-        claimedAt,
-        order.deadlineAt
-      );
 
       await tx.order.update({
         where: { id: order.id },
@@ -1404,8 +1420,12 @@ export async function assignOrderToMentorByAdmin(params: {
           mentorId: mentor.id,
           fulfilledInHouse: false,
           platformFeeBps: feeBps,
-          mentorBondAmount: canLockBond ? requiredBond : 0n,
-          mentorBondLocked: false,
+          mentorBondAmount: alreadySameMentorBonded
+            ? order.mentorBondAmount
+            : canLockBond
+              ? requiredBond
+              : 0n,
+          mentorBondLocked: alreadySameMentorBonded ? true : false,
           claimedAt,
           approvalNote: params.note?.trim() || order.approvalNote,
           heartbeat50DueAt,
@@ -1419,7 +1439,9 @@ export async function assignOrderToMentorByAdmin(params: {
         },
       });
 
-      let lockedBondNum = 0;
+      let lockedBondNum = alreadySameMentorBonded
+        ? toSafeVndNumber(order.mentorBondAmount)
+        : 0;
       if (canLockBond) {
         const locked = await lockMentorBond(
           {
@@ -1427,46 +1449,12 @@ export async function assignOrderToMentorByAdmin(params: {
             orderId: order.id,
             bondAmount: requiredBond,
             referenceCode: order.orderCode,
-            note: `Đặt cọc cam kết đúng hẹn (Admin điều phối đơn #${order.orderCode})`,
+            note: `Cọc đúng hạn đơn #${order.orderCode} (Admin giao đơn)`,
           },
           tx
         );
         lockedBondNum = locked.lockedBond;
       }
-
-      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
-      const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
-      const clientAlias = `Khách hàng #${cleanClientCode}`;
-      const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
-        ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
-        : "";
-      const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
-
-      const room = await tx.chatRoom.upsert({
-        where: { orderId: order.id },
-        update: { clientAlias, mentorAlias, isLocked: false },
-        create: { orderId: order.id, clientAlias, mentorAlias, isLocked: false },
-      });
-
-      await tx.chatMessage.create({
-        data: {
-          roomId: room.id,
-          senderId: admin.id,
-          senderRole: "ADMIN_SYSTEM",
-          content: `Ban điều phối đã phân công ${mentorAlias} phụ trách đơn #${order.orderCode}.${
-            params.note ? ` Ghi chú: ${params.note.trim()}` : ""
-          }`,
-        },
-      });
-
-      await tx.publicActivityEvent.create({
-        data: {
-          eventType: "BOND_LOCKED",
-          orderCode: order.orderCode,
-          amountVnd: order.orderAmount,
-          maskedMessage: `Đơn #${order.orderCode} đã được điều phối cho Chuyên gia #${cleanMentorCode} thực hiện`,
-        },
-      });
 
       return {
         orderId: order.id,
@@ -1476,15 +1464,48 @@ export async function assignOrderToMentorByAdmin(params: {
         deadlineAt: order.deadlineAt,
         platformFeeBps: feeBps,
         mentorBondLocked: lockedBondNum,
-        mentorAlias,
         clientId: order.clientId,
-        clientEmail: client.email,
-        clientNotifyEmail: client.notifyEmail,
         mentorId: mentor.id,
-        mentorEmail: mentor.email,
-        mentorNotifyEmail: mentor.notifyEmail,
       };
-    });
+    }, DB_TX_OPTIONS);
+
+    const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+    const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
+    const clientAlias = `Khách hàng #${cleanClientCode}`;
+    const mentorAlias = `Chuyên gia #${cleanMentorCode}`;
+
+    const [room] = await Promise.all([
+      prisma.chatRoom.upsert({
+        where: { orderId: txOut.orderId },
+        update: { clientAlias, mentorAlias, isLocked: false },
+        create: { orderId: txOut.orderId, clientAlias, mentorAlias, isLocked: false },
+      }),
+      prisma.publicActivityEvent
+        .create({
+          data: {
+            eventType: "BOND_LOCKED",
+            orderCode: txOut.orderCode,
+            amountVnd: txOut.orderAmount,
+            maskedMessage: `Đơn #${txOut.orderCode} đã giao cho #${cleanMentorCode}`,
+          },
+        })
+        .catch(() => undefined),
+    ]);
+
+    await prisma.chatMessage
+      .create({
+        data: {
+          roomId: room.id,
+          senderId: admin.id,
+          senderRole: "ADMIN_SYSTEM",
+          content: `Admin đã giao đơn cho #${cleanMentorCode}${
+            txOut.mentorBondLocked > 0
+              ? ` (cọc đúng hạn ${formatVnd(txOut.mentorBondLocked)})`
+              : ""
+          }.${params.note ? ` Ghi chú: ${params.note.trim()}` : ""}`,
+        },
+      })
+      .catch(() => undefined);
 
     try {
       await Promise.all([
@@ -1493,7 +1514,7 @@ export async function assignOrderToMentorByAdmin(params: {
           orderId: txOut.orderId,
           orderCode: txOut.orderCode,
           orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
+          mentorAlias,
           deadlineAt: txOut.deadlineAt,
         }),
         sendOrderAssignedMentorTelegram({
@@ -1511,18 +1532,18 @@ export async function assignOrderToMentorByAdmin(params: {
           userId: txOut.clientId,
           actorRole: "CLIENT",
           actionType: "ORDER_ASSIGNED",
-          title: `Quản trị điều phối đơn #${txOut.orderCode}`,
+          title: `Admin giao đơn #${txOut.orderCode}`,
           detail: `Đề tài: ${txOut.orderTitle}`,
           amountVnd: txOut.orderAmount,
           relatedOrderId: txOut.orderId,
           relatedOrderCode: txOut.orderCode,
-          counterpartyLabel: txOut.mentorAlias,
+          counterpartyLabel: mentorAlias,
         }),
         recordUserActivity({
           userId: txOut.mentorId,
           actorRole: "MENTOR",
           actionType: "ORDER_ASSIGNED",
-          title: `Được Quản trị giao đơn #${txOut.orderCode}`,
+          title: `Được Admin giao đơn #${txOut.orderCode}`,
           detail: `Đề tài: ${txOut.orderTitle}`,
           amountVnd: txOut.orderAmount,
           relatedOrderId: txOut.orderId,
@@ -1537,7 +1558,7 @@ export async function assignOrderToMentorByAdmin(params: {
       orderId: txOut.orderId,
       orderCode: txOut.orderCode,
       status: "IN_PROGRESS",
-      mentorAlias: txOut.mentorAlias,
+      mentorAlias,
       mentorBondLocked: txOut.mentorBondLocked,
       platformFeeBps: txOut.platformFeeBps,
     };
@@ -1591,7 +1612,7 @@ export async function submitHeartbeatCheckin(params: {
           roomId: room.id,
           senderId: params.actorId,
           senderRole: "ADMIN_SYSTEM",
-          content: `[BÁO TIẾN ĐỘ ${stageNum}%] ${cleanNote}`,
+          content: `Tiến độ ${stageNum}%: ${cleanNote}`,
         },
       });
     }
@@ -1603,7 +1624,7 @@ export async function submitHeartbeatCheckin(params: {
       doneAt: now.toISOString(),
       note: cleanNote,
     };
-  });
+  }, DB_TX_OPTIONS);
 }
 
 export async function submitDeliverable(params: {
@@ -1666,7 +1687,7 @@ export async function submitDeliverable(params: {
           roomId: room.id,
           senderId: params.actorId,
           senderRole: "ADMIN_SYSTEM",
-          content: `[ĐÃ GỬI BÀI XEM TRƯỚC] Người nhận bài đã tải lên sản phẩm kèm Bản xem trước (có chữ mờ bảo vệ). Khách hàng vui lòng kiểm tra và bấm "Đồng ý nhận bài" để mở khóa tải file gốc.`,
+          content: `Đã gửi bài kèm bản xem trước. Khách kiểm tra và xác nhận để tải file gốc.`,
         },
       });
     }
@@ -1683,7 +1704,7 @@ export async function submitDeliverable(params: {
       status: updated.status,
       deliveredAt: now.toISOString(),
     };
-  });
+  }, DB_TX_OPTIONS);
 
   try {
     await Promise.all([
@@ -1794,7 +1815,7 @@ export async function acceptDeliverable(params: {
           roomId: room.id,
           senderId: params.clientId,
           senderRole: "ADMIN_SYSTEM",
-          content: `[ĐÃ HOÀN TẤT] Khách hàng đã đồng ý nhận bài đơn #${order.orderCode}. File gốc đã mở khóa tải xuống và sàn đã chuyển tiền đầy đủ cho người làm.`,
+          content: `Khách đã nghiệm thu đơn #${order.orderCode}. File gốc đã mở khóa và hoàn tất thanh toán.`,
         },
       });
     }
@@ -1804,7 +1825,7 @@ export async function acceptDeliverable(params: {
         eventType: "ORDER_COMPLETED",
         orderCode: order.orderCode,
         amountVnd: order.orderAmount,
-        maskedMessage: `Đơn #${order.orderCode} vừa hoàn thành đúng hẹn (${formatVnd(order.orderAmount)}) — Khách đã nhận bài và trả tiền`,
+        maskedMessage: `Đơn #${order.orderCode} đã hoàn thành đúng hẹn (${formatVnd(order.orderAmount)})`,
       },
     });
 
@@ -1825,7 +1846,7 @@ export async function acceptDeliverable(params: {
       warrantyEndsAt: warrantyEndsAt.toISOString(),
       settlement,
     };
-  });
+  }, DB_TX_OPTIONS);
 
   if (txResult.mentorId) {
     try {
@@ -1933,7 +1954,7 @@ export async function requestRevision(params: {
           roomId: room.id,
           senderId: params.clientId,
           senderRole: "ADMIN_SYSTEM",
-          content: `[YÊU CẦU CHỈNH SỬA #${updated.revisionCount}] ${reason}`,
+          content: `Yêu cầu chỉnh sửa #${updated.revisionCount}: ${reason}`,
         },
       });
     }
@@ -1946,7 +1967,7 @@ export async function requestRevision(params: {
       status: updated.status,
       revisionCount: updated.revisionCount,
     };
-  });
+  }, DB_TX_OPTIONS);
 
   if (txResult.mentorId) {
     try {
@@ -2027,7 +2048,7 @@ export async function openDispute(params: {
           roomId: room.id,
           senderId: params.openedById,
           senderRole: "ADMIN_SYSTEM",
-          content: `[ĐÓNG BĂNG TRANH CHẤP] Khiếu nại đã được chuyển lên Hội Đồng Trọng Tài Sàn. Cả hai khoản ký quỹ được phong tỏa an toàn chờ phân xử.`,
+          content: `Đã mở khiếu nại đơn #${order.orderCode}. Giao dịch tạm giữ chờ Admin phân xử.`,
         },
       });
     }
@@ -2042,7 +2063,7 @@ export async function openDispute(params: {
       status: "DISPUTED",
       createdAt: dispute.createdAt.toISOString(),
     };
-  });
+  }, DB_TX_OPTIONS);
 
   await Promise.all([
     sendDisputeOpenedTelegram({
@@ -2356,7 +2377,7 @@ export async function resolveDisputeByAdmin(params: {
       clientRefundAmount: toSafeVndNumber(clientRefundBig),
       mentorPayoutAmount: toSafeVndNumber(mentorNetPayout),
     };
-  });
+  }, DB_TX_OPTIONS);
 }
 
 export async function submitOrderReview(params: {
@@ -2459,7 +2480,7 @@ export async function submitOrderReview(params: {
       publicComment: review.publicComment,
       createdAt: review.createdAt.toISOString(),
     };
-  });
+  }, DB_TX_OPTIONS);
 }
 
 export const claimOrder = claimOrderAsMentor;

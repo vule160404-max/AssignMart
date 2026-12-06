@@ -29,7 +29,6 @@ import {
   orderProgress,
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
-import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import { openSettingsModal } from "./PageTransitionShell";
 import { computeClientTierProgress } from "@/lib/member-tiers";
 import type { UserBankAccountDto } from "@/lib/auth";
@@ -297,10 +296,10 @@ export function ClientDashboardClient({
       hero={{
         crumbs: [{ label: "Khu của khách" }],
         eyebrow: `${resolvedBadge} · #${publicCode}`,
-        title: "Bài của bạn,",
-        accent: "tiền luôn được giữ an toàn.",
+        title: "Đơn đã đăng &",
+        accent: "số dư ví.",
         description:
-          "Sàn giữ hộ tiền của bạn cho tới khi bạn đồng ý nhận bài. Hoàn lại 100% về ví ngay nếu hủy trước khi có người nhận làm.",
+          "Tiền đơn được giữ đến khi bạn xác nhận nhận bài. Hủy trước khi có người nhận được hoàn 100% về ví.",
         actions: (
           <>
             <Link href="/client/sanh-don" className="v4-btn-outline v4-btn-sm">
@@ -395,8 +394,23 @@ export function ClientDashboardClient({
           <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
             {formatVndClient(wallet.availableBalance)}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Dùng để gửi bài mới hoặc rút về ngân hàng
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] transition-colors hover:bg-[#E5EEFD]"
+            >
+              <QrCode className="h-3 w-3" />
+              <span>Nạp ví</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettingsModal("withdraw")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+            >
+              <Wallet className="h-3 w-3" />
+              <span>Rút tiền</span>
+            </button>
           </div>
         </div>
 
@@ -1007,14 +1021,6 @@ export function ClientDashboardClient({
           </form>
         </div>
       )}
-
-      {/* Client Wallet Withdrawal (Locked Bank + 6-Digit PIN) */}
-      <QuickPinWithdrawCard
-        availableBalance={wallet.availableBalance}
-        bankAccounts={bankAccounts}
-        hasWithdrawalPin={hasWithdrawalPin}
-        onSuccess={refreshData}
-      />
 
       {/* Transaction History */}
       <div className="board-frame">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateUniquePublicCode, requireRole } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
@@ -64,7 +64,7 @@ export async function POST(
           : mentor.mentorProfile?.degreeLevel
             ? `${mentor.mentorProfile.degreeLevel} Xác thực`
             : "Cộng tác viên Chính thức"
-        : "Bị từ chối xác thực";
+        : "";
 
       if (isApprove && mentor.role !== "ADMIN") {
         await tx.user.update({
@@ -119,7 +119,7 @@ export async function POST(
       }
 
       return profile;
-    });
+    }, DB_TX_OPTIONS);
 
     await recordUserActivity({
       userId: mentor.id,

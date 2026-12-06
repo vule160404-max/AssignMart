@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
 import { formatVnd, toSafeVndNumber } from "@/lib/codes";
 import {
   depositToWalletFromWebhook,
@@ -300,7 +300,7 @@ export async function POST(request: Request) {
         lockedAmount,
         remainingShortfall: 0,
       };
-    });
+    }, DB_TX_OPTIONS);
 
     if (result.mode === "WALLET_TOPUP") {
       await Promise.all([

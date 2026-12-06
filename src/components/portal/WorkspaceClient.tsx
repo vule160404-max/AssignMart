@@ -45,6 +45,17 @@ function middleTruncateFilename(name: string, maxLen = 34): string {
   return `${name.slice(0, keepStart)}…${name.slice(-keepEnd)}`;
 }
 
+function formatCleanSystemMessage(content: string): string {
+  return content
+    .replace(/\s*•\s*Bị từ chối xác thực/gi, "")
+    .replace(/\s*\(sàn đã giữ đủ 100% tiền\)/gi, "")
+    .replace(/\s*Hai bên trao đổi ẩn danh an toàn tại đây\.?/gi, "")
+    .replace(/Phòng trao đổi kín đã mở:/gi, "Phòng làm việc đã mở:")
+    .replace(/đã đặt cọc cam kết đúng hẹn/gi, "cọc đúng hạn")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function WorkspaceClient({
   initialOrder,
   initialThread,
@@ -489,12 +500,12 @@ export function WorkspaceClient({
 
   const stepperItems = [
     {
-      label: "Sàn đã giữ tiền",
+      label: "Đã giữ tiền",
       done: order.isClientEscrow100Locked,
       active: order.status === "FUNDED_PENDING_APPROVAL",
     },
     {
-      label: "Người làm đã đặt cọc",
+      label: "Đã nhận bài",
       done:
         order.mentorBondLocked ||
         order.fulfilledInHouse ||
@@ -502,17 +513,17 @@ export function WorkspaceClient({
       active: order.status === "PUBLISHED_OPEN",
     },
     {
-      label: "Báo tiến độ lần 1",
+      label: "Tiến độ 50%",
       done: Boolean(order.heartbeat50DoneAt),
       active: Boolean(order.claimedAt) && !order.heartbeat50DoneAt,
     },
     {
-      label: "Báo tiến độ lần 2",
+      label: "Tiến độ 80%",
       done: Boolean(order.heartbeat80DoneAt),
       active: Boolean(order.heartbeat50DoneAt) && !order.heartbeat80DoneAt,
     },
     {
-      label: "Xem trước bài làm",
+      label: "Đã gửi bài",
       done: Boolean(order.deliveredAt) || previewFiles.length > 0,
       active: order.status === "DELIVERED_AWAITING_CLIENT",
     },
@@ -526,7 +537,14 @@ export function WorkspaceClient({
   const activePreviewFile =
     previewFiles.find((f) => f.id === inlinePreviewId) ?? null;
 
-  const pairLabel = `${order.clientAlias} ↔ ${order.mentorAlias ?? "Chờ nhận"}`;
+  const isMentorOnly = order.isViewerMentor && !order.isViewerAdmin;
+  const mentorNetPayout =
+    order.orderAmount -
+    Math.floor((order.orderAmount * order.platformFeeBps) / 10000);
+  const cleanMentorAlias = order.mentorAlias
+    ? order.mentorAlias.replace(/\s*•\s*Bị từ chối xác thực/gi, "").trim()
+    : null;
+  const pairLabel = `${order.clientAlias} ↔ ${cleanMentorAlias ?? "Chờ nhận"}`;
 
   return (
     <PortalPage
@@ -536,11 +554,11 @@ export function WorkspaceClient({
           { label: "Khu quản lý", href: backHref },
           { label: `Phòng làm việc #${order.orderCode}` },
         ],
-        eyebrow: `${pairLabel} · Ẩn danh 2 chiều`,
+        eyebrow: pairLabel,
         title: order.title,
         description: `${order.categoryName} • ${
           ACADEMIC_LEVEL_LABELS[order.academicLevel] ?? order.academicLevel
-        } • Hạn cần nhận: ${formatDateTimeVi(order.deadlineAt)}`,
+        } • Hạn giao: ${formatDateTimeVi(order.deadlineAt)}`,
         actions: (
           <div className="subpage-card subpage-card-featured min-w-[230px] text-right">
             <div className="flex items-center justify-between gap-3">
@@ -552,19 +570,33 @@ export function WorkspaceClient({
                 #{order.orderCode}
               </span>
             </div>
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500">
-                Chi phí trọn gói
+            {isMentorOnly ? (
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">
+                  Tiền nhận về
+                </div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-700">
+                  {formatVndClient(mentorNetPayout)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  Cọc đúng hạn: {formatVndClient(order.mentorBondAmount)}
+                </div>
               </div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
-                {formatVndClient(order.orderAmount)}
+            ) : (
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">
+                  Ngân sách đơn
+                </div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
+                  {formatVndClient(order.orderAmount)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  {order.fulfilledInHouse
+                    ? "Đội ngũ sàn thực hiện"
+                    : `Cọc đúng hạn: ${formatVndClient(order.mentorBondAmount)}`}
+                </div>
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-500">
-                {order.fulfilledInHouse
-                  ? "Đội ngũ chuyên môn của Sàn"
-                  : `Phí sàn ${order.platformFeeBps / 100}% • Cọc đúng hẹn ${formatVndClient(order.mentorBondAmount)}`}
-              </div>
-            </div>
+            )}
           </div>
         ),
         footer: (
@@ -605,38 +637,75 @@ export function WorkspaceClient({
 
             {/* 2-Sided Protection Summary */}
             <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3.5 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <IconCushion tone="emerald" size="xs">
-                    <Lock className="h-3.5 w-3.5" />
-                  </IconCushion>
-                  <span className="font-semibold text-slate-700">
-                    Tiền khách gửi sàn giữ hộ
-                  </span>
-                </div>
-                <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                  {order.isClientEscrow100Locked
-                    ? `Đã giữ đủ (${formatVndClient(order.orderAmount)})`
-                    : "Chờ gửi đủ"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <IconCushion tone="sapphire" size="xs">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  </IconCushion>
-                  <span className="font-semibold text-slate-700">
-                    Tiền cọc cam kết đúng hẹn
-                  </span>
-                </div>
-                <span className="font-mono font-bold text-[#2447E5] tabular-nums">
-                  {order.fulfilledInHouse
-                    ? "Đội ngũ của Sàn đảm nhận"
-                    : order.mentorBondLocked
-                      ? `Đã đặt cọc (${formatVndClient(order.mentorBondAmount)})`
-                      : `Yêu cầu ${formatVndClient(order.mentorBondAmount)}`}
-                </span>
-              </div>
+              {isMentorOnly ? (
+                <>
+                  <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <IconCushion tone="emerald" size="xs">
+                        <Lock className="h-3.5 w-3.5" />
+                      </IconCushion>
+                      <span className="font-semibold text-slate-700">
+                        Tiền nhận về khi xong
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                      {formatVndClient(mentorNetPayout)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <IconCushion tone="sapphire" size="xs">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      </IconCushion>
+                      <span className="font-semibold text-slate-700">
+                        Cọc đúng hạn đã đặt
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-[#2447E5] tabular-nums">
+                      {order.mentorBondLocked
+                        ? formatVndClient(order.mentorBondAmount)
+                        : order.mentorBondAmount > 0
+                          ? formatVndClient(order.mentorBondAmount)
+                          : "Miễn cọc"}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <IconCushion tone="emerald" size="xs">
+                        <Lock className="h-3.5 w-3.5" />
+                      </IconCushion>
+                      <span className="font-semibold text-slate-700">
+                        Ngân sách đang giữ
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                      {order.isClientEscrow100Locked
+                        ? formatVndClient(order.orderAmount)
+                        : "Chờ cọc"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-[#F3F7FE] px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <IconCushion tone="sapphire" size="xs">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      </IconCushion>
+                      <span className="font-semibold text-slate-700">
+                        Cọc đúng hạn
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-[#2447E5] tabular-nums">
+                      {order.fulfilledInHouse
+                        ? "Đội ngũ sàn"
+                        : order.mentorBondLocked
+                          ? `Đã cọc ${formatVndClient(order.mentorBondAmount)}`
+                          : formatVndClient(order.mentorBondAmount)}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Progress Reports (Lần 1 / Lần 2) */}
@@ -749,7 +818,7 @@ export function WorkspaceClient({
               <IconCushion tone="sapphire" size="xs">
                 <ShieldCheck className="h-3.5 w-3.5" />
               </IconCushion>
-              <span>Phòng trao đổi kín 2 chiều</span>
+              <span>Trao đổi công việc</span>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
@@ -758,11 +827,9 @@ export function WorkspaceClient({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F3F7FE] px-5 py-2 text-[11px] text-slate-600">
-            <span>
-              Tự động chặn gửi SĐT, Zalo, email riêng để bảo vệ tiền của hai bên.
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-              <Shield className="h-3 w-3" /> Tự động ẩn thông tin cá nhân trong tệp &amp; chặn mã QR
+            <span className="inline-flex items-center gap-1.5">
+              <Shield className="h-3.5 w-3.5 shrink-0 text-[#2447E5]" />
+              Không gửi SĐT, Zalo, email hoặc mã QR trong khung chat.
             </span>
           </div>
 
@@ -806,7 +873,7 @@ export function WorkspaceClient({
           >
             {messages.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-400">
-                Chưa có tin nhắn nào. Hãy trao đổi công việc an toàn tại đây.
+                Chưa có tin nhắn nào.
               </div>
             ) : (
               messages.map((msg) => {
@@ -814,13 +881,10 @@ export function WorkspaceClient({
                   return (
                     <div
                       key={msg.id}
-                      className="mx-auto max-w-xl rounded-xl bg-slate-100 px-3.5 py-2 text-center text-[11px] text-slate-700"
+                      className="mx-auto max-w-lg rounded-xl bg-slate-100/90 px-3.5 py-2 text-center text-[11px] text-slate-600"
                     >
-                      <span className="font-bold text-[#06162D]">
-                        [{msg.senderAlias}]
-                      </span>{" "}
                       <span className="break-words [overflow-wrap:anywhere]">
-                        {msg.content}
+                        {formatCleanSystemMessage(msg.content)}
                       </span>
                       <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
                         {formatDateTimeVi(msg.createdAt)}

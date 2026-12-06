@@ -3,6 +3,8 @@ import { requireRole } from "@/lib/auth";
 import { claimOrderInHouseByAdmin } from "@/modules/orders/order.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
+export const maxDuration = 30;
+
 export async function POST(
   _request: Request,
   context: { params: Promise<{ orderCode: string }> }

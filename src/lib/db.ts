@@ -48,6 +48,11 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
+export const DB_TX_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 25_000,
+} as const;
+
 export const prisma: PrismaClient =
   globalForPrisma.prisma ??
   new PrismaClient({

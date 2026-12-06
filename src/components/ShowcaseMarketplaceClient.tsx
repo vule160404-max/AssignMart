@@ -100,7 +100,7 @@ export function ShowcaseMarketplaceClient({
             <div className="flex items-center gap-2 text-slate-700">
               <Sparkles className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
               <span>
-                Tất cả đơn mở nhận đều <strong>khóa đủ 100% ngân sách</strong> bằng số dư Ví — đồng bộ với Sảnh nhận bài CTV.
+                Đơn mở nhận đã được khách khóa cọc sẵn từ số dư ví.
               </span>
             </div>
             <Link
@@ -109,8 +109,8 @@ export function ShowcaseMarketplaceClient({
             >
               <span>
                 {viewerState === "guest"
-                  ? "Đăng nhập Google để đăng bài hoặc nhận đơn"
-                  : "Đăng bài mới (Phí 0đ)"}
+                  ? "Đăng nhập để đăng bài hoặc nhận đơn"
+                  : "Đăng bài mới"}
               </span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>

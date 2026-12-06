@@ -199,9 +199,9 @@ export function MentorMarketClient({
         ],
         eyebrow: `${TIER_LABELS[tier] ?? tier} · ${orders.length} đơn đang mở nhận`,
         title: "Sảnh nhận bài",
-        accent: "gọn rõ & khóa cọc từ ví.",
+        accent: "cho cộng tác viên.",
         description:
-          "100% ngân sách khách đã giữ hộ sẵn tại sàn. Chọn đơn phù hợp chuyên môn, khóa cọc trực tiếp từ số dư Ví và mở phòng làm việc kín ngay.",
+          "Chọn đơn phù hợp chuyên môn, đặt cọc đúng hạn từ số dư ví và mở phòng làm việc ngay.",
         actions: (
           <div className="subpage-card subpage-card-featured min-w-[210px] space-y-2 text-right">
             <div>

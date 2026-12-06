@@ -7,10 +7,8 @@ import {
   Wallet,
   ShieldCheck,
   Briefcase,
-  Award,
-  Zap,
   ArrowUpRight,
-  Banknote,
+  ArrowDownToLine,
   FileBadge2,
   QrCode,
   Settings,
@@ -24,7 +22,6 @@ import {
   TIER_LABELS,
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
-import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import { openSettingsModal } from "./PageTransitionShell";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
 import type { UserBankAccountDto } from "@/lib/auth";
@@ -49,8 +46,6 @@ export interface MentorOrderRow {
 export function MentorPortalClient({
   publicCode,
   profile,
-  bankAccounts = [],
-  hasWithdrawalPin = false,
   initialWallet,
   initialOrders,
   initialLedger,
@@ -112,9 +107,9 @@ export function MentorPortalClient({
       hero={{
         crumbs: [{ label: "Khu người nhận bài" }],
         eyebrow: `#${publicCode} · ${verLabel}`,
-        title: "Bàn làm việc &",
-        accent: "ví tiền công của bạn.",
-        description: `${TIER_LABELS[profile?.tier ?? "TIER_1_NOVICE"]} • Điểm uy tín ${profile?.reputationScore ?? 100} • Giao đúng hẹn ${profile?.onTimeRate ?? 100}%`,
+        title: "Đơn nhận làm &",
+        accent: "ví của bạn.",
+        description: `${TIER_LABELS[profile?.tier ?? "TIER_1_NOVICE"]} • Uy tín ${profile?.reputationScore ?? 100} • Đúng hẹn ${profile?.onTimeRate ?? 100}%`,
         actions: (
           <>
             <button
@@ -155,7 +150,7 @@ export function MentorPortalClient({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="subpage-card subpage-card-featured">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Tiền trong ví dùng được</span>
+            <span>Số dư ví khả dụng</span>
             <IconCushion tone="emerald" size="xs">
               <Wallet className="h-3.5 w-3.5" />
             </IconCushion>
@@ -163,14 +158,29 @@ export function MentorPortalClient({
           <div className="mt-2 font-mono text-2xl font-extrabold tabular-nums text-[#06162D]">
             {formatVndClient(wallet.availableBalance)}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
-            Dùng để đặt cọc nhận bài hoặc rút về ngân hàng
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openSettingsModal("topup")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] transition-colors hover:bg-[#E5EEFD]"
+            >
+              <QrCode className="h-3 w-3" />
+              <span>Nạp ví</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettingsModal("withdraw")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+            >
+              <ArrowDownToLine className="h-3 w-3" />
+              <span>Rút tiền</span>
+            </button>
           </div>
         </div>
 
         <div className="subpage-card">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Tiền cọc đang đặt giữ</span>
+            <span>Cọc đúng hạn đang giữ</span>
             <IconCushion tone="sapphire" size="xs">
               <ShieldCheck className="h-3.5 w-3.5" />
             </IconCushion>
@@ -179,7 +189,7 @@ export function MentorPortalClient({
             {formatVndClient(wallet.lockedMentorBond)}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            Hoàn lại 100% cùng tiền công khi xong bài
+            Hoàn 100% cùng tiền công khi xong bài
           </div>
         </div>
 
@@ -191,57 +201,8 @@ export function MentorPortalClient({
             {initialOrders.length} bài
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            Đã làm xong: {profile?.completedOrdersCount ?? 0} bài
+            Đã hoàn thành: {profile?.completedOrdersCount ?? 0} bài
           </div>
-        </div>
-      </div>
-
-      {/* Wallet Top-up + Withdrawal Grid */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="v4-double-bezel-window flex flex-col justify-between gap-4 lg:col-span-7">
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-              <Wallet className="h-4 w-4 text-[#2447E5]" />
-              <span>Nạp tiền vào Ví để đặt cọc nhận bài</span>
-            </div>
-            <p className="text-xs leading-relaxed text-slate-600">
-              Mọi khoản cọc cam kết khi nhận bài trên Sảnh đơn đều trừ trực tiếp từ{" "}
-              <strong className="text-[#06162D]">Số dư Ví khả dụng</strong> (hiện có{" "}
-              <strong className="font-mono text-emerald-700">
-                {formatVndClient(wallet.availableBalance)}
-              </strong>
-              ). Tiền cọc được hoàn lại 100% cùng tiền công ngay khi khách xác nhận nhận bài.
-            </p>
-            <div className="rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3.5 text-xs text-slate-600 space-y-1">
-              <div className="font-bold text-[#06162D]">Cơ chế nạp tiền duy nhất:</div>
-              <div>
-                • Quét mã VietQR nạp vào Ví theo mã thành viên <strong>#{publicCode}</strong> — tự động cộng ví 24/7.
-              </div>
-              <div>
-                • Nếu số dư ví chưa đủ cọc khi nhận bài, hệ thống sẽ nhắc bạn nạp thêm vào ví.
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <button
-              type="button"
-              onClick={() => openSettingsModal("topup")}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px sm:w-auto"
-            >
-              <QrCode className="h-4 w-4" />
-              Mở mã VietQR nạp tiền vào ví
-            </button>
-          </div>
-        </div>
-
-        <div className="lg:col-span-5">
-          <QuickPinWithdrawCard
-            availableBalance={wallet.availableBalance}
-            bankAccounts={bankAccounts}
-            hasWithdrawalPin={hasWithdrawalPin}
-            onSuccess={() => void refreshWallet(true)}
-          />
         </div>
       </div>
 

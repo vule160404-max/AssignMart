@@ -285,7 +285,7 @@ function resolveMessageSenderAlias(params: {
   mentorAlias: string;
 }): string {
   if (params.senderRole === "ADMIN_SYSTEM") {
-    return "Hệ Thống Trung Gian";
+    return "Hệ thống";
   }
   if (params.senderRole === "CLIENT") {
     return params.clientAlias;
@@ -293,7 +293,7 @@ function resolveMessageSenderAlias(params: {
   if (params.senderRole === "MENTOR") {
     return params.mentorAlias;
   }
-  return "Hệ Thống Trung Gian";
+  return "Hệ thống";
 }
 
 function canViewerDownloadFile(params: {
