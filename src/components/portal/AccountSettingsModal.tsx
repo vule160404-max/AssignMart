@@ -392,6 +392,103 @@ export function AccountSettingsModal({
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [open, confirmMode, requestClose]);
 
+  const verifyTopupTransaction = useCallback(
+    async (triggerScan: boolean) => {
+      if (triggerScan) {
+        setCheckingTopup(true);
+        setTopupCheckNotice(null);
+      }
+      const baseline = topupBaselineBalance ?? wallet.availableBalance;
+      try {
+        const res = await fetch("/api/wallet/topup/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            triggerScan,
+            baselineBalance: baseline,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (triggerScan) {
+            setTopupCheckNotice({
+              type: "err",
+              text: data.error || "Không thể kiểm tra giao dịch lúc này.",
+            });
+          }
+          return;
+        }
+
+        if (typeof data.availableBalance === "number") {
+          setWallet((prev) => ({
+            ...prev,
+            availableBalance: data.availableBalance,
+            lockedClientEscrow:
+              typeof data.lockedClientEscrow === "number"
+                ? data.lockedClientEscrow
+                : prev.lockedClientEscrow,
+            lockedMentorBond:
+              typeof data.lockedMentorBond === "number"
+                ? data.lockedMentorBond
+                : prev.lockedMentorBond,
+            totalBalance:
+              data.availableBalance +
+              (typeof data.lockedClientEscrow === "number"
+                ? data.lockedClientEscrow
+                : prev.lockedClientEscrow) +
+              (typeof data.lockedMentorBond === "number"
+                ? data.lockedMentorBond
+                : prev.lockedMentorBond) +
+              prev.pendingClearance,
+          }));
+        }
+
+        if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
+          setTopupSuccess({
+            creditedVnd: data.deltaVnd,
+            newBalance: data.availableBalance,
+            referenceCode: data.latestDeposit?.referenceCode ?? null,
+          });
+          setTopupBaselineBalance(data.availableBalance);
+          setTopupCheckNotice(null);
+          window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+          router.refresh();
+          return;
+        }
+
+        if (triggerScan) {
+          const checkedAt = new Date().toLocaleTimeString("vi-VN");
+          setTopupCheckNotice({
+            type: "info",
+            text: data.gasTriggered
+              ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
+              : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động theo dõi mỗi 4 giây — vui lòng kiểm tra đúng nội dung chuyển khoản.`,
+          });
+        }
+      } catch {
+        if (triggerScan) {
+          setTopupCheckNotice({
+            type: "err",
+            text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
+          });
+        }
+      } finally {
+        if (triggerScan) {
+          setCheckingTopup(false);
+        }
+      }
+    },
+    [topupBaselineBalance, wallet.availableBalance, router]
+  );
+
+  useEffect(() => {
+    if (!open || activeTab !== "topup" || !topupQr || topupSuccess) return;
+    const interval = setInterval(() => {
+      void verifyTopupTransaction(false);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [open, activeTab, topupQr, topupSuccess, verifyTopupTransaction]);
+
   if (!open) return null;
 
   function copyValue(key: string, val: string) {
@@ -623,103 +720,6 @@ export function AccountSettingsModal({
       setTopupBusy(false);
     }
   }
-
-  const verifyTopupTransaction = useCallback(
-    async (triggerScan: boolean) => {
-      if (triggerScan) {
-        setCheckingTopup(true);
-        setTopupCheckNotice(null);
-      }
-      const baseline = topupBaselineBalance ?? wallet.availableBalance;
-      try {
-        const res = await fetch("/api/wallet/topup/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            triggerScan,
-            baselineBalance: baseline,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (triggerScan) {
-            setTopupCheckNotice({
-              type: "err",
-              text: data.error || "Không thể kiểm tra giao dịch lúc này.",
-            });
-          }
-          return;
-        }
-
-        if (typeof data.availableBalance === "number") {
-          setWallet((prev) => ({
-            ...prev,
-            availableBalance: data.availableBalance,
-            lockedClientEscrow:
-              typeof data.lockedClientEscrow === "number"
-                ? data.lockedClientEscrow
-                : prev.lockedClientEscrow,
-            lockedMentorBond:
-              typeof data.lockedMentorBond === "number"
-                ? data.lockedMentorBond
-                : prev.lockedMentorBond,
-            totalBalance:
-              data.availableBalance +
-              (typeof data.lockedClientEscrow === "number"
-                ? data.lockedClientEscrow
-                : prev.lockedClientEscrow) +
-              (typeof data.lockedMentorBond === "number"
-                ? data.lockedMentorBond
-                : prev.lockedMentorBond) +
-              prev.pendingClearance,
-          }));
-        }
-
-        if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
-          setTopupSuccess({
-            creditedVnd: data.deltaVnd,
-            newBalance: data.availableBalance,
-            referenceCode: data.latestDeposit?.referenceCode ?? null,
-          });
-          setTopupBaselineBalance(data.availableBalance);
-          setTopupCheckNotice(null);
-          window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-          router.refresh();
-          return;
-        }
-
-        if (triggerScan) {
-          const checkedAt = new Date().toLocaleTimeString("vi-VN");
-          setTopupCheckNotice({
-            type: "info",
-            text: data.gasTriggered
-              ? `Đã quét biến động ngân hàng lúc ${checkedAt} nhưng chưa ghi nhận giao dịch mới. Nếu bạn vừa chuyển xong, hãy chờ 10–30 giây rồi bấm kiểm tra lại.`
-              : `Chưa ghi nhận tiền vào lúc ${checkedAt}. Hệ thống vẫn đang tự động theo dõi mỗi 4 giây — vui lòng kiểm tra đúng nội dung chuyển khoản.`,
-          });
-        }
-      } catch {
-        if (triggerScan) {
-          setTopupCheckNotice({
-            type: "err",
-            text: "Lỗi kết nối khi kiểm tra giao dịch. Vui lòng thử lại.",
-          });
-        }
-      } finally {
-        if (triggerScan) {
-          setCheckingTopup(false);
-        }
-      }
-    },
-    [topupBaselineBalance, wallet.availableBalance, router]
-  );
-
-  useEffect(() => {
-    if (!open || activeTab !== "topup" || !topupQr || topupSuccess) return;
-    const interval = setInterval(() => {
-      void verifyTopupTransaction(false);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [open, activeTab, topupQr, topupSuccess, verifyTopupTransaction]);
 
   async function handleTelegramAction(
     action: "verify" | "test_me" | "disconnect"
