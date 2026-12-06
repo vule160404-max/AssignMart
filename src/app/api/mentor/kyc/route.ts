@@ -118,9 +118,7 @@ export async function POST(request: Request) {
     let fullName = "";
     let university = "";
     let degreeSerialNo = "";
-    let credentialLookupUrl = "";
     let eduEmail = "";
-    let verificationVideoUrl = "";
     let livenessCode = "";
     let consentDecree13 = true;
 
@@ -148,13 +146,7 @@ export async function POST(request: Request) {
       fullName = String(formData.get("fullName") || "").trim();
       university = String(formData.get("university") || "").trim();
       degreeSerialNo = String(formData.get("degreeSerialNo") || "").trim();
-      credentialLookupUrl = String(
-        formData.get("credentialLookupUrl") || ""
-      ).trim();
       eduEmail = String(formData.get("eduEmail") || "").trim();
-      verificationVideoUrl = String(
-        formData.get("verificationVideoUrl") || ""
-      ).trim();
       livenessCode = String(formData.get("livenessCode") || "").trim();
       const rawConsent = formData.get("consentDecree13");
       if (rawConsent !== null) {
@@ -171,11 +163,6 @@ export async function POST(request: Request) {
           field: "idCardFront",
           docType: "ID_CARD_FRONT",
           label: "CCCD gắn chip — Mặt trước",
-        },
-        {
-          field: "idCardBack",
-          docType: "ID_CARD_BACK",
-          label: "CCCD gắn chip — Mặt sau",
         },
         {
           field: "selfieWithId",
@@ -261,9 +248,7 @@ export async function POST(request: Request) {
       fullName = String(body.fullName || "").trim();
       university = String(body.university || "").trim();
       degreeSerialNo = String(body.degreeSerialNo || "").trim();
-      credentialLookupUrl = String(body.credentialLookupUrl || "").trim();
       eduEmail = String(body.eduEmail || "").trim();
-      verificationVideoUrl = String(body.verificationVideoUrl || "").trim();
       livenessCode = String(body.livenessCode || "").trim();
       if (body.consentDecree13 !== undefined) {
         consentDecree13 = Boolean(body.consentDecree13);
@@ -327,9 +312,7 @@ export async function POST(request: Request) {
       fullName ||
         university ||
         degreeSerialNo ||
-        credentialLookupUrl ||
         eduEmail ||
-        verificationVideoUrl ||
         livenessCode ||
         idNumber
     );
@@ -340,9 +323,7 @@ export async function POST(request: Request) {
           maskedIdNumber: idNumber ? maskIdNumber(idNumber) : undefined,
           university: university || undefined,
           degreeSerialNo: degreeSerialNo || undefined,
-          credentialLookupUrl: credentialLookupUrl || undefined,
           eduEmail: eduEmail || undefined,
-          verificationVideoUrl: verificationVideoUrl || undefined,
           livenessCode: livenessCode || undefined,
           note: note || undefined,
           consentedDecree13At: new Date().toISOString(),

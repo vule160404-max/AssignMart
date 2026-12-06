@@ -14,8 +14,6 @@ import {
   Camera,
   CreditCard,
   GraduationCap,
-  Link2,
-  Video,
   AlertTriangle,
   ArrowRight,
   Lock,
@@ -95,9 +93,7 @@ export function MentorKycClient({
   const [university, setUniversity] = useState("");
   const [degreeLevel, setDegreeLevel] = useState(initialDegree || "Cử nhân");
   const [degreeSerialNo, setDegreeSerialNo] = useState("");
-  const [credentialLookupUrl, setCredentialLookupUrl] = useState("");
   const [eduEmail, setEduEmail] = useState("");
-  const [verificationVideoUrl, setVerificationVideoUrl] = useState("");
   const [specialties, setSpecialties] = useState(
     initialSpecialties.join(", ") || ""
   );
@@ -107,7 +103,6 @@ export function MentorKycClient({
 
   // Multi-layer uploaded files
   const [idCardFront, setIdCardFront] = useState<File | null>(null);
-  const [idCardBack, setIdCardBack] = useState<File | null>(null);
   const [selfieWithId, setSelfieWithId] = useState<File | null>(null);
   const [degreeFile, setDegreeFile] = useState<File | null>(null);
   const [transcriptFile, setTranscriptFile] = useState<File | null>(null);
@@ -143,10 +138,10 @@ export function MentorKycClient({
       });
       return;
     }
-    if (!idCardFront || !idCardBack || !selfieWithId || !degreeFile) {
+    if (!idCardFront || !selfieWithId || !degreeFile) {
       setFeedback({
         type: "err",
-        text: "Vui lòng tải đủ 4 ảnh bắt buộc: CCCD mặt trước, CCCD mặt sau, Ảnh chân dung cầm CCCD + giấy viết tay, và Ảnh bằng cấp / thẻ sinh viên.",
+        text: "Vui lòng tải đủ 3 ảnh bắt buộc: CCCD mặt trước, Ảnh chân dung cầm CCCD + giấy viết tay, và Ảnh bằng cấp / thẻ sinh viên.",
       });
       return;
     }
@@ -166,9 +161,7 @@ export function MentorKycClient({
       fd.append("university", university.trim());
       fd.append("degreeLevel", degreeLevel);
       fd.append("degreeSerialNo", degreeSerialNo.trim());
-      fd.append("credentialLookupUrl", credentialLookupUrl.trim());
       fd.append("eduEmail", eduEmail.trim());
-      fd.append("verificationVideoUrl", verificationVideoUrl.trim());
       fd.append("livenessCode", livenessCode);
       fd.append("specialties", specialties.trim());
       fd.append("bio", bio.trim());
@@ -176,7 +169,6 @@ export function MentorKycClient({
       fd.append("consentDecree13", "true");
 
       fd.append("idCardFront", idCardFront);
-      fd.append("idCardBack", idCardBack);
       fd.append("selfieWithId", selfieWithId);
       fd.append("degreeFile", degreeFile);
       if (transcriptFile) fd.append("transcriptFile", transcriptFile);
@@ -197,7 +189,6 @@ export function MentorKycClient({
 
       setStatus(data.verificationStatus);
       setIdCardFront(null);
-      setIdCardBack(null);
       setSelfieWithId(null);
       setDegreeFile(null);
       setTranscriptFile(null);
@@ -205,7 +196,7 @@ export function MentorKycClient({
       setNote("");
       setFeedback({
         type: "ok",
-        text: `Đã tiếp nhận trọn bộ hồ sơ xác minh (${data.uploadedCount || 4} tệp minh chứng)! Quản trị viên sẽ đối chiếu và duyệt trong 2–24 giờ; khi được duyệt, tab Sảnh nhận bài sẽ tự động mở trên tài khoản của bạn.`,
+        text: `Đã tiếp nhận trọn bộ hồ sơ xác minh (${data.uploadedCount || 3} tệp minh chứng)! Quản trị viên sẽ đối chiếu và duyệt trong 2–24 giờ; khi được duyệt, tab Sảnh nhận bài sẽ tự động mở trên tài khoản của bạn.`,
       });
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
       router.refresh();
@@ -290,9 +281,9 @@ export function MentorKycClient({
             <p className="leading-relaxed">
               Nhằm ngăn chặn hồ sơ ảo, ảnh CCCD/bằng cấp mua trên mạng và bảo vệ
               uy tín cộng đồng cố vấn, AssignMart đối chiếu đồng thời:{" "}
-              <strong>(1) CCCD gắn chip 2 mặt</strong>,{" "}
+              <strong>(1) CCCD gắn chip mặt trước</strong>,{" "}
               <strong>(2) Ảnh chân dung cầm CCCD + giấy viết tay mã ngày hôm nay</strong>,{" "}
-              <strong>(3) Bằng cấp / Số hiệu tra cứu trực tuyến</strong>,{" "}
+              <strong>(3) Bằng cấp / Số hiệu văn bằng</strong>,{" "}
               <strong>(4) Khớp tên chủ tài khoản ngân hàng rút tiền</strong> và{" "}
               <strong>(5) Kiểm tra mã băm CCCD chống lập nhiều tài khoản</strong>.
             </p>
@@ -414,7 +405,7 @@ export function MentorKycClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-3.5">
               <label className="block text-xs font-bold text-[#06162D]">
                 CCCD gắn chip — Mặt trước{" "}
@@ -433,27 +424,6 @@ export function MentorKycClient({
               {idCardFront && (
                 <div className="mt-1 truncate text-[10.5px] font-semibold text-emerald-700">
                   ✓ {idCardFront.name}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-3.5">
-              <label className="block text-xs font-bold text-[#06162D]">
-                CCCD gắn chip — Mặt sau <span className="text-rose-600">*</span>
-              </label>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Rõ ngày cấp &amp; chip điện tử.
-              </p>
-              <input
-                type="file"
-                required
-                accept="image/*,.pdf"
-                onChange={(e) => setIdCardBack(e.target.files?.[0] ?? null)}
-                className="mt-2 block w-full rounded-lg border border-[#DCE5FA] bg-white p-1.5 text-[11px]"
-              />
-              {idCardBack && (
-                <div className="mt-1 truncate text-[10.5px] font-semibold text-emerald-700">
-                  ✓ {idCardBack.name}
                 </div>
               )}
             </div>
@@ -523,36 +493,6 @@ export function MentorKycClient({
                 onChange={(e) => setDegreeSerialNo(e.target.value)}
                 placeholder="VD: Số hiệu QH-2023-018492 hoặc MSV 3121102..."
                 className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2 font-mono text-sm text-[#06162D] sm:text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
-                <Link2 className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                <span>Link tra cứu bằng / Google Scholar / LinkedIn / GitHub</span>
-              </label>
-              <input
-                type="url"
-                value={credentialLookupUrl}
-                onChange={(e) => setCredentialLookupUrl(e.target.value)}
-                placeholder="https://tracuu.ueh.edu.vn/... hoặc https://linkedin.com/in/..."
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2 text-sm text-[#06162D] sm:text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
-                <Video className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                <span>Link Video 10s nghiêng bằng gốc &amp; CCCD (Ưu tiên duyệt nhanh)</span>
-              </label>
-              <input
-                type="url"
-                value={verificationVideoUrl}
-                onChange={(e) => setVerificationVideoUrl(e.target.value)}
-                placeholder="Link Google Drive / Loom chế độ xem riêng tư (tùy chọn)"
-                className="mt-1.5 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2 text-sm text-[#06162D] sm:text-xs"
               />
             </div>
           </div>
