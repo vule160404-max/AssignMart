@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requireSessionUserId } from "@/lib/auth";
 import {
   getOrderChatMessages,
   sendOrderMessage,
@@ -8,15 +8,18 @@ import {
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
+    const userId = await requireSessionUserId();
     const { orderCode } = await context.params;
+    const url = new URL(request.url);
+    const afterIso = url.searchParams.get("after") || undefined;
     const thread = await getOrderChatMessages({
       orderCode: orderCode.trim().toUpperCase(),
-      requesterId: user.id,
+      requesterId: userId,
+      afterIso,
     });
     return NextResponse.json({ ok: true, ...thread });
   } catch (err) {
@@ -29,7 +32,7 @@ export async function POST(
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
+    const userId = await requireSessionUserId();
     const { orderCode } = await context.params;
     const cleanCode = orderCode.trim().toUpperCase();
     const contentType = request.headers.get("content-type") || "";
@@ -73,7 +76,7 @@ export async function POST(
 
     const message = await sendOrderMessage({
       orderCode: cleanCode,
-      senderId: user.id,
+      senderId: userId,
       text,
       attachment,
     });

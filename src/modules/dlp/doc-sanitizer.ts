@@ -301,6 +301,73 @@ export async function sanitizeDocumentBuffer(
   };
 }
 
+const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
+  "exe",
+  "bat",
+  "cmd",
+  "com",
+  "msi",
+  "msp",
+  "ps1",
+  "vbs",
+  "vbe",
+  "scr",
+  "pif",
+  "dll",
+  "sys",
+  "hta",
+  "cpl",
+  "dmg",
+  "pkg",
+]);
+
+function extractRawExtension(filenameOrMime: string): string {
+  const cleaned = (filenameOrMime || "").trim().toLowerCase();
+  const dotIdx = cleaned.lastIndexOf(".");
+  if (dotIdx >= 0 && dotIdx < cleaned.length - 1) {
+    return cleaned.slice(dotIdx + 1).replace(/[^a-z0-9]/g, "").slice(0, 12);
+  }
+  return "";
+}
+
+/**
+ * Sanitizes any safe final deliverable file for download-only escrow vault storage.
+ * - OOXML (.docx, .xlsx, .pptx) & PDF (.pdf): strips identifying author metadata fail-closed.
+ * - Any other non-executable academic/project file (.zip, .rar, .7z, .sav, .dta, .ipynb, .psd, etc.):
+ *   preserves exact original bytes untouched with a normalized safe filename.
+ */
+export async function sanitizeAnyDeliverableBuffer(
+  buffer: Buffer,
+  originalFilename: string,
+  mimeType: string,
+  cleanBaseName: string
+): Promise<SanitizedDocumentResult> {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new DocumentSanitizationError("Tệp bản hoàn chỉnh không được để trống.", "EMPTY_BUFFER");
+  }
+
+  const rawExt = extractRawExtension(originalFilename);
+  if (rawExt && BLOCKED_EXECUTABLE_EXTENSIONS.has(rawExt)) {
+    throw new DocumentSanitizationError(
+      `Không cho phép tải lên tệp thực thi nguy hiểm (.${rawExt}).`,
+      "BLOCKED_EXECUTABLE_EXTENSION"
+    );
+  }
+
+  const knownKind = resolveDocumentKind(rawExt || mimeType);
+  if (knownKind && (OOXML_KINDS.has(knownKind) || knownKind === "pdf")) {
+    return sanitizeDocumentBuffer(buffer, knownKind, cleanBaseName);
+  }
+
+  const safeBase = sanitizeBaseName(cleanBaseName);
+  const safeExt = rawExt || knownKind || "bin";
+  return {
+    cleanBuffer: Buffer.from(buffer),
+    sanitizedFilename: `${safeBase}.${safeExt}`,
+    metadataStripped: false,
+  };
+}
+
 async function extractAsciiSnippet(buffer: Buffer, kind: DocumentKind): Promise<string> {
   if (PLAIN_TEXT_KINDS.has(kind)) {
     return toSafeAscii(buffer.toString("utf8")).slice(0, 1400);

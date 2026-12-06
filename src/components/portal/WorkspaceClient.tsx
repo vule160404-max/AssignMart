@@ -45,6 +45,20 @@ function middleTruncateFilename(name: string, maxLen = 34): string {
   return `${name.slice(0, keepStart)}…${name.slice(-keepEnd)}`;
 }
 
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(0.1, bytes / 1024).toFixed(1)} KB`;
+}
+
+function extractFileExtBadge(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  if (dot < 0 || dot >= filename.length - 1) return "FILE";
+  return filename.slice(dot + 1).toUpperCase().slice(0, 6);
+}
+
 function formatCleanSystemMessage(content: string): string {
   return content
     .replace(/\s*•\s*Bị từ chối xác thực/gi, "")
@@ -55,6 +69,18 @@ function formatCleanSystemMessage(content: string): string {
     .replace(/\s{2,}/g, " ")
     .trim();
 }
+
+const REVIEW_STAR_LABELS: Record<number, string> = {
+  1: "Rất tệ",
+  2: "Chưa đạt",
+  3: "Bình thường",
+  4: "Hài lòng",
+  5: "Rất hài lòng",
+};
+
+type WorkspaceChatMessage = MaskedChatMessageDto & {
+  pending?: boolean;
+};
 
 export function WorkspaceClient({
   initialOrder,
@@ -67,7 +93,7 @@ export function WorkspaceClient({
 }) {
   const router = useRouter();
   const [order, setOrder] = useState<MaskedWorkspaceOrderDto>(initialOrder);
-  const [messages, setMessages] = useState<MaskedChatMessageDto[]>(
+  const [messages, setMessages] = useState<WorkspaceChatMessage[]>(
     initialThread.messages
   );
   const [mutedUntil, setMutedUntil] = useState<string | null>(
@@ -75,12 +101,31 @@ export function WorkspaceClient({
   );
 
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const prevMsgCountRef = useRef<number>(initialThread.messages.length);
-  const [inlinePreviewId, setInlinePreviewId] = useState<string | null>(null);
+  const latestServerMsgTimeRef = useRef<string | null>(
+    initialThread.messages.length > 0
+      ? initialThread.messages[initialThread.messages.length - 1].createdAt
+      : null
+  );
+  const chatPollInFlightRef = useRef(false);
+  const orderPollInFlightRef = useRef(false);
+  const deliverMainInputRef = useRef<HTMLInputElement | null>(null);
+  const deliverPreviewInputRef = useRef<HTMLInputElement | null>(null);
+  const [inlinePreviewId, setInlinePreviewId] = useState<string | null>(() => {
+    if (initialOrder.status === "DELIVERED_AWAITING_CLIENT") {
+      const initialPreviews = initialOrder.files.filter(
+        (f) => f.fileStage === "WATERMARKED_PREVIEW"
+      );
+      return initialPreviews[initialPreviews.length - 1]?.id ?? null;
+    }
+    return null;
+  });
+  const [previewExpanded, setPreviewExpanded] = useState(false);
 
   const [chatText, setChatText] = useState("");
   const [chatFile, setChatFile] = useState<File | null>(null);
-  const [sendingChat, setSendingChat] = useState(false);
+  const [uploadingChatFile, setUploadingChatFile] = useState(false);
   const [dlpAlert, setDlpAlert] = useState<{
     message: string;
     violations?: string[];
@@ -99,6 +144,8 @@ export function WorkspaceClient({
   } | null>(null);
 
   const [deliverFile, setDeliverFile] = useState<File | null>(null);
+  const [deliverPreviewPdf, setDeliverPreviewPdf] = useState<File | null>(null);
+  const [useSamePdfAsPreview, setUseSamePdfAsPreview] = useState(true);
   const [deliverNote, setDeliverNote] = useState("");
 
   const [revisionReason, setRevisionReason] = useState("");
@@ -106,6 +153,7 @@ export function WorkspaceClient({
   const [showRevisionBox, setShowRevisionBox] = useState(false);
   const [showDisputeBox, setShowDisputeBox] = useState(false);
   const [reviewStars, setReviewStars] = useState(5);
+  const [hoverStars, setHoverStars] = useState<number | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const [showEditBrief, setShowEditBrief] = useState(false);
   const [editTitle, setEditTitle] = useState(initialOrder.title);
@@ -139,12 +187,13 @@ export function WorkspaceClient({
     }
   }, []);
 
-  const pollWorkspace = useCallback(async () => {
+  const refreshOrderState = useCallback(async () => {
+    if (orderPollInFlightRef.current) return;
+    orderPollInFlightRef.current = true;
     try {
-      const [ordRes, msgRes] = await Promise.all([
-        fetch(`/api/orders/${order.orderCode}`, { cache: "no-store" }),
-        fetch(`/api/orders/${order.orderCode}/messages`, { cache: "no-store" }),
-      ]);
+      const ordRes = await fetch(`/api/orders/${order.orderCode}`, {
+        cache: "no-store",
+      });
       if (ordRes.ok) {
         const od = await ordRes.json();
         if (od.mode === "workspace" && od.order) {
@@ -157,47 +206,182 @@ export function WorkspaceClient({
           });
         }
       }
+    } catch {
+      // Ignore transient poll errors
+    } finally {
+      orderPollInFlightRef.current = false;
+    }
+  }, [order.orderCode, router]);
+
+  const pollChatDelta = useCallback(async () => {
+    if (chatPollInFlightRef.current) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    chatPollInFlightRef.current = true;
+    try {
+      const afterParam = latestServerMsgTimeRef.current
+        ? `?after=${encodeURIComponent(latestServerMsgTimeRef.current)}`
+        : "";
+      const msgRes = await fetch(
+        `/api/orders/${order.orderCode}/messages${afterParam}`,
+        { cache: "no-store" }
+      );
       if (msgRes.ok) {
         const md = await msgRes.json();
-        if (Array.isArray(md.messages)) {
-          setMessages(md.messages);
+        if (typeof md.mutedUntil !== "undefined") {
           setMutedUntil(md.mutedUntil ?? null);
+        }
+        if (Array.isArray(md.messages) && md.messages.length > 0) {
+          const incoming = md.messages as MaskedChatMessageDto[];
+          const lastIncoming = incoming[incoming.length - 1];
+          if (lastIncoming?.createdAt) {
+            latestServerMsgTimeRef.current = lastIncoming.createdAt;
+          }
+          setMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const fresh = incoming.filter((m) => !existingIds.has(m.id));
+            if (fresh.length === 0) return prev;
+            // Reconcile any optimistic bubbles matching incoming confirmed self messages
+            const cleaned = prev.filter((m) => {
+              if (!m.pending) return true;
+              return !fresh.some(
+                (f) => f.isSelf && f.content.trim() === m.content.trim()
+              );
+            });
+            return [...cleaned, ...fresh];
+          });
+          if (incoming.some((m) => m.senderRole === "ADMIN_SYSTEM")) {
+            void refreshOrderState();
+          }
         }
       }
     } catch {
       // Ignore transient poll errors
+    } finally {
+      chatPollInFlightRef.current = false;
     }
-  }, [order.orderCode, router]);
+  }, [order.orderCode, refreshOrderState]);
+
+  const pollWorkspace = useCallback(async () => {
+    await Promise.all([refreshOrderState(), pollChatDelta()]);
+  }, [refreshOrderState, pollChatDelta]);
 
   useEffect(() => {
-    const timer = setInterval(pollWorkspace, 2500);
-    return () => clearInterval(timer);
-  }, [pollWorkspace]);
+    const chatTimer = setInterval(() => {
+      void pollChatDelta();
+    }, 1500);
+    const orderTimer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        void refreshOrderState();
+      }
+    }, 12000);
+    const onVisible = () => {
+      if (!document.hidden) {
+        void pollChatDelta();
+        void refreshOrderState();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(chatTimer);
+      clearInterval(orderTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [pollChatDelta, refreshOrderState]);
 
   async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!chatText.trim() && !chatFile) return;
+    const trimmedText = chatText.trim();
+    const fileToSend = chatFile;
+    if (!trimmedText && !fileToSend) return;
 
     setDlpAlert(null);
-    setSendingChat(true);
-    try {
-      let res: Response;
-      if (chatFile) {
-        const fd = new FormData();
-        if (chatText.trim()) fd.append("text", chatText.trim());
-        fd.append("file", chatFile);
-        fd.append("fileStage", "CHAT_ATTACHMENT");
-        res = await fetch(`/api/orders/${order.orderCode}/messages`, {
-          method: "POST",
-          body: fd,
-        });
-      } else {
-        res = await fetch(`/api/orders/${order.orderCode}/messages`, {
+
+    // Fast path: text-only messages render optimistically at 0ms so user can keep typing seamlessly
+    if (!fileToSend) {
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const optimisticAlias = order.isViewerClient
+        ? order.clientAlias
+        : order.isViewerMentor
+          ? (order.mentorAlias ?? "Bạn")
+          : "Admin";
+      const optimisticMsg: WorkspaceChatMessage = {
+        id: tempId,
+        senderAlias: optimisticAlias,
+        senderRole: order.isViewerClient
+          ? "CLIENT"
+          : order.isViewerMentor
+            ? "MENTOR"
+            : "ADMIN_SYSTEM",
+        content: trimmedText,
+        attachment: null,
+        isSelf: true,
+        createdAt: new Date().toISOString(),
+        pending: true,
+      };
+
+      setChatText("");
+      setMessages((prev) => [...prev, optimisticMsg]);
+      chatInputRef.current?.focus();
+
+      try {
+        const res = await fetch(`/api/orders/${order.orderCode}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: chatText.trim() }),
+          body: JSON.stringify({ text: trimmedText }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== tempId));
+          setChatText((curr) => (curr ? curr : trimmedText));
+          if (data.dlpBlocked || data.muted) {
+            setDlpAlert({
+              message: data.error,
+              violations: data.violations,
+              strikeNumber: data.strikeNumber,
+              mutedUntil: data.mutedUntil,
+            });
+            if (data.mutedUntil) setMutedUntil(data.mutedUntil);
+          } else {
+            setDlpAlert({ message: data.error || "Không thể gửi tin nhắn." });
+          }
+          return;
+        }
+
+        const confirmed = data.message as MaskedChatMessageDto | undefined;
+        if (confirmed?.id) {
+          latestServerMsgTimeRef.current = confirmed.createdAt;
+          setMessages((prev) => {
+            const withoutDup = prev.filter(
+              (m) => m.id !== tempId && m.id !== confirmed.id
+            );
+            return [...withoutDup, confirmed];
+          });
+        } else {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === tempId ? { ...m, pending: false } : m))
+          );
+        }
+      } catch {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        setChatText((curr) => (curr ? curr : trimmedText));
+        setDlpAlert({
+          message: "Kết nối mạng tạm gián đoạn. Vui lòng gửi lại.",
         });
       }
+      return;
+    }
+
+    // File attachment upload path
+    setUploadingChatFile(true);
+    try {
+      const fd = new FormData();
+      if (trimmedText) fd.append("text", trimmedText);
+      fd.append("file", fileToSend);
+      fd.append("fileStage", "CHAT_ATTACHMENT");
+      const res = await fetch(`/api/orders/${order.orderCode}/messages`, {
+        method: "POST",
+        body: fd,
+      });
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -210,16 +394,24 @@ export function WorkspaceClient({
           });
           if (data.mutedUntil) setMutedUntil(data.mutedUntil);
         } else {
-          setDlpAlert({ message: data.error || "Không thể gửi tin nhắn." });
+          setDlpAlert({ message: data.error || "Không thể gửi tệp đính kèm." });
         }
         return;
       }
 
       setChatText("");
       setChatFile(null);
-      await pollWorkspace();
+      const confirmed = data.message as MaskedChatMessageDto | undefined;
+      if (confirmed?.id) {
+        latestServerMsgTimeRef.current = confirmed.createdAt;
+        setMessages((prev) =>
+          prev.some((m) => m.id === confirmed.id) ? prev : [...prev, confirmed]
+        );
+      } else {
+        await pollChatDelta();
+      }
     } finally {
-      setSendingChat(false);
+      setUploadingChatFile(false);
     }
   }
 
@@ -249,20 +441,54 @@ export function WorkspaceClient({
     }
   }
 
+  const isDeliverFilePdf = Boolean(
+    deliverFile &&
+      (deliverFile.name.toLowerCase().endsWith(".pdf") ||
+        deliverFile.type.toLowerCase() === "application/pdf")
+  );
+  const needsSeparatePreviewPdf = !(isDeliverFilePdf && useSamePdfAsPreview);
+
   async function handleUploadDeliverable(e: React.FormEvent) {
     e.preventDefault();
     if (!deliverFile) {
       setActionMsg({
         type: "err",
-        text: "Vui lòng chọn tệp bài làm (.docx, .pdf, .xlsx, .zip...).",
+        text: "Vui lòng chọn tệp bản hoàn chỉnh giao khách.",
       });
       return;
     }
+    if (needsSeparatePreviewPdf && !deliverPreviewPdf) {
+      setActionMsg({
+        type: "err",
+        text: "Vui lòng đính kèm thêm 1 tệp PDF xem trước để khách kiểm tra nội dung.",
+      });
+      return;
+    }
+    if (
+      deliverPreviewPdf &&
+      !deliverPreviewPdf.name.toLowerCase().endsWith(".pdf") &&
+      !deliverPreviewPdf.type.toLowerCase().includes("pdf")
+    ) {
+      setActionMsg({
+        type: "err",
+        text: "Tệp xem trước bắt buộc phải có định dạng .pdf.",
+      });
+      return;
+    }
+
     setActionMsg(null);
     setBusyAction("deliver");
     try {
       const fd = new FormData();
       fd.append("file", deliverFile);
+      fd.append("requireTwoFiles", "1");
+      fd.append(
+        "useSamePdfAsPreview",
+        isDeliverFilePdf && useSamePdfAsPreview ? "true" : "false"
+      );
+      if (needsSeparatePreviewPdf && deliverPreviewPdf) {
+        fd.append("previewFile", deliverPreviewPdf);
+      }
       fd.append("deliveryNote", deliverNote.trim());
       const res = await fetch(`/api/orders/${order.orderCode}/deliver`, {
         method: "POST",
@@ -277,13 +503,16 @@ export function WorkspaceClient({
         return;
       }
       setDeliverFile(null);
+      setDeliverPreviewPdf(null);
       setDeliverNote("");
+      if (deliverMainInputRef.current) deliverMainInputRef.current.value = "";
+      if (deliverPreviewInputRef.current) deliverPreviewInputRef.current.value = "";
       if (data.previewFile?.id) {
         setInlinePreviewId(data.previewFile.id);
       }
       setActionMsg({
         type: "ok",
-        text: "Đã xóa tên thật ẩn trong tệp gốc và tạo bản xem trước có chữ mờ bảo vệ cho khách xem!",
+        text: "Đã nộp bài thành công! Bản PDF xem trước (có dấu mờ) đã mở cho khách kiểm tra, tệp hoàn chỉnh đang được khóa chờ nghiệm thu.",
       });
       await pollWorkspace();
       router.refresh();
@@ -903,15 +1132,17 @@ export function WorkspaceClient({
                     <div className="mb-1 text-[10px] font-semibold text-slate-500">
                       {msg.senderAlias} •{" "}
                       <span className="font-mono tabular-nums">
-                        {formatDateTimeVi(msg.createdAt)}
+                        {msg.pending
+                          ? "Đang gửi..."
+                          : formatDateTimeVi(msg.createdAt)}
                       </span>
                     </div>
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs ${
+                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs transition-opacity ${
                         msg.isSelf
                           ? "rounded-br-xs bg-[#2447E5] text-white"
                           : "rounded-bl-xs border border-[#DCE5FA] bg-white text-[#06162D]"
-                      }`}
+                      } ${msg.pending ? "opacity-75" : ""}`}
                     >
                       <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {msg.content}
@@ -986,15 +1217,16 @@ export function WorkspaceClient({
                 <input
                   type="file"
                   className="hidden"
-                  disabled={sendingChat || isMutedNow}
+                  disabled={uploadingChatFile || isMutedNow}
                   onChange={(e) => setChatFile(e.target.files?.[0] ?? null)}
                 />
               </label>
               <input
+                ref={chatInputRef}
                 type="text"
                 maxLength={2000}
                 value={chatText}
-                disabled={sendingChat || isMutedNow}
+                disabled={uploadingChatFile || isMutedNow}
                 onChange={(e) => setChatText(e.target.value)}
                 placeholder="Nhập nội dung trao đổi về bài làm..."
                 className="min-w-0 flex-1 rounded-xl border border-[#DCE5FA] px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none disabled:bg-slate-100 sm:text-xs"
@@ -1002,16 +1234,16 @@ export function WorkspaceClient({
               <button
                 type="submit"
                 disabled={
-                  sendingChat || isMutedNow || (!chatText.trim() && !chatFile)
+                  uploadingChatFile || isMutedNow || (!chatText.trim() && !chatFile)
                 }
                 className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2.5 text-xs font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 active:translate-y-px"
               >
-                {sendingChat ? (
+                {uploadingChatFile ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Send className="h-3.5 w-3.5" />
                 )}
-                {sendingChat ? "Đang gửi..." : "Gửi"}
+                {uploadingChatFile ? "Đang tải tệp..." : "Gửi"}
               </button>
             </div>
           </form>
@@ -1134,122 +1366,179 @@ export function WorkspaceClient({
               </div>
             </div>
 
-            <div className="mt-3 space-y-2.5 text-xs">
-              {previewFiles.map((f) => {
-                const isViewing = inlinePreviewId === f.id;
-                return (
-                  <div
-                    key={f.id}
-                    className="rounded-xl bg-teal-50/80 p-3.5"
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-teal-950">
-                          Bản xem trước (có chữ mờ bảo vệ)
-                        </div>
-                        <div
-                          className="truncate font-mono text-[10px] text-teal-800"
-                          title={f.sanitizedFilename}
-                        >
-                          {middleTruncateFilename(f.sanitizedFilename)} •{" "}
-                          {(f.byteSize / 1024).toFixed(1)} KB
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setInlinePreviewId(isViewing ? null : f.id)
-                          }
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-teal-900 transition-transform duration-150 hover:bg-teal-100 active:scale-[0.98]"
-                        >
-                          {isViewing ? (
-                            <>
-                              <EyeOff className="h-3.5 w-3.5" /> Ẩn
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="h-3.5 w-3.5" /> Xem trực tiếp
-                            </>
-                          )}
-                        </button>
-                        <a
-                          href={`/api/orders/${order.orderCode}/files/${f.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-teal-700 px-2.5 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-teal-800 active:scale-[0.98]"
-                        >
-                          <Download className="h-3.5 w-3.5" /> Tải xem
-                        </a>
-                      </div>
-                    </div>
+            <div className="mt-3 space-y-3 text-xs">
+              {/* 1. PDF Preview Section (View-Only for Client) */}
+              {previewFiles.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-teal-900">
+                    <span>1. Bản PDF xem trước (chỉ xem trực tiếp)</span>
+                    <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                      Có dấu mờ bảo vệ
+                    </span>
                   </div>
-                );
-              })}
+                  {previewFiles.map((f, idx) => {
+                    const isViewing = inlinePreviewId === f.id;
+                    const isLatest = idx === previewFiles.length - 1;
+                    return (
+                      <div
+                        key={f.id}
+                        className="rounded-xl border border-teal-200/80 bg-teal-50/70 p-3"
+                      >
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 font-bold text-teal-950">
+                              <span className="rounded bg-teal-700 px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-white">
+                                PDF
+                              </span>
+                              <span className="truncate">
+                                Bản xem trước{previewFiles.length > 1 ? ` #${idx + 1}` : ""}
+                              </span>
+                              {isLatest && previewFiles.length > 1 && (
+                                <span className="rounded-full bg-teal-200/80 px-1.5 py-0.5 text-[9.5px] font-bold text-teal-900">
+                                  Mới nhất
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="mt-0.5 truncate font-mono text-[10px] text-teal-800"
+                              title={f.sanitizedFilename}
+                            >
+                              {middleTruncateFilename(f.sanitizedFilename)} ·{" "}
+                              {formatFileSize(f.byteSize)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInlinePreviewId(isViewing ? null : f.id)
+                            }
+                            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition-colors active:scale-[0.98] ${
+                              isViewing
+                                ? "border border-teal-300 bg-white text-teal-900 hover:bg-teal-100"
+                                : "bg-teal-700 text-white hover:bg-teal-800"
+                            }`}
+                          >
+                            {isViewing ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" /> Thu gọn
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5" /> Xem bài PDF
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {activePreviewFile && (
-                <div className="overflow-hidden rounded-xl border border-teal-200 bg-slate-100">
-                  <div className="flex items-center justify-between bg-teal-800 px-3 py-1.5 text-[11px] font-bold text-white">
+                <div className="overflow-hidden rounded-xl border border-teal-300 bg-slate-100 shadow-xs">
+                  <div className="flex items-center justify-between gap-2 bg-teal-800 px-3 py-2 text-[11px] font-bold text-white">
                     <span className="truncate">
-                      Xem trực tiếp: {activePreviewFile.sanitizedFilename}
+                      Xem trực tiếp PDF: {middleTruncateFilename(activePreviewFile.sanitizedFilename, 28)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setInlinePreviewId(null)}
-                      className="cursor-pointer text-teal-100 hover:text-white"
-                    >
-                      Đóng
-                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewExpanded((v) => !v)}
+                        className="cursor-pointer rounded bg-teal-700 px-2 py-0.5 text-[10.5px] text-white hover:bg-teal-600"
+                      >
+                        {previewExpanded ? "Cỡ vừa" : "Mở rộng"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInlinePreviewId(null)}
+                        className="cursor-pointer text-teal-100 hover:text-white"
+                      >
+                        Đóng
+                      </button>
+                    </div>
                   </div>
                   <iframe
-                    src={`/api/orders/${order.orderCode}/files/${activePreviewFile.id}`}
+                    src={`/api/orders/${order.orderCode}/files/${activePreviewFile.id}#toolbar=0&navpanes=0`}
                     title={`Xem trước ${activePreviewFile.sanitizedFilename}`}
-                    className="h-80 w-full bg-white"
+                    className={`w-full bg-white transition-[height] duration-200 ${
+                      previewExpanded ? "h-[640px]" : "h-[420px]"
+                    }`}
                   />
                 </div>
               )}
 
-              {deliverableFiles.map((f) => (
-                <div
-                  key={f.id}
-                  className={`flex min-w-0 items-center justify-between gap-2 rounded-xl px-3.5 py-3 ${
-                    f.canViewerDownload ? "bg-emerald-50" : "bg-amber-50"
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 font-bold text-[#06162D]">
-                      {f.canViewerDownload ? (
-                        <Unlock className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                      ) : (
-                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                      )}
-                      <span className="truncate">
-                        File bài làm gốc
-                      </span>
-                    </div>
-                    <div
-                      className="truncate font-mono text-[10px] text-slate-600"
-                      title={f.sanitizedFilename}
-                    >
-                      {middleTruncateFilename(f.sanitizedFilename)}
-                    </div>
-                  </div>
-                  {f.canViewerDownload ? (
-                    <a
-                      href={`/api/orders/${order.orderCode}/files/${f.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98]"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Tải file gốc
-                    </a>
-                  ) : (
-                    <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-200/80 px-2.5 py-1 text-[10px] font-bold text-amber-900">
-                      Mở khi đồng ý nhận bài
+              {/* 2. Final Deliverable Section (Download-Only, Locked Until Accepted) */}
+              {deliverableFiles.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#06162D]">
+                    <span>2. Bản hoàn chỉnh (chỉ tải xuống)</span>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      Không xem trước
                     </span>
-                  )}
+                  </div>
+                  {deliverableFiles.map((f, idx) => {
+                    const extBadge = extractFileExtBadge(f.sanitizedFilename);
+                    return (
+                      <div
+                        key={f.id}
+                        className={`flex min-w-0 items-center justify-between gap-2.5 rounded-xl border px-3.5 py-3 ${
+                          f.canViewerDownload
+                            ? "border-emerald-200 bg-emerald-50/80"
+                            : "border-amber-200 bg-amber-50/80"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 font-bold text-[#06162D]">
+                            {f.canViewerDownload ? (
+                              <Unlock className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                            )}
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold ${
+                                f.canViewerDownload
+                                  ? "bg-emerald-700 text-white"
+                                  : "bg-amber-700 text-white"
+                              }`}
+                            >
+                              .{extBadge}
+                            </span>
+                            <span className="truncate">
+                              Bản hoàn chỉnh{deliverableFiles.length > 1 ? ` #${idx + 1}` : ""}
+                            </span>
+                          </div>
+                          <div
+                            className="mt-0.5 truncate font-mono text-[10px] text-slate-600"
+                            title={f.sanitizedFilename}
+                          >
+                            {middleTruncateFilename(f.sanitizedFilename)} ·{" "}
+                            {formatFileSize(f.byteSize)}
+                          </div>
+                          {!f.canViewerDownload && (
+                            <div className="mt-1 text-[10.5px] font-medium text-amber-900">
+                              Mở khóa nút tải xuống ngay khi bạn bấm Đồng ý nhận bài.
+                            </div>
+                          )}
+                        </div>
+                        {f.canViewerDownload ? (
+                          <a
+                            href={`/api/orders/${order.orderCode}/files/${f.id}`}
+                            download={f.sanitizedFilename}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-[11px] font-bold text-white shadow-xs transition-transform duration-150 hover:bg-emerald-800 active:scale-[0.98]"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Tải bản hoàn chỉnh
+                          </a>
+                        ) : (
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-200/80 px-2.5 py-1 text-[10px] font-bold text-amber-950">
+                            Đang khóa
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              )}
 
               {otherFiles.map((f) => (
                 <div
@@ -1294,12 +1583,17 @@ export function WorkspaceClient({
               order.status
             ) && (
               <div className="subpage-card subpage-card-featured space-y-3 border-emerald-200">
-                <div className="text-sm font-bold text-emerald-950">
-                  Xác nhận bản hướng dẫn chi tiết &amp; Mở khóa file gốc
+                <div className="space-y-1">
+                  <div className="text-sm font-bold text-emerald-950">
+                    Nghiệm thu &amp; Mở tải bản hoàn chỉnh
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-600">
+                    Xem kỹ bản PDF xem trước ở mục 1 phía trên. Khi bấm đồng ý, nút <strong>Tải bản hoàn chỉnh</strong> ở mục 2 sẽ mở ngay.
+                  </p>
                 </div>
                 {order.deliveryNote && (
                   <div className="rounded-xl bg-[#F3F7FE] p-3 text-xs text-slate-700 break-words [overflow-wrap:anywhere]">
-                    <strong>Lời nhắn của Cố vấn hướng dẫn:</strong> {order.deliveryNote}
+                    <strong>Lời nhắn người làm bài:</strong> {order.deliveryNote}
                   </div>
                 )}
                 <button
@@ -1314,8 +1608,8 @@ export function WorkspaceClient({
                     <Unlock className="h-4 w-4" />
                   )}
                   {busyAction === "accept"
-                    ? "Đang hoàn tất & chuyển tiền..."
-                    : "Đồng ý nhận bài & Mở khóa file gốc"}
+                    ? "Đang hoàn tất..."
+                    : "Đồng ý nhận bài & Mở tải bản hoàn chỉnh"}
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1454,28 +1748,60 @@ export function WorkspaceClient({
           {order.isViewerClient && order.status === "SETTLED" && !order.review && (
             <form
               onSubmit={handleReview}
-              className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
+              className="space-y-3.5 rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
             >
-              <div className="flex items-center gap-1.5 text-sm font-bold text-amber-950">
-                <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
-                <span>Đánh giá người làm bài</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#06162D]">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                  <span>Đánh giá người làm bài</span>
+                </div>
+                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                  {hoverStars ?? reviewStars}/5 ·{" "}
+                  {REVIEW_STAR_LABELS[hoverStars ?? reviewStars]}
+                </span>
               </div>
-              <div className="flex items-center gap-2">
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setReviewStars(s)}
-                    className={`cursor-pointer rounded-xl border px-3 py-1 text-xs font-bold transition-transform duration-150 active:scale-[0.95] ${
-                      reviewStars >= s
-                        ? "border-amber-400 bg-amber-400 text-slate-950"
-                        : "border-[#DCE5FA] bg-white text-slate-500"
-                    }`}
-                  >
-                    {s}★
-                  </button>
-                ))}
+
+              <div
+                className="flex items-center gap-2"
+                onMouseLeave={() => setHoverStars(null)}
+              >
+                {[1, 2, 3, 4, 5].map((s) => {
+                  const active = (hoverStars ?? reviewStars) >= s;
+                  const isSelected = reviewStars === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setReviewStars(s)}
+                      onMouseEnter={() => setHoverStars(s)}
+                      aria-label={`Chọn ${s} sao (${REVIEW_STAR_LABELS[s]})`}
+                      className={`inline-flex h-11 flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border transition-all duration-150 active:scale-[0.95] ${
+                        active
+                          ? isSelected
+                            ? "border-amber-500 bg-amber-50 text-amber-950 ring-2 ring-amber-400/40"
+                            : "border-amber-300 bg-amber-50/80 text-amber-900"
+                          : "border-slate-200 bg-slate-50 text-slate-400 hover:border-amber-300 hover:bg-amber-50/40"
+                      }`}
+                    >
+                      <Star
+                        className={`h-5 w-5 ${
+                          active
+                            ? "fill-amber-400 text-amber-500"
+                            : "fill-transparent text-slate-300"
+                        }`}
+                      />
+                      <span
+                        className={`mt-0.5 font-mono text-[10px] font-bold leading-none ${
+                          active ? "text-amber-900" : "text-slate-400"
+                        }`}
+                      >
+                        {s}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+
               <textarea
                 required
                 minLength={5}
@@ -1483,12 +1809,12 @@ export function WorkspaceClient({
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
                 placeholder="Nhận xét về chất lượng bài làm và sự đúng hẹn..."
-                className="w-full rounded-xl border border-amber-200 bg-white p-2.5 text-sm sm:text-xs"
+                className="w-full rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:bg-white focus:outline-none sm:text-xs"
               />
               <button
                 type="submit"
                 disabled={busyAction !== null}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2447E5] px-4 py-2 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#2447E5] px-4 py-2.5 text-xs font-bold text-white shadow-[0_3px_0_#1532B5] transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50"
               >
                 {busyAction === "review" && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1567,22 +1893,99 @@ export function WorkspaceClient({
 
               <form
                 onSubmit={handleUploadDeliverable}
-                className="space-y-3 rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
+                className="space-y-3.5 rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_14px_36px_-18px_rgba(7,22,54,0.10)]"
               >
                 <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
                   <Upload className="h-4 w-4 text-[#2447E5]" />
                   <span>Nộp bài làm cho khách xem trước</span>
                 </div>
-                <p className="text-[11px] leading-relaxed text-slate-600">
-                  File Word / PDF gửi lên sẽ tự động xóa tên thật ẩn bên trong và tạo bản xem trước có chữ mờ bảo vệ cho khách kiểm tra trước khi mở khóa file gốc.
-                </p>
-                <input
-                  type="file"
-                  required
-                  accept=".pdf,.docx,.xlsx,.pptx,.txt,.csv,.md,.r,.py,.do,.sav,.zip"
-                  onChange={(e) => setDeliverFile(e.target.files?.[0] ?? null)}
-                  className="block w-full rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] p-2 text-xs text-slate-700"
-                />
+
+                {/* Slot 1: Final Deliverable (Any format, download-only after accept) */}
+                <div className="space-y-1.5 rounded-xl border border-[#DCE5FA] bg-[#F7FAFF] p-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label className="font-bold text-[#06162D]">
+                      1. Tệp bản hoàn chỉnh (mọi định dạng) *
+                    </label>
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                      Khóa · Chỉ tải về
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Gửi .docx, .xlsx, .pptx, .zip, .rar, .sav, .py, .pdf... Khách không xem trước được tệp này, chỉ tải về sau khi nghiệm thu.
+                  </p>
+                  <input
+                    ref={deliverMainInputRef}
+                    type="file"
+                    required
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] ?? null;
+                      setDeliverFile(picked);
+                      if (
+                        picked &&
+                        (picked.name.toLowerCase().endsWith(".pdf") ||
+                          picked.type.toLowerCase() === "application/pdf")
+                      ) {
+                        setUseSamePdfAsPreview(true);
+                      }
+                    }}
+                    className="block w-full cursor-pointer rounded-lg border border-[#DCE5FA] bg-white p-2 text-xs text-slate-700 file:mr-2.5 file:cursor-pointer file:rounded-md file:border-0 file:bg-[#EEF3FF] file:px-2.5 file:py-1 file:text-[11px] file:font-bold file:text-[#1D4ED8]"
+                  />
+                  {deliverFile && (
+                    <div className="font-mono text-[10.5px] font-semibold text-[#1D4ED8]">
+                      Đã chọn: {middleTruncateFilename(deliverFile.name, 36)} ·{" "}
+                      {formatFileSize(deliverFile.size)}
+                    </div>
+                  )}
+
+                  {isDeliverFilePdf && (
+                    <label className="mt-1.5 flex cursor-pointer items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/80 px-2.5 py-2 text-[11px] font-semibold text-teal-950">
+                      <input
+                        type="checkbox"
+                        checked={useSamePdfAsPreview}
+                        onChange={(e) => setUseSamePdfAsPreview(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-teal-700"
+                      />
+                      <span>
+                        Dùng chính file PDF này làm bản xem trước (hệ thống tự đóng dấu mờ)
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                {/* Slot 2: Required PDF Preview (View-only for Client) */}
+                {needsSeparatePreviewPdf && (
+                  <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <label className="font-bold text-teal-950">
+                        2. Tệp PDF xem trước cho khách (.pdf) *
+                      </label>
+                      <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                        Hiển thị trực tiếp
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      Xuất bài sang PDF (Word/Slide/Excel → Save as PDF) để giữ chuẩn 100% font tiếng Việt, bảng biểu và công thức. Sàn tự đóng dấu mờ chéo.
+                    </p>
+                    <input
+                      ref={deliverPreviewInputRef}
+                      type="file"
+                      required={needsSeparatePreviewPdf}
+                      accept=".pdf,application/pdf"
+                      onChange={(e) =>
+                        setDeliverPreviewPdf(e.target.files?.[0] ?? null)
+                      }
+                      className="block w-full cursor-pointer rounded-lg border border-teal-200 bg-white p-2 text-xs text-slate-700 file:mr-2.5 file:cursor-pointer file:rounded-md file:border-0 file:bg-teal-100 file:px-2.5 file:py-1 file:text-[11px] file:font-bold file:text-teal-900"
+                    />
+                    {deliverPreviewPdf && (
+                      <div className="font-mono text-[10.5px] font-semibold text-teal-800">
+                        Đã chọn PDF xem trước:{" "}
+                        {middleTruncateFilename(deliverPreviewPdf.name, 34)} ·{" "}
+                        {formatFileSize(deliverPreviewPdf.size)}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <textarea
                   rows={2}
                   value={deliverNote}
@@ -1601,8 +2004,8 @@ export function WorkspaceClient({
                     <Upload className="h-4 w-4" />
                   )}
                   {busyAction === "deliver"
-                    ? "Đang xử lý & tạo bản xem trước..."
-                    : "Tải lên & Gửi khách xem trước"}
+                    ? "Đang tải lên & đóng dấu mờ PDF..."
+                    : "Nộp bài & Gửi khách xem trước"}
                 </button>
               </form>
 

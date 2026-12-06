@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import {
   DocumentSanitizationError,
   generateWatermarkedPdfPreview,
+  sanitizeAnyDeliverableBuffer,
   sanitizeDocumentBuffer,
   scanChatMessageForLeaks,
   scanImageForQrCode,
@@ -127,6 +128,7 @@ export interface OrderChatThreadDto {
 
 export interface ProtectedFileStreamResult {
   fileId: string;
+  fileStage: string;
   filename: string;
   mimeType: string;
   byteSize: number;
@@ -192,37 +194,38 @@ async function resolveParticipantContext(
   ref: { orderId?: string; orderCode?: string },
   requesterId: string
 ) {
-  const order = await prisma.order.findFirst({
-    where: ref.orderId
-      ? { id: ref.orderId }
-      : { orderCode: ref.orderCode?.trim().toUpperCase() },
-    include: {
-      client: { select: { id: true, publicCode: true } },
-      mentor: {
-        select: {
-          id: true,
-          publicCode: true,
-          mentorProfile: { select: { verifiedBadgeLabel: true } },
-        },
+  const [order, user] = await Promise.all([
+    prisma.order.findFirst({
+      where: ref.orderId
+        ? { id: ref.orderId }
+        : { orderCode: ref.orderCode?.trim().toUpperCase() },
+      select: {
+        id: true,
+        orderCode: true,
+        status: true,
+        clientId: true,
+        mentorId: true,
+        fulfilledInHouse: true,
+        client: { select: { id: true, publicCode: true } },
+        mentor: { select: { id: true, publicCode: true } },
+        chatRoom: true,
       },
-      chatRoom: true,
-    },
-  });
+    }),
+    prisma.user.findUnique({
+      where: { id: requesterId },
+      select: {
+        id: true,
+        role: true,
+        status: true,
+        publicCode: true,
+        chatMutedUntil: true,
+      },
+    }),
+  ]);
 
   if (!order) {
     throw new ChatAccessError("Không tìm thấy đơn hàng.", 404);
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: requesterId },
-    select: {
-      id: true,
-      role: true,
-      status: true,
-      publicCode: true,
-      chatMutedUntil: true,
-    },
-  });
 
   if (!user || user.status === "BANNED") {
     throw new ChatAccessError("Tài khoản không hợp lệ.", 401);
@@ -245,15 +248,13 @@ async function resolveParticipantContext(
   }
 
   const rawClientCode = order.client.publicCode.replace(/^#+/, "");
-  const clientAlias = `Khách #${rawClientCode}`;
+  const clientAlias = `Khách hàng #${rawClientCode}`;
   const rawMentorCode = order.mentor?.publicCode?.replace(/^#+/, "") ?? "";
   const inHouseCode = rawMentorCode.startsWith("M-") ? rawMentorCode : "M-001";
   const mentorAlias = order.fulfilledInHouse
     ? `Chuyên gia #${inHouseCode} • Ban Chuyên Môn`
     : order.mentor
-      ? order.mentor.mentorProfile?.verifiedBadgeLabel
-        ? `Chuyên gia #${rawMentorCode} • ${order.mentor.mentorProfile.verifiedBadgeLabel}`
-        : `Chuyên gia #${rawMentorCode}`
+      ? `Chuyên gia #${rawMentorCode}`
       : "Chờ Chuyên gia nhận đơn";
 
   const room =
@@ -587,14 +588,22 @@ export async function getOrderChatMessages(params: {
   orderId?: string;
   orderCode?: string;
   requesterId: string;
+  afterIso?: string;
 }): Promise<OrderChatThreadDto> {
   const ctx = await resolveParticipantContext(
     { orderId: params.orderId, orderCode: params.orderCode },
     params.requesterId
   );
 
+  const afterDate = params.afterIso ? new Date(params.afterIso) : null;
+  const validAfter =
+    afterDate && !Number.isNaN(afterDate.getTime()) ? afterDate : null;
+
   const rawMessages = await prisma.chatMessage.findMany({
-    where: { roomId: ctx.room.id },
+    where: {
+      roomId: ctx.room.id,
+      ...(validAfter ? { createdAt: { gt: validAfter } } : {}),
+    },
     include: {
       attachmentFile: {
         select: {
@@ -610,7 +619,7 @@ export async function getOrderChatMessages(params: {
       },
     },
     orderBy: { createdAt: "asc" },
-    take: 200,
+    take: validAfter ? 60 : 200,
   });
 
   const messages: MaskedChatMessageDto[] = rawMessages.map((msg) => {
@@ -856,6 +865,11 @@ export async function uploadOrderDeliverable(params: {
   buffer: Buffer;
   filename: string;
   mimeType: string;
+  previewPdf?: {
+    buffer: Buffer;
+    filename: string;
+    mimeType: string;
+  };
   deliveryNote?: string;
 }) {
   const ctx = await resolveParticipantContext(
@@ -884,18 +898,146 @@ export async function uploadOrderDeliverable(params: {
     );
   }
 
-  const stored = await persistSanitizedAttachment({
-    order: { id: ctx.order.id, orderCode: ctx.order.orderCode },
-    uploaderRole: ctx.isMentor ? "MENTOR" : "ADMIN",
-    uploaderId: params.uploaderId,
-    roomId: ctx.room.id,
-    attachment: {
-      buffer: params.buffer,
-      filename: params.filename,
-      mimeType: params.mimeType,
-      fileStage: "FINAL_DELIVERABLE",
-    },
-  });
+  const uploaderRole: "MENTOR" | "ADMIN" = ctx.isMentor ? "MENTOR" : "ADMIN";
+
+  let deliverableFile: {
+    id: string;
+    fileStage: string;
+    sanitizedFilename: string;
+    mimeType: string;
+    byteSize: number;
+    metadataStripped: boolean;
+    isUnlockedForClient: boolean;
+  };
+  let previewFile: {
+    id: string;
+    sanitizedFilename: string;
+    byteSize: number;
+  } | null = null;
+
+  if (params.previewPdf) {
+    const previewExt = getFileExtension(
+      params.previewPdf.filename,
+      params.previewPdf.mimeType
+    );
+    if (
+      previewExt !== "pdf" &&
+      !params.previewPdf.mimeType.toLowerCase().includes("pdf")
+    ) {
+      throw new ChatValidationError(
+        "Tệp xem trước bắt buộc phải có định dạng .pdf để giữ chuẩn trình bày và tiếng Việt.",
+        400
+      );
+    }
+
+    const token = crypto.randomBytes(3).toString("hex").toUpperCase();
+    const baseTag = `${ctx.order.orderCode}_Deliverable_${token}`;
+
+    let sanitizedFinal;
+    let watermarkedPreviewBuf: Buffer;
+    try {
+      [sanitizedFinal, watermarkedPreviewBuf] = await Promise.all([
+        sanitizeAnyDeliverableBuffer(
+          params.buffer,
+          params.filename,
+          params.mimeType,
+          baseTag
+        ),
+        generateWatermarkedPdfPreview(
+          params.previewPdf.buffer,
+          "pdf",
+          ctx.order.orderCode
+        ),
+      ]);
+    } catch (err) {
+      if (err instanceof DocumentSanitizationError) {
+        throw new ChatValidationError(
+          `Không thể xử lý tệp nộp bài (${err.code}): ${err.message}`,
+          400
+        );
+      }
+      throw err;
+    }
+
+    const resolvedFinalMime =
+      params.mimeType && params.mimeType !== "application/octet-stream"
+        ? params.mimeType
+        : sanitizedFinal.sanitizedFilename.endsWith(".pdf")
+          ? "application/pdf"
+          : sanitizedFinal.sanitizedFilename.endsWith(".docx")
+            ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            : "application/octet-stream";
+
+    const previewFilename = `${baseTag}_PREVIEW.pdf`;
+
+    const [finalStorageKey, previewStorageKey] = await Promise.all([
+      writeOrderStorageFile(
+        ctx.order.orderCode,
+        sanitizedFinal.sanitizedFilename,
+        sanitizedFinal.cleanBuffer,
+        resolvedFinalMime
+      ),
+      writeOrderStorageFile(
+        ctx.order.orderCode,
+        previewFilename,
+        watermarkedPreviewBuf,
+        "application/pdf"
+      ),
+    ]);
+
+    const [createdFinal, createdPreview] = await Promise.all([
+      prisma.orderFile.create({
+        data: {
+          orderId: ctx.order.id,
+          uploadedById: params.uploaderId,
+          uploadedByRole: uploaderRole,
+          fileStage: "FINAL_DELIVERABLE",
+          sanitizedFilename: sanitizedFinal.sanitizedFilename,
+          storageKey: finalStorageKey,
+          mimeType: resolvedFinalMime,
+          byteSize: sanitizedFinal.cleanBuffer.length,
+          metadataStripped: sanitizedFinal.metadataStripped,
+          isUnlockedForClient: false,
+        },
+      }),
+      prisma.orderFile.create({
+        data: {
+          orderId: ctx.order.id,
+          uploadedById: params.uploaderId,
+          uploadedByRole: uploaderRole,
+          fileStage: "WATERMARKED_PREVIEW",
+          sanitizedFilename: previewFilename,
+          storageKey: previewStorageKey,
+          mimeType: "application/pdf",
+          byteSize: watermarkedPreviewBuf.length,
+          metadataStripped: true,
+          isUnlockedForClient: true,
+        },
+      }),
+    ]);
+
+    deliverableFile = createdFinal;
+    previewFile = {
+      id: createdPreview.id,
+      sanitizedFilename: createdPreview.sanitizedFilename,
+      byteSize: createdPreview.byteSize,
+    };
+  } else {
+    const stored = await persistSanitizedAttachment({
+      order: { id: ctx.order.id, orderCode: ctx.order.orderCode },
+      uploaderRole,
+      uploaderId: params.uploaderId,
+      roomId: ctx.room.id,
+      attachment: {
+        buffer: params.buffer,
+        filename: params.filename,
+        mimeType: params.mimeType,
+        fileStage: "FINAL_DELIVERABLE",
+      },
+    });
+    deliverableFile = stored.primaryFile;
+    previewFile = stored.previewFile;
+  }
 
   const delivery = await submitDeliverable({
     orderId: ctx.order.id,
@@ -904,8 +1046,8 @@ export async function uploadOrderDeliverable(params: {
   });
 
   return {
-    deliverableFile: stored.primaryFile,
-    previewFile: stored.previewFile,
+    deliverableFile,
+    previewFile,
     delivery,
   };
 }
@@ -1023,6 +1165,7 @@ export async function streamProtectedOrderFile(params: {
 
   return {
     fileId: file.id,
+    fileStage: file.fileStage,
     filename: file.sanitizedFilename,
     mimeType: file.mimeType,
     byteSize: buffer.length,

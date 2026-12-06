@@ -17,8 +17,12 @@ export async function GET(
       requesterId: user.id,
     });
 
+    // Final deliverables are strictly download-only (never rendered inline);
+    // Watermarked PDF previews & images open inline inside the embedded viewer.
+    const isFinalDeliverable = file.fileStage === "FINAL_DELIVERABLE";
     const isInlineView =
-      file.mimeType === "application/pdf" || file.mimeType.startsWith("image/");
+      !isFinalDeliverable &&
+      (file.mimeType === "application/pdf" || file.mimeType.startsWith("image/"));
 
     return new NextResponse(new Uint8Array(file.buffer), {
       status: 200,

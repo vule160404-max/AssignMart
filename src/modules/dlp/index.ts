@@ -13,5 +13,6 @@ export {
 export { scanImageForQrCode } from "./qr-scanner";
 export {
   sanitizeDocumentBuffer,
+  sanitizeAnyDeliverableBuffer,
   generateWatermarkedPdfPreview,
 } from "./doc-sanitizer";

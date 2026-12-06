@@ -601,4 +601,124 @@ describe("Anonymous Chat Service, 3-Strike DLP Auto-Mute & Deliverable Preview G
     const filesAfter = await prisma.orderFile.count({ where: { orderId } });
     expect(filesAfter).toBe(filesBefore);
   });
+
+  it("supports 2-file deliverable upload (PDF preview + any-format download-only final), blocks .exe, and supports incremental afterIso delta chat polling", async () => {
+    const draft2 = await createOrderDraft({
+      clientId: clientUserId,
+      categoryId: testCategoryId,
+      academicLevel: "UNDERGRAD",
+      title: "Phân tích dữ liệu Python Jupyter Notebook và báo cáo PDF",
+      publicSummary: "Chạy phân tích thống kê và xuất file Jupyter Notebook kèm báo cáo PDF.",
+      privateInstructions: "Cần file .ipynb chạy được và báo cáo PDF chi tiết.",
+      orderAmount: 500_000,
+      deadlineAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000),
+    });
+    createdOrderIds.push(draft2.id);
+    createdOrderCodes.push(draft2.orderCode);
+
+    await fundOrderFromWallet({ orderId: draft2.id, clientId: clientUserId });
+    await approveOrderForForum({ orderId: draft2.id });
+    await claimOrderAsMentor({ orderId: draft2.id, mentorId: mentorUserId });
+
+    // Delta polling test
+    const initialThread = await getOrderChatMessages({
+      orderCode: draft2.orderCode,
+      requesterId: clientUserId,
+    });
+    const cursorIso =
+      initialThread.messages[initialThread.messages.length - 1]?.createdAt;
+    const emptyDelta = await getOrderChatMessages({
+      orderCode: draft2.orderCode,
+      requesterId: clientUserId,
+      afterIso: cursorIso,
+    });
+    expect(emptyDelta.messages.length).toBe(0);
+
+    const newMsg = await sendOrderMessage({
+      orderCode: draft2.orderCode,
+      senderId: mentorUserId,
+      text: "Mình bắt đầu chạy dữ liệu ngay nhé",
+    });
+    const afterDelta = await getOrderChatMessages({
+      orderCode: draft2.orderCode,
+      requesterId: clientUserId,
+      afterIso: cursorIso,
+    });
+    expect(afterDelta.messages.length).toBe(1);
+    expect(afterDelta.messages[0].id).toBe(newMsg.id);
+
+    // Build real 2-page PDF preview
+    const previewDoc = await PDFDocument.create();
+    previewDoc.addPage([595, 842]);
+    previewDoc.addPage([595, 842]);
+    const previewBytes = Buffer.from(await previewDoc.save());
+
+    // Executable deliverable MUST be rejected fail-closed
+    await expect(
+      uploadOrderDeliverable({
+        orderCode: draft2.orderCode,
+        uploaderId: mentorUserId,
+        buffer: Buffer.from("MZ-fake-exe"),
+        filename: "malware.exe",
+        mimeType: "application/x-msdownload",
+        previewPdf: {
+          buffer: previewBytes,
+          filename: "preview.pdf",
+          mimeType: "application/pdf",
+        },
+      })
+    ).rejects.toThrow(ChatValidationError);
+
+    // Upload .ipynb final deliverable + 2-page PDF preview
+    const ipynbPayload = Buffer.from(
+      JSON.stringify({ cells: [{ cell_type: "code", source: ["print('Tiếng Việt: α + β = ∑x')"] }] }),
+      "utf8"
+    );
+    const twoFileUpload = await uploadOrderDeliverable({
+      orderCode: draft2.orderCode,
+      uploaderId: mentorUserId,
+      buffer: ipynbPayload,
+      filename: "analysis_final.ipynb",
+      mimeType: "application/x-ipynb+json",
+      previewPdf: {
+        buffer: previewBytes,
+        filename: "bao_cao_xem_truoc.pdf",
+        mimeType: "application/pdf",
+      },
+      deliveryNote: "Đã gửi bản PDF xem trước và tệp Notebook hoàn chỉnh.",
+    });
+
+    expect(twoFileUpload.deliverableFile.sanitizedFilename.endsWith(".ipynb")).toBe(true);
+    expect(twoFileUpload.deliverableFile.isUnlockedForClient).toBe(false);
+    expect(twoFileUpload.previewFile).not.toBeNull();
+
+    // Preview PDF keeps all 2 original pages (not collapsed to 1 ASCII page!)
+    const previewStream = await streamProtectedOrderFile({
+      orderCode: draft2.orderCode,
+      fileId: twoFileUpload.previewFile!.id,
+      requesterId: clientUserId,
+    });
+    expect(previewStream.fileStage).toBe("WATERMARKED_PREVIEW");
+    const loadedPreview = await PDFDocument.load(previewStream.buffer);
+    expect(loadedPreview.getPageCount()).toBe(2);
+
+    // Final .ipynb is strictly locked (403) before client acceptance
+    await expect(
+      streamProtectedOrderFile({
+        orderCode: draft2.orderCode,
+        fileId: twoFileUpload.deliverableFile.id,
+        requesterId: clientUserId,
+      })
+    ).rejects.toThrow(ChatAccessError);
+
+    // After acceptance -> exact untouched bytes unlock as FINAL_DELIVERABLE
+    await acceptDeliverable({ orderCode: draft2.orderCode, clientId: clientUserId });
+    const finalStream = await streamProtectedOrderFile({
+      orderCode: draft2.orderCode,
+      fileId: twoFileUpload.deliverableFile.id,
+      requesterId: clientUserId,
+    });
+    expect(finalStream.fileStage).toBe("FINAL_DELIVERABLE");
+    expect(finalStream.buffer.toString("utf8")).toContain("Tiếng Việt: α + β = ∑x");
+  });
 });

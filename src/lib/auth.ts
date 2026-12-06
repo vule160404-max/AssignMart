@@ -478,6 +478,16 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   return getRequestScopedCurrentUser();
 }
 
+export async function requireSessionUserId(): Promise<string> {
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const userId = verifySignedSessionToken(rawToken);
+  if (!userId) {
+    throw new AuthError("Vui lòng đăng nhập để tiếp tục.", 401);
+  }
+  return userId;
+}
+
 export async function requireRole(
   roles?: ReadonlyArray<UserRole | string>
 ): Promise<SessionUser> {
