@@ -48,9 +48,11 @@ export async function POST(request: Request) {
     const redirectTo =
       updated.role === "ADMIN"
         ? "/admin"
-        : explicitRole === "MENTOR"
-          ? "/mentor/kyc"
-          : "/client";
+        : updated.mentorProfile?.verificationStatus === "VERIFIED"
+          ? "/mentor"
+          : explicitRole === "MENTOR"
+            ? "/mentor/kyc"
+            : "/client";
 
     return NextResponse.json({
       ok: true,

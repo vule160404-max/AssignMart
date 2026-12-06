@@ -10,6 +10,8 @@ import {
   ArrowRight,
   Sparkles,
   CheckCircle2,
+  Lock,
+  UserCheck,
   X,
 } from "lucide-react";
 import { formatVnd } from "@/config/brand";
@@ -59,15 +61,18 @@ function StatusPill({ order }: { order: ShowcaseOrder }) {
 export function ShowcaseMarketplaceClient({
   initialCategory = "all",
   liveOrders,
+  viewerState = "guest",
 }: {
   initialCategory?: ShowcaseCategory;
   liveOrders?: readonly ShowcaseOrder[];
+  viewerState?: "guest" | "client_locked" | "verified_ctv";
 }) {
   const sourceOrders =
     liveOrders && liveOrders.length > 0 ? liveOrders : SHOWCASE_ORDERS;
   const [category, setCategory] = useState<ShowcaseCategory>(initialCategory);
   const [status, setStatus] = useState<"ALL" | ShowcaseOrderStatus>("ALL");
   const [query, setQuery] = useState("");
+  const [lockedClaimCode, setLockedClaimCode] = useState<string | null>(null);
 
   const filteredOrders = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -305,13 +310,30 @@ export function ShowcaseMarketplaceClient({
                           >
                             Đăng bài tương tự
                           </Link>
-                          <Link
-                            href="/login"
-                            className="v4-btn-solid v4-btn-sm"
-                          >
-                            <span>Nhận đơn</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
+                          {viewerState === "client_locked" ? (
+                            <button
+                              type="button"
+                              aria-disabled="true"
+                              title="Thao tác đang khóa — Yêu cầu đăng ký CTV để nhận đơn"
+                              onClick={() => setLockedClaimCode(order.codeParam)}
+                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                            >
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
+                              <span>Nhận đơn</span>
+                            </button>
+                          ) : (
+                            <Link
+                              href={
+                                viewerState === "verified_ctv"
+                                  ? "/mentor/market"
+                                  : "/login"
+                              }
+                              className="v4-btn-solid v4-btn-sm"
+                            >
+                              <span>Nhận đơn</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          )}
                         </>
                       ) : (
                         <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
@@ -320,10 +342,81 @@ export function ShowcaseMarketplaceClient({
                       )}
                     </div>
                   </div>
+                  {order.status === "open" && viewerState === "client_locked" && (
+                    <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-amber-800">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      <span>
+                        Khóa thao tác nhận đơn —{" "}
+                        <Link
+                          href="/mentor/kyc"
+                          className="font-bold text-[#1D4ED8] underline hover:text-[#1532B5]"
+                        >
+                          Đăng ký CTV để nhận đơn
+                        </Link>
+                      </span>
+                    </div>
+                  )}
                 </article>
               ))
             )}
           </div>
+
+          {lockedClaimCode && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+              onClick={() => setLockedClaimCode(null)}
+            >
+              <div
+                className="w-full max-w-md rounded-2xl border border-[#DCE5FA] bg-white p-6 shadow-2xl space-y-4"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-200">
+                      <Lock className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#06162D]">
+                        Yêu cầu đăng ký Cộng tác viên để nhận đơn
+                      </h3>
+                      <p className="font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                        Đơn #{lockedClaimCode}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLockedClaimCode(null)}
+                    aria-label="Đóng thông báo"
+                    className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs leading-relaxed text-amber-950">
+                  Tài khoản <strong>Khách hàng</strong> hiện đang bị khóa thao tác{" "}
+                  <strong>Nhận đơn</strong>. Vui lòng gửi hồ sơ đăng ký và chờ duyệt{" "}
+                  <strong>Cộng tác viên (CTV)</strong> để mở khóa quyền nhận đơn.
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setLockedClaimCode(null)}
+                    className="v4-btn-outline v4-btn-sm"
+                  >
+                    Đóng
+                  </button>
+                  <Link href="/mentor/kyc" className="v4-btn-solid v4-btn-sm">
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>Đăng ký CTV ngay</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Bottom Conversion Strip */}
           <div className="subpage-callout">

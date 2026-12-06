@@ -99,6 +99,11 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Hủy nhận & Hoàn 100% cọc": "Cancel claim & Refund 100% bond",
   "Chờ Admin duyệt (Đơn ảo)": "Pending Admin Approval (Virtual)",
   "Đang tìm cố vấn — Mở cho CTV nhận": "Open for Advisors to Claim",
+  "Đăng ký CTV để nhận đơn": "Register as Advisor to claim orders",
+  "Khóa nhận đơn — Cần đăng ký CTV": "Claim Locked — Advisor Registration Required",
+  "Yêu cầu đăng ký Cộng tác viên để nhận đơn": "Advisor Registration Required to Claim Orders",
+  "Đăng ký CTV ngay": "Apply as Advisor Now",
+  "Cấp quyền CTV": "Grant Advisor Role",
   "Hoàn tiền ưu đãi cấp bậc Khách hàng": "Client Tier Loyalty Cashback",
   "Hotline hỗ trợ:": "Support Hotline:",
 

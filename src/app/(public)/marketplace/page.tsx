@@ -3,6 +3,7 @@ import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 import { ShowcaseMarketplaceClient } from "@/components/ShowcaseMarketplaceClient";
 import type { ShowcaseCategory, ShowcaseOrder } from "@/data/showcase-orders";
 import { listCommunityBoardOrders } from "@/modules/community/seed-orders.service";
+import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -43,10 +44,17 @@ export default async function MarketplaceBoardPage({
 }: {
   searchParams?: Promise<{ nhom?: string; category?: string }>;
 }) {
-  const [sp, liveCommunityOrders] = await Promise.all([
+  const [sp, liveCommunityOrders, viewer] = await Promise.all([
     searchParams ? searchParams : Promise.resolve({} as { nhom?: string; category?: string }),
     listCommunityBoardOrders(48).catch(() => []),
+    getCurrentUser().catch(() => null),
   ]);
+  const viewerState: "guest" | "client_locked" | "verified_ctv" = !viewer
+    ? "guest"
+    : viewer.role === "ADMIN" ||
+        viewer.mentorProfile?.verificationStatus === "VERIFIED"
+      ? "verified_ctv"
+      : "client_locked";
   const initialCategory = resolveInitialCategory(sp.nhom || sp.category);
 
   const mappedLiveOrders: ShowcaseOrder[] = liveCommunityOrders.map((item) => ({
@@ -94,6 +102,7 @@ export default async function MarketplaceBoardPage({
       <ShowcaseMarketplaceClient
         initialCategory={initialCategory}
         liveOrders={mappedLiveOrders.length > 0 ? mappedLiveOrders : undefined}
+        viewerState={viewerState}
       />
     </SharedSubpageShell>
   );

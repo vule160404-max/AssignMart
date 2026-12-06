@@ -161,13 +161,16 @@ export async function GET() {
         },
         select: {
           id: true,
+          email: true,
           publicCode: true,
           username: true,
           role: true,
           telegramChatId: true,
           createdAt: true,
           wallet: { select: { availableBalance: true } },
-          mentorProfile: { select: { username: true } },
+          mentorProfile: {
+            select: { username: true, verificationStatus: true },
+          },
         },
         orderBy: { createdAt: "desc" },
         take: 200,
@@ -406,9 +409,12 @@ export async function GET() {
       mentorsList: verifiedMentorsList,
       memberDirectory: recentMembers.map((u) => ({
         userId: u.id,
+        email: u.email,
         publicCode: u.publicCode.replace(/^#+/, ""),
         username: u.username ?? u.mentorProfile?.username ?? null,
         role: u.role,
+        isVerifiedContributor:
+          u.mentorProfile?.verificationStatus === "VERIFIED",
         availableBalance: toSafeVndNumber(u.wallet?.availableBalance ?? 0n),
         telegramConnected: Boolean(u.telegramChatId),
         createdAt: u.createdAt.toISOString(),

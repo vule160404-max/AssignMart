@@ -122,7 +122,9 @@ export async function GET(request: Request) {
       ? "/onboarding"
       : user.role === "ADMIN"
         ? "/admin"
-        : "/client";
+        : user.mentorProfile?.verificationStatus === "VERIFIED"
+          ? "/mentor"
+          : "/client";
 
     return NextResponse.redirect(new URL(dest, origin), { status: 302 });
   } catch {

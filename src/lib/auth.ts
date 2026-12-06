@@ -280,7 +280,7 @@ export function validateWithdrawalPinFormat(raw: string): {
 }
 
 export async function getSessionUserById(userId: string): Promise<SessionUser | null> {
-  const [user, clientSettledAgg] = await Promise.all([
+  const [initialUser, clientSettledAgg] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -300,8 +300,78 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
     }),
   ]);
 
+  let user = initialUser;
+
   if (!user || user.status === "BANNED") {
     return null;
+  }
+
+  // Auto-sync configured Verified Contributor emails (e.g. leevu160404@gmail.com)
+  // even on an existing active session cookie without requiring re-login.
+  if (
+    !isConfiguredAdminEmail(user.email) &&
+    isConfiguredVerifiedMentorEmail(user.email) &&
+    (user.role !== "MENTOR" || user.mentorProfile?.verificationStatus !== "VERIFIED")
+  ) {
+    const nextPublicCode = user.publicCode.startsWith("M-")
+      ? user.publicCode
+      : await generateUniquePublicCode("MENTOR");
+    const syncUsername = user.username ?? user.mentorProfile?.username ?? null;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user!.id },
+        data: {
+          role: "MENTOR",
+          publicCode: nextPublicCode,
+        },
+      });
+      await tx.mentorProfile.upsert({
+        where: { userId: user!.id },
+        update: {
+          verificationStatus: "VERIFIED",
+          tier:
+            user!.mentorProfile?.tier &&
+            user!.mentorProfile.tier !== "TIER_1_NOVICE"
+              ? user!.mentorProfile.tier
+              : "TIER_2_VERIFIED",
+          verifiedBadgeLabel:
+            user!.mentorProfile?.verifiedBadgeLabel &&
+            !user!.mentorProfile.verifiedBadgeLabel.includes("Chờ")
+              ? user!.mentorProfile.verifiedBadgeLabel
+              : "Cộng tác viên Chính thức",
+          ...(syncUsername ? { username: syncUsername } : {}),
+        },
+        create: {
+          userId: user!.id,
+          ...(syncUsername ? { username: syncUsername } : {}),
+          verificationStatus: "VERIFIED",
+          tier: "TIER_2_VERIFIED",
+          degreeLevel: "Cử nhân",
+          verifiedBadgeLabel: "Cộng tác viên Chính thức",
+          bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+          specialties: JSON.stringify([
+            "Kinh tế & Quản trị",
+            "Phân tích dữ liệu",
+            "Tư vấn học thuật",
+          ]),
+        },
+      });
+    });
+
+    const refreshed = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        wallet: true,
+        mentorProfile: true,
+        bankAccounts: {
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        },
+      },
+    });
+    if (refreshed) {
+      user = refreshed;
+    }
   }
 
   const totalClientSpentVnd = toSafeVndNumber(
@@ -432,6 +502,20 @@ export function isConfiguredAdminEmail(email: string): boolean {
       .filter(Boolean)
   );
   return adminSet.has(normalized);
+}
+
+export function isConfiguredVerifiedMentorEmail(email: string): boolean {
+  const normalized = (email || "").trim().toLowerCase();
+  if (!normalized) return false;
+  const rawList =
+    process.env.VERIFIED_MENTOR_EMAILS || "leevu160404@gmail.com";
+  const mentorSet = new Set(
+    rawList
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return mentorSet.has(normalized);
 }
 
 export async function authenticateWithPassword(
@@ -698,13 +782,17 @@ export async function authenticateOrCreateGoogleUser(params: {
   }
 
   const isAdminGoogle = isConfiguredAdminEmail(normalizedEmail);
+  const isVerifiedMentorGoogle =
+    !isAdminGoogle && isConfiguredVerifiedMentorEmail(normalizedEmail);
 
   let existing = await prisma.user.findUnique({
     where: { googleId: cleanGoogleId },
+    include: { mentorProfile: true },
   });
   if (!existing) {
     existing = await prisma.user.findUnique({
       where: { email: normalizedEmail },
+      include: { mentorProfile: true },
     });
   }
 
@@ -712,6 +800,11 @@ export async function authenticateOrCreateGoogleUser(params: {
     if (existing.status === "BANNED" && !isAdminGoogle) {
       throw new AuthError("Tài khoản đã bị khóa do vi phạm quy định.", 403);
     }
+    const nextMentorCode =
+      isVerifiedMentorGoogle && !existing.publicCode.startsWith("M-")
+        ? await generateUniquePublicCode("MENTOR")
+        : existing.publicCode;
+
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: existing.id },
@@ -725,7 +818,13 @@ export async function authenticateOrCreateGoogleUser(params: {
                 status: "ACTIVE",
                 onboardingCompleted: true,
               }
-            : {}),
+            : isVerifiedMentorGoogle
+              ? {
+                  role: "MENTOR",
+                  status: "ACTIVE",
+                  publicCode: nextMentorCode,
+                }
+              : {}),
         },
       });
 
@@ -760,6 +859,51 @@ export async function authenticateOrCreateGoogleUser(params: {
             isInHouse: true,
           },
         });
+      } else if (isVerifiedMentorGoogle) {
+        const existingUname =
+          existing.username ?? existing.mentorProfile?.username ?? null;
+        await tx.wallet.upsert({
+          where: { userId: existing.id },
+          update: {},
+          create: {
+            userId: existing.id,
+            availableBalance: 0n,
+            lockedClientEscrow: 0n,
+            lockedMentorBond: 0n,
+            pendingClearance: 0n,
+          },
+        });
+        await tx.mentorProfile.upsert({
+          where: { userId: existing.id },
+          update: {
+            verificationStatus: "VERIFIED",
+            tier:
+              existing.mentorProfile?.tier &&
+              existing.mentorProfile.tier !== "TIER_1_NOVICE"
+                ? existing.mentorProfile.tier
+                : "TIER_2_VERIFIED",
+            verifiedBadgeLabel:
+              existing.mentorProfile?.verifiedBadgeLabel &&
+              !existing.mentorProfile.verifiedBadgeLabel.includes("Chờ")
+                ? existing.mentorProfile.verifiedBadgeLabel
+                : "Cộng tác viên Chính thức",
+            ...(existingUname ? { username: existingUname } : {}),
+          },
+          create: {
+            userId: existing.id,
+            ...(existingUname ? { username: existingUname } : {}),
+            verificationStatus: "VERIFIED",
+            tier: "TIER_2_VERIFIED",
+            degreeLevel: "Cử nhân",
+            verifiedBadgeLabel: "Cộng tác viên Chính thức",
+            bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+            specialties: JSON.stringify([
+              "Kinh tế & Quản trị",
+              "Phân tích dữ liệu",
+              "Tư vấn học thuật",
+            ]),
+          },
+        });
       }
     });
     const sessionUser = await getSessionUserById(existing.id);
@@ -774,6 +918,8 @@ export async function authenticateOrCreateGoogleUser(params: {
   if (isAdminGoogle) {
     const m001Taken = await prisma.user.findUnique({ where: { publicCode: "M-001" } });
     publicCode = m001Taken ? await generateUniquePublicCode("MENTOR") : "M-001";
+  } else if (isVerifiedMentorGoogle) {
+    publicCode = await generateUniquePublicCode("MENTOR");
   } else {
     publicCode = await generateUniquePublicCode("CLIENT");
   }
@@ -783,7 +929,7 @@ export async function authenticateOrCreateGoogleUser(params: {
       data: {
         email: normalizedEmail,
         passwordHash: randomPasswordHash,
-        role: isAdminGoogle ? "ADMIN" : "CLIENT",
+        role: isAdminGoogle ? "ADMIN" : isVerifiedMentorGoogle ? "MENTOR" : "CLIENT",
         status: "ACTIVE",
         publicCode,
         googleId: cleanGoogleId,
@@ -813,16 +959,35 @@ export async function authenticateOrCreateGoogleUser(params: {
                 },
               },
             }
-          : {}),
+          : isVerifiedMentorGoogle
+            ? {
+                mentorProfile: {
+                  create: {
+                    verificationStatus: "VERIFIED",
+                    tier: "TIER_2_VERIFIED",
+                    degreeLevel: "Cử nhân",
+                    verifiedBadgeLabel: "Cộng tác viên Chính thức",
+                    bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+                    specialties: JSON.stringify([
+                      "Kinh tế & Quản trị",
+                      "Phân tích dữ liệu",
+                      "Tư vấn học thuật",
+                    ]),
+                  },
+                },
+              }
+            : {}),
       },
     });
   });
 
   await recordUserActivity({
     userId: created.id,
-    actorRole: isAdminGoogle ? "ADMIN" : "CLIENT",
+    actorRole: isAdminGoogle ? "ADMIN" : isVerifiedMentorGoogle ? "MENTOR" : "CLIENT",
     actionType: "ACCOUNT_REGISTERED",
-    title: `Đăng ký tài khoản mới qua Google (${isAdminGoogle ? "Quản trị" : "Khách hàng"})`,
+    title: `Đăng ký tài khoản mới qua Google (${
+      isAdminGoogle ? "Quản trị" : isVerifiedMentorGoogle ? "Cộng tác viên" : "Khách hàng"
+    })`,
     detail: `Mã #${publicCode} — Email ${normalizedEmail}`,
   });
 
@@ -892,8 +1057,12 @@ export async function completeUserOnboarding(params: {
     throw new AuthError(phoneRes.error || "Số điện thoại không hợp lệ.", 400);
   }
 
-  const targetRole: "CLIENT" | "MENTOR" =
-    params.role === "MENTOR"
+  const isPreVerifiedMentor =
+    user.mentorProfile?.verificationStatus === "VERIFIED" ||
+    isConfiguredVerifiedMentorEmail(user.email);
+  const targetRole: "CLIENT" | "MENTOR" = isPreVerifiedMentor
+    ? "MENTOR"
+    : params.role === "MENTOR"
       ? "MENTOR"
       : params.role === "CLIENT"
         ? "CLIENT"

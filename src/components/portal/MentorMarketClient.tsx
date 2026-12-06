@@ -106,14 +106,14 @@ export function MentorMarketClient({
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
-              Tài khoản chưa được duyệt bằng cấp: Yêu cầu chi tiết đang tạm ẩn và chưa thể đặt cọc nhận bài.
+              Tài khoản khách đang khóa thao tác nhận đơn: Yêu cầu đăng ký &amp; được duyệt Cộng tác viên để xem chi tiết và nhận đơn.
             </span>
           </div>
           <Link
             href="/mentor/kyc"
             className="shrink-0 rounded-xl bg-amber-700 px-3.5 py-2 font-bold text-white hover:bg-amber-800"
           >
-            Xem hồ sơ bằng cấp
+            Đăng ký CTV để nhận đơn
           </Link>
         </div>
       )}
@@ -234,19 +234,36 @@ export function MentorMarketClient({
                         claimingCode === o.orderCode
                       }
                       onClick={() => handleClaim(o.orderCode)}
-                      className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-3 text-xs font-extrabold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:translate-y-px"
+                      className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs font-extrabold transition-transform duration-150 ${
+                        !isVerified
+                          ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 shadow-none"
+                          : "cursor-pointer border border-[#2447E5] bg-[#2447E5] text-white shadow-[0_3px_0_#1532B5] hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
+                      }`}
                     >
-                      {claimingCode === o.orderCode ? (
+                      {!isVerified ? (
+                        <Lock className="h-4 w-4" />
+                      ) : claimingCode === o.orderCode ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <ShieldCheck className="h-4 w-4" />
                       )}
-                      {o.isOwnOrder
-                        ? "Đơn do chính bạn đăng"
-                        : claimingCode === o.orderCode
-                          ? "Đang đặt cọc & mở phòng..."
-                          : `Đặt cọc & Nhận hướng dẫn chi tiết`}
+                      {!isVerified
+                        ? "Khóa nhận đơn — Cần đăng ký CTV"
+                        : o.isOwnOrder
+                          ? "Đơn do chính bạn đăng"
+                          : claimingCode === o.orderCode
+                            ? "Đang đặt cọc & mở phòng..."
+                            : "Đặt cọc & Nhận hướng dẫn chi tiết"}
                     </button>
+
+                    {!isVerified && (
+                      <Link
+                        href="/mentor/kyc"
+                        className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#1D4ED8] underline hover:text-[#1532B5]"
+                      >
+                        <Lock className="h-3 w-3" /> Đăng ký Cộng tác viên để mở khóa nhận đơn →
+                      </Link>
+                    )}
 
                     {!hasEnoughBalance && isVerified && !o.isOwnOrder && (
                       <button

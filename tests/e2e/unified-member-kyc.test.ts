@@ -4,8 +4,11 @@ import { prisma } from "@/lib/db";
 import {
   authenticateOrCreateGoogleUser,
   completeUserOnboarding,
+  getSessionUserById,
+  isConfiguredVerifiedMentorEmail,
   isUserOnboardingComplete,
 } from "@/lib/auth";
+import { getUnifiedWorkspaceNav } from "@/config/navigation";
 import {
   approveOrderForForum,
   claimOrderAsMentor,
@@ -184,5 +187,48 @@ describe("Unified Member Account (Post Orders + Contributor KYC -> Claim Orders)
     });
     expect(viewClaimedOrderB?.isViewerClient).toBe(false);
     expect(viewClaimedOrderB?.isViewerMentor).toBe(true);
+  });
+
+  it("auto-grants Verified CTV role to configured email (leevu160404@gmail.com) and unlocks Mentor workspace nav", async () => {
+    expect(isConfiguredVerifiedMentorEmail("leevu160404@gmail.com")).toBe(true);
+
+    const prevEnv = process.env.VERIFIED_MENTOR_EMAILS;
+    const testEmail = `prectv-${tag}@gmail.com`;
+    process.env.VERIFIED_MENTOR_EMAILS = `leevu160404@gmail.com,${testEmail}`;
+    try {
+      const u = await authenticateOrCreateGoogleUser({
+        googleId: `g-prectv-${tag}`,
+        email: testEmail,
+        name: "Pre-Verified CTV",
+        emailVerified: true,
+      });
+      cleanupUserIds.push(u.id);
+
+      expect(u.role).toBe("MENTOR");
+      expect(u.publicCode.startsWith("M-")).toBe(true);
+      expect(u.mentorProfile?.verificationStatus).toBe("VERIFIED");
+      expect(u.mentorProfile?.tier).toBe("TIER_2_VERIFIED");
+
+      // Completing onboarding preserves Verified CTV role
+      const onboarded = await completeUserOnboarding({
+        userId: u.id,
+        phone: "0901234599",
+        username: `prectv${tag}`,
+      });
+      expect(onboarded.role).toBe("MENTOR");
+      expect(onboarded.mentorProfile?.verificationStatus).toBe("VERIFIED");
+
+      // Reloading session keeps full Mentor workspace navigation (including Sảnh nhận bài)
+      const reloaded = await getSessionUserById(u.id);
+      const navLabels = getUnifiedWorkspaceNav(reloaded!).map((n) => n.label);
+      expect(navLabels).toContain("Sảnh nhận bài");
+      expect(navLabels).toContain("Đơn nhận làm");
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.VERIFIED_MENTOR_EMAILS;
+      } else {
+        process.env.VERIFIED_MENTOR_EMAILS = prevEnv;
+      }
+    }
   });
 });

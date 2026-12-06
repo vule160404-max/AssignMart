@@ -134,6 +134,10 @@ export function ClientOrderBoardClient({
     "ALL" | CommunityBoardOrderDto["boardStatus"]
   >("ALL");
   const [query, setQuery] = useState("");
+  const [lockedClaimOrder, setLockedClaimOrder] = useState<{
+    orderCode: string;
+    title: string;
+  } | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -434,13 +438,121 @@ export function ClientOrderBoardClient({
                       <span>Đăng yêu cầu tương tự</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
+                    {item.boardStatus === "open" &&
+                      (isVerifiedContributor ? (
+                        <Link
+                          href="/mentor/market"
+                          className="v4-btn-solid v4-btn-sm"
+                        >
+                          <span>Nhận đơn</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-disabled="true"
+                          title="Thao tác đang khóa — Yêu cầu đăng ký CTV để nhận đơn"
+                          onClick={() =>
+                            setLockedClaimOrder({
+                              orderCode: item.orderCode,
+                              title: item.title,
+                            })
+                          }
+                          className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                        >
+                          <Lock className="h-3.5 w-3.5 shrink-0" />
+                          <span>Nhận đơn</span>
+                        </button>
+                      ))}
                   </div>
                 </div>
+                {item.boardStatus === "open" && !isVerifiedContributor && (
+                  <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-amber-800">
+                    <Lock className="h-3 w-3 shrink-0" />
+                    <span>
+                      Khóa thao tác nhận đơn —{" "}
+                      <Link
+                        href="/mentor/kyc"
+                        className="font-bold text-[#1D4ED8] underline hover:text-[#1532B5]"
+                      >
+                        Đăng ký CTV để nhận đơn
+                      </Link>
+                    </span>
+                  </div>
+                )}
               </article>
             );
           })
         )}
       </div>
+
+      {/* Locked Claim Requirement Modal for Non-CTV Client Accounts */}
+      {lockedClaimOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="locked-claim-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setLockedClaimOrder(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#DCE5FA] bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-200">
+                  <Lock className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3
+                    id="locked-claim-title"
+                    className="text-sm font-extrabold text-[#06162D]"
+                  >
+                    Yêu cầu đăng ký Cộng tác viên để nhận đơn
+                  </h3>
+                  <p className="font-mono text-[11px] font-semibold text-[#1D4ED8]">
+                    Đơn #{lockedClaimOrder.orderCode}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLockedClaimOrder(null)}
+                aria-label="Đóng thông báo"
+                className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs leading-relaxed text-amber-950">
+              Tài khoản <strong>Khách hàng</strong> hiện đang bị khóa thao tác{" "}
+              <strong>Nhận đơn</strong>. Để đặt cọc và nhận thực hiện đơn này,
+              bạn cần gửi hồ sơ đăng ký và được Ban Quản Trị xác duyệt trở thành{" "}
+              <strong>Cộng tác viên (CTV)</strong>.
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setLockedClaimOrder(null)}
+                className="v4-btn-outline v4-btn-sm"
+              >
+                Đóng
+              </button>
+              <Link
+                href="/mentor/kyc"
+                className="v4-btn-solid v4-btn-sm"
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                <span>Đăng ký CTV ngay</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </PortalPage>
   );
 }

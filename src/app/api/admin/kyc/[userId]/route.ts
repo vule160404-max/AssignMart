@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { generateUniquePublicCode, requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { recordUserActivity } from "@/modules/activity/activity.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
@@ -24,7 +24,14 @@ export async function POST(
       include: { mentorProfile: true },
     });
 
-    if (!mentor || !mentor.mentorProfile) {
+    if (!mentor) {
+      return NextResponse.json(
+        { ok: false, error: "Không tìm thấy tài khoản thành viên." },
+        { status: 404 }
+      );
+    }
+
+    if (body.action === "REJECT" && !mentor.mentorProfile) {
       return NextResponse.json(
         { ok: false, error: "Không tìm thấy hồ sơ đăng ký Cộng tác viên." },
         { status: 404 }
@@ -35,29 +42,60 @@ export async function POST(
     const validTiers = ["TIER_1_NOVICE", "TIER_2_VERIFIED", "TIER_3_ELITE"];
     const nextTier = validTiers.includes(body.tier)
       ? body.tier
-      : mentor.mentorProfile.tier || "TIER_2_VERIFIED";
+      : mentor.mentorProfile?.tier || "TIER_2_VERIFIED";
     const note =
       typeof body.note === "string" && body.note.trim()
         ? body.note.trim()
         : body.action === "APPROVE"
-          ? "Đã xác thực bằng cấp học thuật"
+          ? "Đã xác thực và cấp quyền Cộng tác viên"
           : "Hồ sơ bằng cấp chưa đạt yêu cầu xác minh";
 
+    const isApprove = body.action === "APPROVE";
+    const nextPublicCode =
+      isApprove && mentor.role !== "ADMIN" && !mentor.publicCode.startsWith("M-")
+        ? await generateUniquePublicCode("MENTOR")
+        : mentor.publicCode;
+
     const updated = await prisma.$transaction(async (tx) => {
-      const isApprove = body.action === "APPROVE";
       const badgeLabel = isApprove
         ? typeof body.verifiedBadgeLabel === "string" &&
           body.verifiedBadgeLabel.trim()
           ? body.verifiedBadgeLabel.trim()
-          : `${mentor.mentorProfile!.degreeLevel} Xác thực`
+          : mentor.mentorProfile?.degreeLevel
+            ? `${mentor.mentorProfile.degreeLevel} Xác thực`
+            : "Cộng tác viên Chính thức"
         : "Bị từ chối xác thực";
 
-      const profile = await tx.mentorProfile.update({
+      if (isApprove && mentor.role !== "ADMIN") {
+        await tx.user.update({
+          where: { id: mentor.id },
+          data: {
+            role: "MENTOR",
+            publicCode: nextPublicCode,
+          },
+        });
+      }
+
+      const syncUsername =
+        mentor.username ?? mentor.mentorProfile?.username ?? null;
+
+      const profile = await tx.mentorProfile.upsert({
         where: { userId: mentor.id },
-        data: {
+        update: {
           verificationStatus: isApprove ? "VERIFIED" : "REJECTED",
-          tier: isApprove ? nextTier : mentor.mentorProfile!.tier,
+          tier: isApprove ? nextTier : mentor.mentorProfile?.tier || "TIER_1_NOVICE",
           verifiedBadgeLabel: badgeLabel,
+          ...(syncUsername ? { username: syncUsername } : {}),
+        },
+        create: {
+          userId: mentor.id,
+          ...(syncUsername ? { username: syncUsername } : {}),
+          verificationStatus: "VERIFIED",
+          tier: nextTier,
+          degreeLevel: "Cử nhân",
+          verifiedBadgeLabel: badgeLabel,
+          bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+          specialties: JSON.stringify(["Kinh tế & Quản trị", "Phân tích dữ liệu"]),
         },
       });
 
@@ -75,7 +113,7 @@ export async function POST(
         await tx.publicActivityEvent.create({
           data: {
             eventType: "MENTOR_VERIFIED",
-            maskedMessage: `Hồ sơ #${mentor.publicCode} đã được Ban Quản Trị xác thực (${badgeLabel})`,
+            maskedMessage: `Hồ sơ #${nextPublicCode} đã được Ban Quản Trị xác thực (${badgeLabel})`,
           },
         });
       }

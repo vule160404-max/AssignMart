@@ -330,6 +330,115 @@ async function main() {
     },
   });
 
+  // 4b. Bootstrap Pre-Authorized Verified Contributor Email(s) (e.g. leevu160404@gmail.com)
+  const VERIFIED_MENTOR_EMAILS = (
+    process.env.VERIFIED_MENTOR_EMAILS || "leevu160404@gmail.com"
+  )
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => Boolean(e) && e !== PRIMARY_ADMIN_EMAIL);
+
+  for (const mentorEmail of VERIFIED_MENTOR_EMAILS) {
+    const existingMentor = await prisma.user.findUnique({
+      where: { email: mentorEmail },
+      include: { mentorProfile: true },
+    });
+
+    if (existingMentor) {
+      const nextCode = existingMentor.publicCode.startsWith("M-")
+        ? existingMentor.publicCode
+        : `M-${crypto.randomInt(200, 899)}`;
+      const existingUname =
+        existingMentor.username ?? existingMentor.mentorProfile?.username ?? null;
+
+      await prisma.user.update({
+        where: { id: existingMentor.id },
+        data: {
+          role: "MENTOR",
+          status: "ACTIVE",
+          publicCode: nextCode,
+        },
+      });
+      await prisma.wallet.upsert({
+        where: { userId: existingMentor.id },
+        update: {},
+        create: {
+          userId: existingMentor.id,
+          availableBalance: 0n,
+          lockedClientEscrow: 0n,
+          lockedMentorBond: 0n,
+          pendingClearance: 0n,
+        },
+      });
+      await prisma.mentorProfile.upsert({
+        where: { userId: existingMentor.id },
+        update: {
+          verificationStatus: "VERIFIED",
+          tier:
+            existingMentor.mentorProfile?.tier &&
+            existingMentor.mentorProfile.tier !== "TIER_1_NOVICE"
+              ? existingMentor.mentorProfile.tier
+              : "TIER_2_VERIFIED",
+          verifiedBadgeLabel:
+            existingMentor.mentorProfile?.verifiedBadgeLabel &&
+            !existingMentor.mentorProfile.verifiedBadgeLabel.includes("Chờ")
+              ? existingMentor.mentorProfile.verifiedBadgeLabel
+              : "Cộng tác viên Chính thức",
+          ...(existingUname ? { username: existingUname } : {}),
+        },
+        create: {
+          userId: existingMentor.id,
+          ...(existingUname ? { username: existingUname } : {}),
+          verificationStatus: "VERIFIED",
+          tier: "TIER_2_VERIFIED",
+          degreeLevel: "Cử nhân",
+          verifiedBadgeLabel: "Cộng tác viên Chính thức",
+          bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+          specialties: JSON.stringify([
+            "Kinh tế & Quản trị",
+            "Phân tích dữ liệu",
+            "Tư vấn học thuật",
+          ]),
+        },
+      });
+    } else {
+      const code = `M-${crypto.randomInt(200, 899)}`;
+      await prisma.user.create({
+        data: {
+          email: mentorEmail,
+          passwordHash: randomUnguessableHash,
+          role: "MENTOR",
+          status: "ACTIVE",
+          publicCode: code,
+          emailVerified: true,
+          onboardingCompleted: false,
+          wallet: {
+            create: {
+              availableBalance: 0n,
+              lockedClientEscrow: 0n,
+              lockedMentorBond: 0n,
+              pendingClearance: 0n,
+            },
+          },
+          mentorProfile: {
+            create: {
+              verificationStatus: "VERIFIED",
+              tier: "TIER_2_VERIFIED",
+              degreeLevel: "Cử nhân",
+              verifiedBadgeLabel: "Cộng tác viên Chính thức",
+              bio: "Cộng tác viên xác thực trên hệ thống AssignMart.",
+              specialties: JSON.stringify([
+                "Kinh tế & Quản trị",
+                "Phân tích dữ liệu",
+                "Tư vấn học thuật",
+              ]),
+            },
+          },
+        },
+      });
+    }
+  }
+
   // 5. 5 Academic Library Handbook Articles
   const articles = [
     {

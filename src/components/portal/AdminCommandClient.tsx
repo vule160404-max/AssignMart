@@ -225,9 +225,11 @@ interface AdminOverviewData {
   }>;
   memberDirectory?: Array<{
     userId: string;
+    email?: string;
     publicCode: string;
     username: string | null;
     role: string;
+    isVerifiedContributor?: boolean;
     availableBalance: number;
     telegramConnected: boolean;
     createdAt: string;
@@ -742,7 +744,7 @@ export function AdminCommandClient() {
 
   const quickMatchedMembers = normalizedQuery
     ? (data.memberDirectory ?? [])
-        .filter((m) => matchesQuery([m.username, m.publicCode, m.role]))
+        .filter((m) => matchesQuery([m.email, m.username, m.publicCode, m.role]))
         .slice(0, 6)
     : [];
   const quickMatchedOrders = normalizedQuery
@@ -915,7 +917,7 @@ export function AdminCommandClient() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm nhanh theo Mã đơn (#UE-...), @username, #K-xxxx / #M-xxxx, Mã rút (WD-...), STK..."
+            placeholder="Tìm nhanh theo Email, Mã đơn (#UE-...), @username, #K-xxxx / #M-xxxx, Mã rút (WD-...), STK..."
             className="w-full rounded-2xl border border-[#DCE5FA] bg-white py-3 pl-11 pr-10 text-sm text-[#06162D] shadow-2xs placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
           />
           {searchQuery && (
@@ -969,16 +971,43 @@ export function AdminCommandClient() {
                             </span>
                           </div>
                           <div className="text-[10.5px] text-slate-500">
-                            {m.role === "MENTOR" ? "Cộng tác viên" : "Khách hàng"} ·{" "}
-                            {formatVndClient(m.availableBalance)}
+                            {m.email ? `${m.email} · ` : ""}
+                            {m.isVerifiedContributor || m.role === "MENTOR"
+                              ? "Cộng tác viên"
+                              : "Khách hàng"}{" "}
+                            · {formatVndClient(m.availableBalance)}
                           </div>
                         </div>
-                        <Link
-                          href={`/admin/users/${m.userId}/activity`}
-                          className="shrink-0 rounded-lg bg-[#EEF2FC] px-2.5 py-1 text-[10.5px] font-bold text-[#1D4ED8] hover:bg-[#DCE5FA]"
-                        >
-                          Nhật ký →
-                        </Link>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {!m.isVerifiedContributor && (
+                            <button
+                              type="button"
+                              disabled={busyKey !== null}
+                              onClick={() =>
+                                runAction(
+                                  `grant-ctv-${m.userId}`,
+                                  `/api/admin/kyc/${m.userId}`,
+                                  {
+                                    action: "APPROVE",
+                                    tier: "TIER_2_VERIFIED",
+                                    verifiedBadgeLabel:
+                                      "Cộng tác viên Chính thức",
+                                  },
+                                  `Đã cấp quyền Cộng tác viên cho ${m.email || `#${m.publicCode}`}.`
+                                )
+                              }
+                              className="cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              Cấp quyền CTV
+                            </button>
+                          )}
+                          <Link
+                            href={`/admin/users/${m.userId}/activity`}
+                            className="shrink-0 rounded-lg bg-[#EEF2FC] px-2.5 py-1 text-[10.5px] font-bold text-[#1D4ED8] hover:bg-[#DCE5FA]"
+                          >
+                            Nhật ký →
+                          </Link>
+                        </div>
                       </div>
                     ))}
                   </div>
