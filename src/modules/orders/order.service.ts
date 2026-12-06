@@ -306,6 +306,135 @@ export async function createOrderDraft(params: {
   return createdOrder;
 }
 
+export async function updateOpenOrderByClient(params: {
+  orderId?: string;
+  orderCode?: string;
+  clientId: string;
+  title?: string;
+  publicSummary?: string;
+  privateInstructions?: string;
+  academicLevel?: string;
+  deadlineAt?: Date | string;
+}) {
+  const order = await prisma.order.findFirst({
+    where: params.orderId
+      ? { id: params.orderId }
+      : { orderCode: params.orderCode?.trim().toUpperCase() },
+  });
+
+  if (!order) {
+    throw new OrderDomainError("Không tìm thấy đơn hàng.", 404);
+  }
+  if (order.clientId !== params.clientId) {
+    throw new OrderDomainError("Bạn không có quyền chỉnh sửa đơn hàng này.", 403);
+  }
+
+  const editableStatuses = [
+    "DRAFT_UNPAID",
+    "FUNDED_PENDING_APPROVAL",
+    "PUBLISHED_OPEN",
+  ];
+  if (
+    !editableStatuses.includes(order.status) ||
+    order.mentorId !== null ||
+    order.fulfilledInHouse
+  ) {
+    throw new OrderDomainError(
+      "Đơn hàng đã có người nhận nên không thể tự sửa đề bài. Vui lòng nhắn bổ sung trong Phòng làm việc.",
+      409
+    );
+  }
+
+  const nextTitle =
+    params.title !== undefined ? params.title.trim() : order.title;
+  const nextPublicSummary =
+    params.publicSummary !== undefined
+      ? params.publicSummary.trim()
+      : order.publicSummary;
+  const nextPrivateInstructions =
+    params.privateInstructions !== undefined
+      ? params.privateInstructions.trim()
+      : order.privateInstructions;
+  const allowedLevels = new Set(["UNDERGRAD", "MASTER", "DOCTORAL", "OTHER"]);
+  const nextAcademicLevel =
+    params.academicLevel && allowedLevels.has(params.academicLevel)
+      ? params.academicLevel
+      : order.academicLevel;
+
+  if (nextTitle.length < 5 || nextTitle.length > 240) {
+    throw new OrderDomainError("Tiêu đề đơn hàng phải từ 5 đến 240 ký tự.");
+  }
+  if (nextPublicSummary.length < 10 || nextPublicSummary.length > 2500) {
+    throw new OrderDomainError("Tóm tắt công khai phải từ 10 đến 2.500 ký tự.");
+  }
+  if (
+    nextPrivateInstructions.length < 10 ||
+    nextPrivateInstructions.length > 10000
+  ) {
+    throw new OrderDomainError(
+      "Hướng dẫn chi tiết phải từ 10 đến 10.000 ký tự."
+    );
+  }
+
+  assertOrderTextNoContactLeak(nextTitle, "Tiêu đề đơn hàng", false);
+  assertOrderTextNoContactLeak(nextPublicSummary, "Tóm tắt công khai", false);
+  assertOrderTextNoContactLeak(
+    nextPrivateInstructions,
+    "Hướng dẫn chi tiết",
+    false
+  );
+
+  let nextDeadline = order.deadlineAt;
+  if (params.deadlineAt !== undefined && params.deadlineAt !== "") {
+    const parsed =
+      params.deadlineAt instanceof Date
+        ? params.deadlineAt
+        : new Date(params.deadlineAt);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new OrderDomainError("Hạn chót bàn giao không hợp lệ.");
+    }
+    if (parsed.getTime() <= Date.now() + 30 * 60 * 1000) {
+      throw new OrderDomainError(
+        "Hạn chót bàn giao phải nằm trong tương lai (tối thiểu 30 phút).",
+        400
+      );
+    }
+    nextDeadline = parsed;
+  }
+
+  const updated = await prisma.order.update({
+    where: { id: order.id },
+    data: {
+      title: nextTitle,
+      publicSummary: nextPublicSummary,
+      privateInstructions: nextPrivateInstructions,
+      academicLevel: nextAcademicLevel,
+      deadlineAt: nextDeadline,
+    },
+  });
+
+  await recordUserActivity({
+    userId: params.clientId,
+    actorRole: "CLIENT",
+    actionType: "ORDER_UPDATED",
+    title: `Cập nhật nội dung đề bài #${updated.orderCode}`,
+    detail: `Đề tài: ${updated.title}`,
+    relatedOrderId: updated.id,
+    relatedOrderCode: updated.orderCode,
+  });
+
+  return {
+    id: updated.id,
+    orderCode: updated.orderCode,
+    title: updated.title,
+    publicSummary: updated.publicSummary,
+    privateInstructions: updated.privateInstructions,
+    academicLevel: updated.academicLevel,
+    deadlineAt: updated.deadlineAt.toISOString(),
+    status: updated.status,
+  };
+}
+
 export async function fundOrderFromWallet(params: {
   orderId?: string;
   orderCode?: string;

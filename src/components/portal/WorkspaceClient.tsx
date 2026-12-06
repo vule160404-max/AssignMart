@@ -21,6 +21,7 @@ import {
   EyeOff,
   Loader2,
   Shield,
+  Pencil,
 } from "lucide-react";
 import type { MaskedWorkspaceOrderDto } from "@/modules/orders/dto-mapper";
 import type {
@@ -94,6 +95,21 @@ export function WorkspaceClient({
   const [showDisputeBox, setShowDisputeBox] = useState(false);
   const [reviewStars, setReviewStars] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
+  const [showEditBrief, setShowEditBrief] = useState(false);
+  const [editTitle, setEditTitle] = useState(initialOrder.title);
+  const [editPublicSummary, setEditPublicSummary] = useState(
+    initialOrder.publicSummary
+  );
+  const [editPrivateInstructions, setEditPrivateInstructions] = useState(
+    initialOrder.privateInstructions
+  );
+  const [editDeadlineAt, setEditDeadlineAt] = useState(() => {
+    const dt = new Date(initialOrder.deadlineAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return Number.isNaN(dt.getTime())
+      ? ""
+      : `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  });
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -370,6 +386,43 @@ export function WorkspaceClient({
         text: "Cảm ơn bạn! Đánh giá đã được lưu vào hồ sơ uy tín của người làm bài.",
       });
       await pollWorkspace();
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleSaveBriefEdit(e: React.FormEvent) {
+    e.preventDefault();
+    setActionMsg(null);
+    setBusyAction("edit_brief");
+    try {
+      const res = await fetch(`/api/orders/${order.orderCode}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editTitle,
+          publicSummary: editPublicSummary,
+          privateInstructions: editPrivateInstructions,
+          deadlineAt: editDeadlineAt
+            ? new Date(editDeadlineAt).toISOString()
+            : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error || "Không thể cập nhật nội dung đề bài.",
+        });
+        return;
+      }
+      setShowEditBrief(false);
+      setActionMsg({
+        type: "ok",
+        text: "Đã cập nhật nội dung đề bài thành công.",
+      });
+      await pollWorkspace();
+      router.refresh();
     } finally {
       setBusyAction(null);
     }
@@ -843,12 +896,106 @@ export function WorkspaceClient({
         <div className="space-y-4 lg:col-span-5">
           {/* Private Instructions */}
           <div className="subpage-card">
-            <div className="text-sm font-bold text-[#06162D]">
-              Yêu cầu chi tiết của bài làm
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-[#06162D]">
+                Yêu cầu chi tiết của bài làm
+              </div>
+              {order.isViewerClient &&
+                ["DRAFT_UNPAID", "FUNDED_PENDING_APPROVAL", "PUBLISHED_OPEN"].includes(
+                  order.status
+                ) &&
+                !order.mentorAlias && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!showEditBrief) {
+                        setEditTitle(order.title);
+                        setEditPublicSummary(order.publicSummary);
+                        setEditPrivateInstructions(order.privateInstructions);
+                      }
+                      setShowEditBrief((p) => !p);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#E5EEFD]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>{showEditBrief ? "Đóng" : "Sửa đề bài"}</span>
+                  </button>
+                )}
             </div>
-            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700 break-words [overflow-wrap:anywhere]">
-              {order.privateInstructions}
-            </p>
+            {showEditBrief ? (
+              <form onSubmit={handleSaveBriefEdit} className="mt-3 space-y-2.5 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700">Tiêu đề</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs text-[#06162D]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700">
+                    Mô tả công khai
+                  </label>
+                  <textarea
+                    required
+                    minLength={10}
+                    rows={2}
+                    value={editPublicSummary}
+                    onChange={(e) => setEditPublicSummary(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs text-[#06162D]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700">
+                    Yêu cầu chi tiết riêng tư
+                  </label>
+                  <textarea
+                    required
+                    minLength={10}
+                    rows={4}
+                    value={editPrivateInstructions}
+                    onChange={(e) => setEditPrivateInstructions(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs text-[#06162D]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700">Hạn cần nhận</label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={editDeadlineAt}
+                    onChange={(e) => setEditDeadlineAt(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs text-[#06162D]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowEditBrief(false)}
+                    className="v4-btn-outline v4-btn-sm"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="v4-btn-solid v4-btn-sm disabled:opacity-50"
+                  >
+                    {busyAction === "edit_brief" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    <span>Lưu thay đổi</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-700 break-words [overflow-wrap:anywhere]">
+                {order.privateInstructions}
+              </p>
+            )}
           </div>
 
           {/* Deliverable Gate & File Vault + Inline PDF Preview */}
@@ -984,11 +1131,18 @@ export function WorkspaceClient({
                   key={f.id}
                   className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-[#F3F7FE] px-3.5 py-2"
                 >
-                  <div
-                    className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-700"
-                    title={f.sanitizedFilename}
-                  >
-                    {middleTruncateFilename(f.sanitizedFilename)}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    {f.fileStage === "PROMPT_ATTACHMENT" && (
+                      <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
+                        Đề bài
+                      </span>
+                    )}
+                    <div
+                      className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-700"
+                      title={f.sanitizedFilename}
+                    >
+                      {middleTruncateFilename(f.sanitizedFilename)}
+                    </div>
                   </div>
                   <a
                     href={`/api/orders/${order.orderCode}/files/${f.id}`}

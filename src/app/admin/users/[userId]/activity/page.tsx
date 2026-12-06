@@ -51,6 +51,10 @@ const ACTION_BADGE_MAP: Record<
     label: "Đăng bài mới",
     colorClass: "bg-blue-50 text-blue-700",
   },
+  ORDER_UPDATED: {
+    label: "Sửa đề bài",
+    colorClass: "bg-sky-50 text-sky-700",
+  },
   ORDER_FUNDED: {
     label: "Khóa tiền đơn",
     colorClass: "bg-blue-100 text-blue-800",

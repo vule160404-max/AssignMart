@@ -8,6 +8,7 @@ import {
 } from "@/config/brand";
 import { listPublicForumOrders } from "@/modules/orders/dto-mapper";
 import { createOrderDraft } from "@/modules/orders/order.service";
+import { uploadOrderPromptAttachment } from "@/modules/chat/chat.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET(request: Request) {
@@ -40,6 +41,7 @@ export async function GET(request: Request) {
           paymentCode: o.paymentCode,
           title: o.title,
           publicSummary: o.publicSummary,
+          privateInstructions: o.privateInstructions,
           categoryName: o.category.name,
           categorySlug: o.category.slug,
           academicLevel: o.academicLevel,
@@ -121,6 +123,16 @@ export async function GET(request: Request) {
         include: {
           category: true,
           client: { select: { publicCode: true } },
+          files: {
+            where: { fileStage: "PROMPT_ATTACHMENT" },
+            select: {
+              id: true,
+              sanitizedFilename: true,
+              byteSize: true,
+              mimeType: true,
+            },
+            orderBy: { createdAt: "asc" },
+          },
         },
         orderBy: { createdAt: "desc" },
       });
@@ -141,6 +153,7 @@ export async function GET(request: Request) {
             title: o.title,
             publicSummary: o.publicSummary,
             privateInstructions: isVerified ? o.privateInstructions : null,
+            promptFiles: isVerified ? o.files : [],
             categoryName: o.category.name,
             categorySlug: o.category.slug,
             academicLevel: o.academicLevel,
@@ -178,34 +191,128 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireRole(["CLIENT", "ADMIN"]);
-    const body = await request.json().catch(() => null);
-    if (!body) {
-      return NextResponse.json(
-        { ok: false, error: "Dữ liệu đơn hàng không hợp lệ." },
-        { status: 400 }
-      );
+    const contentType = request.headers.get("content-type") || "";
+
+    let categoryId: string | undefined;
+    let categorySlug: string | undefined;
+    let academicLevel = "UNDERGRAD";
+    let title = "";
+    let publicSummary = "";
+    let privateInstructions = "";
+    let orderAmount = NaN;
+    let deadlineAt: string = "";
+    const uploadedFiles: File[] = [];
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await request.formData();
+      const rawCatId = formData.get("categoryId");
+      const rawCatSlug = formData.get("categorySlug");
+      const rawLevel = formData.get("academicLevel");
+      categoryId = typeof rawCatId === "string" && rawCatId.trim() ? rawCatId.trim() : undefined;
+      categorySlug = typeof rawCatSlug === "string" && rawCatSlug.trim() ? rawCatSlug.trim() : undefined;
+      academicLevel = typeof rawLevel === "string" && rawLevel.trim() ? rawLevel.trim() : "UNDERGRAD";
+      title = String(formData.get("title") ?? "");
+      publicSummary = String(formData.get("publicSummary") ?? "");
+      privateInstructions = String(formData.get("privateInstructions") ?? "");
+      orderAmount = Number(formData.get("orderAmount"));
+      deadlineAt = String(formData.get("deadlineAt") ?? "");
+
+      const entries = [...formData.getAll("files"), ...formData.getAll("file")];
+      for (const entry of entries) {
+        if (entry instanceof File && entry.size > 0) {
+          uploadedFiles.push(entry);
+        }
+      }
+
+      if (uploadedFiles.length > 5) {
+        return NextResponse.json(
+          { ok: false, error: "Tối đa 5 tệp đính kèm cho mỗi đề bài." },
+          { status: 400 }
+        );
+      }
+      for (const f of uploadedFiles) {
+        if (f.size > 20 * 1024 * 1024) {
+          return NextResponse.json(
+            { ok: false, error: `Tệp "${f.name}" vượt quá giới hạn 20MB.` },
+            { status: 400 }
+          );
+        }
+      }
+    } else {
+      const body = await request.json().catch(() => null);
+      if (!body) {
+        return NextResponse.json(
+          { ok: false, error: "Dữ liệu đơn hàng không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      categoryId =
+        typeof body.categoryId === "string" ? body.categoryId : undefined;
+      categorySlug =
+        typeof body.categorySlug === "string" ? body.categorySlug : undefined;
+      academicLevel =
+        typeof body.academicLevel === "string" ? body.academicLevel : "UNDERGRAD";
+      title = typeof body.title === "string" ? body.title : "";
+      publicSummary =
+        typeof body.publicSummary === "string" ? body.publicSummary : "";
+      privateInstructions =
+        typeof body.privateInstructions === "string"
+          ? body.privateInstructions
+          : "";
+      orderAmount = Number(body.orderAmount);
+      deadlineAt = body.deadlineAt;
     }
 
     const order = await createOrderDraft({
       clientId: user.id,
-      categoryId:
-        typeof body.categoryId === "string" ? body.categoryId : undefined,
-      categorySlug:
-        typeof body.categorySlug === "string" ? body.categorySlug : undefined,
-      academicLevel:
-        typeof body.academicLevel === "string" ? body.academicLevel : "UNDERGRAD",
-      title: typeof body.title === "string" ? body.title : "",
-      publicSummary:
-        typeof body.publicSummary === "string" ? body.publicSummary : "",
-      privateInstructions:
-        typeof body.privateInstructions === "string"
-          ? body.privateInstructions
-          : "",
-      orderAmount: Number(body.orderAmount),
-      deadlineAt: body.deadlineAt,
+      categoryId,
+      categorySlug,
+      academicLevel,
+      title,
+      publicSummary,
+      privateInstructions,
+      orderAmount,
+      deadlineAt,
     });
 
-    return NextResponse.json({ ok: true, order }, { status: 201 });
+    const savedAttachments: Array<{
+      id: string;
+      sanitizedFilename: string;
+      byteSize: number;
+    }> = [];
+
+    if (uploadedFiles.length > 0) {
+      try {
+        for (const f of uploadedFiles) {
+          const buf = Buffer.from(await f.arrayBuffer());
+          const saved = await uploadOrderPromptAttachment({
+            orderId: order.id,
+            orderCode: order.orderCode,
+            clientId: user.id,
+            clientPublicCode: user.publicCode,
+            buffer: buf,
+            filename: f.name || "brief.bin",
+            mimeType: f.type || "application/octet-stream",
+          });
+          savedAttachments.push({
+            id: saved.id,
+            sanitizedFilename: saved.sanitizedFilename,
+            byteSize: saved.byteSize,
+          });
+        }
+      } catch (uploadErr) {
+        // Roll back newly created draft order so no orphan draft remains on rejected attachment
+        await prisma.order
+          .delete({ where: { id: order.id } })
+          .catch(() => undefined);
+        throw uploadErr;
+      }
+    }
+
+    return NextResponse.json(
+      { ok: true, order, attachments: savedAttachments },
+      { status: 201 }
+    );
   } catch (err) {
     return apiErrorResponse(err);
   }

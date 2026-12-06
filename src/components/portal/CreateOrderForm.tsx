@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
+import { ShieldCheck, Lock, AlertTriangle, ArrowRight, Loader2, Paperclip, X } from "lucide-react";
 import { formatVndClient } from "./formatters";
 import { PortalPage } from "./PortalHero";
 
@@ -31,8 +31,34 @@ export function CreateOrderForm({
   const [privateInstructions, setPrivateInstructions] = useState("");
   const [orderAmount, setOrderAmount] = useState(String(initialAmount ?? 850000));
   const [deadlineAt, setDeadlineAt] = useState(defaultDeadline);
+  const [promptFiles, setPromptFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function handleSelectFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setError(null);
+    const incoming = Array.from(fileList);
+    const merged = [...promptFiles];
+    for (const f of incoming) {
+      if (f.size > 20 * 1024 * 1024) {
+        setError(`Tệp "${f.name}" vượt quá giới hạn 20MB.`);
+        continue;
+      }
+      if (merged.length >= 5) {
+        setError("Tối đa 5 tệp đính kèm cho mỗi đề bài.");
+        break;
+      }
+      if (!merged.some((x) => x.name === f.name && x.size === f.size)) {
+        merged.push(f);
+      }
+    }
+    setPromptFiles(merged);
+  }
+
+  function handleRemoveFile(idx: number) {
+    setPromptFiles((prev) => prev.filter((_, i) => i !== idx));
+  }
 
   const numericAmount = Number(orderAmount) || 0;
   const estMentorBond = Math.max(50000, Math.floor((numericAmount * 1500) / 10000));
@@ -42,19 +68,38 @@ export function CreateOrderForm({
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          categoryId,
-          academicLevel,
-          title,
-          publicSummary,
-          privateInstructions,
-          orderAmount: Number(orderAmount),
-          deadlineAt: new Date(deadlineAt).toISOString(),
-        }),
-      });
+      let res: Response;
+      if (promptFiles.length > 0) {
+        const fd = new FormData();
+        fd.append("categoryId", categoryId);
+        fd.append("academicLevel", academicLevel);
+        fd.append("title", title);
+        fd.append("publicSummary", publicSummary);
+        fd.append("privateInstructions", privateInstructions);
+        fd.append("orderAmount", String(Number(orderAmount)));
+        fd.append("deadlineAt", new Date(deadlineAt).toISOString());
+        for (const f of promptFiles) {
+          fd.append("files", f);
+        }
+        res = await fetch("/api/orders", {
+          method: "POST",
+          body: fd,
+        });
+      } else {
+        res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            categoryId,
+            academicLevel,
+            title,
+            publicSummary,
+            privateInstructions,
+            orderAmount: Number(orderAmount),
+            deadlineAt: new Date(deadlineAt).toISOString(),
+          }),
+        });
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Không thể tạo bài đăng.");
@@ -182,6 +227,54 @@ export function CreateOrderForm({
           placeholder="Mô tả chi tiết biến nghiên cứu, giả thuyết, chuẩn trích dẫn (APA/IEEE), và các yêu cầu cụ thể..."
           className="mt-2 w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
         />
+        <div className="mt-3 rounded-xl border border-dashed border-[#BFD0FA] bg-white p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#06162D]">
+              <Paperclip className="h-3.5 w-3.5 text-[#2447E5]" />
+              <span>Đính kèm tệp đề bài / bộ số liệu</span>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#1D4ED8]/30 bg-[#F3F7FE] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#E5EEFD]">
+              <span>Chọn tệp</span>
+              <input
+                type="file"
+                multiple
+                accept=".docx,.pdf,.xlsx,.pptx,.zip,.csv,.txt,.md,.sav,.do,.r,.py,image/*"
+                onChange={(e) => {
+                  handleSelectFiles(e.target.files);
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Hỗ trợ .docx, .pdf, .xlsx, .zip, bộ dữ liệu hoặc ảnh đề bài (tối đa 5 tệp, 20MB/tệp).
+          </p>
+          {promptFiles.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {promptFiles.map((f, idx) => (
+                <span
+                  key={`${f.name}-${f.size}-${idx}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#EEF2FC] px-2.5 py-1 text-[11px] font-semibold text-[#06162D]"
+                >
+                  <span className="max-w-[180px] truncate">{f.name}</span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {Math.max(1, Math.round(f.size / 1024))} KB
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveFile(idx)}
+                    aria-label={`Bỏ tệp ${f.name}`}
+                    className="cursor-pointer text-slate-400 hover:text-rose-600"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-800">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>

@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
+import { autoAcceptExpiredDeliverables } from "@/modules/orders/order.service";
+import { sendMentorMilestoneReminderTelegram } from "@/modules/notifications/telegram.service";
 
 export function computeHeartbeatDeadlines(
   claimedAt: Date,
@@ -90,4 +92,136 @@ export async function scanOverdueHeartbeats(
   }
 
   return alerts;
+}
+
+export interface ScheduledSweepResult {
+  settledCount: number;
+  settledCodes: string[];
+  remindersTriggeredCount: number;
+  reminders: Array<{
+    orderCode: string;
+    reminderKind: "HEARTBEAT_50_SOON" | "HEARTBEAT_80_SOON" | "DEADLINE_6H_SOON";
+    sent: boolean;
+    status?: string;
+  }>;
+}
+
+const HEARTBEAT_REMINDER_LEAD_MS = 4 * 60 * 60 * 1000;
+const DEADLINE_REMINDER_LEAD_MS = 6 * 60 * 60 * 1000;
+const DEADLINE_OVERDUE_CUTOFF_MS = 24 * 60 * 60 * 1000;
+
+export async function runScheduledOrderSweep(
+  referenceNow: Date = new Date()
+): Promise<ScheduledSweepResult> {
+  const settled = await autoAcceptExpiredDeliverables(referenceNow);
+
+  const activeOrders = await prisma.order.findMany({
+    where: {
+      status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
+      mentorId: { not: null },
+      fulfilledInHouse: false,
+    },
+    select: {
+      id: true,
+      orderCode: true,
+      title: true,
+      status: true,
+      mentorId: true,
+      heartbeat50DueAt: true,
+      heartbeat50DoneAt: true,
+      heartbeat80DueAt: true,
+      heartbeat80DoneAt: true,
+      deadlineAt: true,
+      deliveredAt: true,
+    },
+    orderBy: { deadlineAt: "asc" },
+  });
+
+  const nowMs = referenceNow.getTime();
+  const reminders: ScheduledSweepResult["reminders"] = [];
+
+  for (const ord of activeOrders) {
+    if (!ord.mentorId) continue;
+
+    const candidates: Array<{
+      kind: "HEARTBEAT_50_SOON" | "HEARTBEAT_80_SOON" | "DEADLINE_6H_SOON";
+      dueAt: Date;
+    }> = [];
+
+    if (
+      ord.status === "IN_PROGRESS" &&
+      !ord.heartbeat50DoneAt &&
+      ord.heartbeat50DueAt &&
+      ord.heartbeat50DueAt.getTime() - nowMs <= HEARTBEAT_REMINDER_LEAD_MS
+    ) {
+      candidates.push({
+        kind: "HEARTBEAT_50_SOON",
+        dueAt: ord.heartbeat50DueAt,
+      });
+    }
+
+    if (
+      ord.status === "IN_PROGRESS" &&
+      Boolean(ord.heartbeat50DoneAt) &&
+      !ord.heartbeat80DoneAt &&
+      ord.heartbeat80DueAt &&
+      ord.heartbeat80DueAt.getTime() - nowMs <= HEARTBEAT_REMINDER_LEAD_MS
+    ) {
+      candidates.push({
+        kind: "HEARTBEAT_80_SOON",
+        dueAt: ord.heartbeat80DueAt,
+      });
+    }
+
+    if (
+      !ord.deliveredAt &&
+      ord.deadlineAt.getTime() - nowMs <= DEADLINE_REMINDER_LEAD_MS &&
+      ord.deadlineAt.getTime() > nowMs - DEADLINE_OVERDUE_CUTOFF_MS
+    ) {
+      candidates.push({
+        kind: "DEADLINE_6H_SOON",
+        dueAt: ord.deadlineAt,
+      });
+    }
+
+    for (const item of candidates) {
+      const eventType = `REMINDER_${item.kind}`;
+      const alreadyLogged = await prisma.notificationLog.findFirst({
+        where: {
+          relatedOrderId: ord.id,
+          eventType,
+          status: { in: ["SENT", "LOGGED_DEV"] },
+        },
+        select: { id: true },
+      });
+      if (alreadyLogged) {
+        continue;
+      }
+
+      const res = await sendMentorMilestoneReminderTelegram({
+        mentorId: ord.mentorId,
+        orderId: ord.id,
+        orderCode: ord.orderCode,
+        orderTitle: ord.title,
+        reminderKind: item.kind,
+        dueAt: item.dueAt,
+      });
+
+      if (!res.skipped) {
+        reminders.push({
+          orderCode: ord.orderCode,
+          reminderKind: item.kind,
+          sent: res.sent,
+          status: res.status,
+        });
+      }
+    }
+  }
+
+  return {
+    settledCount: settled.count,
+    settledCodes: settled.settledCodes,
+    remindersTriggeredCount: reminders.length,
+    reminders,
+  };
 }

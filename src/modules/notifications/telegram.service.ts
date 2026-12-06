@@ -932,6 +932,41 @@ export async function sendDisputeOpenedTelegram(params: {
   });
 }
 
+export async function sendMentorMilestoneReminderTelegram(params: {
+  mentorId: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  reminderKind: "HEARTBEAT_50_SOON" | "HEARTBEAT_80_SOON" | "DEADLINE_6H_SOON";
+  dueAt: Date | string;
+}) {
+  const badgeMap = {
+    HEARTBEAT_50_SOON: "NHẮC TIẾN ĐỘ 50%",
+    HEARTBEAT_80_SOON: "NHẮC TIẾN ĐỘ 80%",
+    DEADLINE_6H_SOON: "SẮP TỚI HẠN NỘP",
+  } as const;
+
+  const actionText =
+    params.reminderKind === "DEADLINE_6H_SOON"
+      ? "Còn dưới 6 giờ tới hạn bàn giao — vui lòng nộp bài đúng giờ để giữ tiền cọc."
+      : "Sắp tới mốc báo tiến độ — vui lòng cập nhật trong Phòng làm việc để giữ tiền cọc.";
+
+  return sendUserOrderTelegramAlert({
+    userId: params.mentorId,
+    eventType: `REMINDER_${params.reminderKind}`,
+    badge: badgeMap[params.reminderKind],
+    heading: `#${params.orderCode}`,
+    lines: [
+      `• Đề tài: <b>${escapeHtml(params.orderTitle)}</b>`,
+      `• Mốc hạn: <b>${escapeHtml(formatVnDateTime(params.dueAt))}</b>`,
+      `• Lưu ý: ${actionText}`,
+    ],
+    ctaLabel: "Báo tiến độ / Nộp bài →",
+    ctaPath: `/workspace/${encodeURIComponent(params.orderCode)}`,
+    relatedOrderId: params.orderId,
+  });
+}
+
 export async function sendDisputeResolvedTelegram(params: {
   userId: string;
   orderId: string;

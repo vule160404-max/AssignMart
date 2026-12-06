@@ -26,6 +26,10 @@ import {
   UserCheck,
   Download,
   Code2,
+  Search,
+  X,
+  Paperclip,
+  Activity,
 } from "lucide-react";
 import {
   ACADEMIC_LEVEL_LABELS,
@@ -55,9 +59,15 @@ interface AdminOverviewData {
     title: string;
     publicSummary: string;
     privateInstructions: string;
+    promptFiles?: Array<{
+      id: string;
+      sanitizedFilename: string;
+      byteSize: number;
+    }>;
     categoryName: string;
     academicLevel: string;
     clientAlias: string;
+    clientUsername?: string | null;
     orderAmount: number;
     escrowLockedAmount: number;
     deadlineAt: string;
@@ -70,6 +80,7 @@ interface AdminOverviewData {
     categoryName: string;
     academicLevel: string;
     clientAlias: string;
+    clientUsername?: string | null;
     orderAmount: number;
     mentorBondAmount: number;
     deadlineAt: string;
@@ -81,7 +92,9 @@ interface AdminOverviewData {
     status: string;
     categoryName: string;
     clientAlias: string;
+    clientUsername?: string | null;
     mentorAlias: string | null;
+    mentorUsername?: string | null;
     fulfilledInHouse: boolean;
     orderAmount: number;
     mentorBondAmount: number;
@@ -103,6 +116,7 @@ interface AdminOverviewData {
   mentors: Array<{
     userId: string;
     publicCode: string;
+    username?: string | null;
     verificationStatus: string;
     tier: string;
     degreeLevel: string;
@@ -163,6 +177,7 @@ interface AdminOverviewData {
     userId: string;
     withdrawalCode: string | null;
     userAlias: string;
+    userUsername?: string | null;
     amount: number;
     bankCode: string | null;
     bankBin: string | null;
@@ -186,6 +201,15 @@ interface AdminOverviewData {
     verifiedBadgeLabel: string;
     completedOrdersCount: number;
     avgRating: number;
+  }>;
+  memberDirectory?: Array<{
+    userId: string;
+    publicCode: string;
+    username: string | null;
+    role: string;
+    availableBalance: number;
+    telegramConnected: boolean;
+    createdAt: string;
   }>;
   recentNotifications?: Array<{
     id: string;
@@ -247,6 +271,7 @@ function formatVerifyStatusLabel(status: string): {
 export function AdminCommandClient() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabKey>("orders");
+  const [searchQuery, setSearchQuery] = useState("");
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -606,7 +631,85 @@ export function AdminCommandClient() {
   const b4 = data.ledgerSummary.inHouseRevenue;
   const sumAll = Math.max(1, b1 + b2 + b3 + b4);
 
-  const bondedOrders = data.activeOrders.filter(
+  const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^[@#]+/, "");
+  const matchesQuery = (values: Array<string | null | undefined>) => {
+    if (!normalizedQuery) return true;
+    return values.some((v) =>
+      (v ?? "").toLowerCase().replace(/^[@#]+/, "").includes(normalizedQuery)
+    );
+  };
+
+  const filteredPendingOrders = data.pendingOrders.filter((o) =>
+    matchesQuery([o.orderCode, o.paymentCode, o.title, o.clientAlias, o.clientUsername])
+  );
+  const filteredOpenOrders = data.openOrders.filter((o) =>
+    matchesQuery([o.orderCode, o.title, o.clientAlias, o.clientUsername])
+  );
+  const filteredActiveOrders = data.activeOrders.filter((o) =>
+    matchesQuery([
+      o.orderCode,
+      o.title,
+      o.clientAlias,
+      o.clientUsername,
+      o.mentorAlias,
+      o.mentorUsername,
+    ])
+  );
+  const filteredMentors = data.mentors.filter((m) =>
+    matchesQuery([m.publicCode, m.username, m.degreeLevel, m.verifiedBadgeLabel, ...m.specialties])
+  );
+  const filteredDlpIncidents = data.dlpIncidents.filter((inc) =>
+    matchesQuery([inc.orderCode, inc.offenderAlias, inc.rawBlockedContent])
+  );
+  const filteredDisputes = data.disputes.filter((d) =>
+    matchesQuery([d.orderCode, d.orderTitle, d.clientAlias, d.mentorAlias, d.reason])
+  );
+  const filteredPendingWithdrawals = (data.pendingWithdrawals ?? []).filter((w) =>
+    matchesQuery([
+      w.withdrawalCode,
+      w.userAlias,
+      w.userUsername,
+      w.bankAccountNo,
+      w.bankAccountHolder,
+      w.bankName,
+    ])
+  );
+  const filteredUnmatchedPayments = data.unmatchedPayments.filter((tx) =>
+    matchesQuery([tx.externalTxId, tx.rawDescription, tx.extractedCode])
+  );
+
+  const quickMatchedMembers = normalizedQuery
+    ? (data.memberDirectory ?? [])
+        .filter((m) => matchesQuery([m.username, m.publicCode, m.role]))
+        .slice(0, 6)
+    : [];
+  const quickMatchedOrders = normalizedQuery
+    ? [
+        ...filteredPendingOrders.map((o) => ({
+          orderCode: o.orderCode,
+          title: o.title,
+          stage: "Chờ duyệt",
+          amount: o.orderAmount,
+        })),
+        ...filteredOpenOrders.map((o) => ({
+          orderCode: o.orderCode,
+          title: o.title,
+          stage: "Đang mở nhận",
+          amount: o.orderAmount,
+        })),
+        ...filteredActiveOrders.map((o) => ({
+          orderCode: o.orderCode,
+          title: o.title,
+          stage: "Đang thực hiện",
+          amount: o.orderAmount,
+        })),
+      ].slice(0, 6)
+    : [];
+  const quickMatchedWithdrawals = normalizedQuery
+    ? filteredPendingWithdrawals.slice(0, 4)
+    : [];
+
+  const bondedOrders = filteredActiveOrders.filter(
     (o) => o.mentorBondLocked && !o.fulfilledInHouse && o.mentorBondAmount > 0
   );
 
@@ -739,6 +842,148 @@ export function AdminCommandClient() {
         ),
       }}
     >
+      {/* Quick Global Search Bar */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm nhanh theo Mã đơn (#UE-...), @username, #K-xxxx / #M-xxxx, Mã rút (WD-...), STK..."
+            className="w-full rounded-2xl border border-[#DCE5FA] bg-white py-3 pl-11 pr-10 text-sm text-[#06162D] shadow-2xs placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {normalizedQuery && (
+          <div className="rounded-2xl border border-[#BFD0FA] bg-[#F7FAFF] p-4 text-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[#06162D]">
+                Kết quả tra cứu nhanh cho &ldquo;{searchQuery.trim()}&rdquo;
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {quickMatchedMembers.length} thành viên · {quickMatchedOrders.length} đơn hàng ·{" "}
+                {quickMatchedWithdrawals.length} lệnh rút
+              </span>
+            </div>
+
+            {quickMatchedMembers.length === 0 &&
+            quickMatchedOrders.length === 0 &&
+            quickMatchedWithdrawals.length === 0 ? (
+              <p className="text-slate-500">
+                Không tìm thấy thành viên, đơn hàng hay lệnh rút khớp từ khóa này.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                {quickMatchedMembers.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-white p-3 ring-1 ring-[#E2ECFC]">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1D4ED8]">
+                      <Activity className="h-3.5 w-3.5" />
+                      <span>Thành viên ({quickMatchedMembers.length})</span>
+                    </div>
+                    {quickMatchedMembers.map((m) => (
+                      <div
+                        key={m.userId}
+                        className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-[#06162D]">
+                            {m.username ? `@${m.username}` : `#${m.publicCode}`}{" "}
+                            <span className="font-mono text-[10.5px] font-medium text-slate-500">
+                              #{m.publicCode}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">
+                            {m.role === "MENTOR" ? "Cộng tác viên" : "Khách hàng"} ·{" "}
+                            {formatVndClient(m.availableBalance)}
+                          </div>
+                        </div>
+                        <Link
+                          href={`/admin/users/${m.userId}/activity`}
+                          className="shrink-0 rounded-lg bg-[#EEF2FC] px-2.5 py-1 text-[10.5px] font-bold text-[#1D4ED8] hover:bg-[#DCE5FA]"
+                        >
+                          Nhật ký →
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {quickMatchedOrders.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-white p-3 ring-1 ring-[#E2ECFC]">
+                    <div className="text-[11px] font-bold text-[#1D4ED8]">
+                      Đơn hàng ({quickMatchedOrders.length})
+                    </div>
+                    {quickMatchedOrders.map((o) => (
+                      <div
+                        key={o.orderCode}
+                        className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-[#06162D]">
+                            <span className="font-mono">#{o.orderCode}</span> · {o.title}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">
+                            {o.stage} · {formatVndClient(o.amount)}
+                          </div>
+                        </div>
+                        <Link
+                          href={`/workspace/${o.orderCode}`}
+                          className="shrink-0 rounded-lg border border-[#DCE5FA] px-2.5 py-1 text-[10.5px] font-bold text-[#06162D] hover:bg-[#F3F7FE]"
+                        >
+                          Mở phòng →
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {quickMatchedWithdrawals.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl bg-white p-3 ring-1 ring-[#E2ECFC]">
+                    <div className="text-[11px] font-bold text-emerald-700">
+                      Lệnh rút chờ duyệt ({quickMatchedWithdrawals.length})
+                    </div>
+                    {quickMatchedWithdrawals.map((w) => (
+                      <div
+                        key={w.id}
+                        className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-mono font-bold text-[#06162D]">
+                            {w.withdrawalCode || w.id.slice(-8)} · {formatVndClient(w.amount)}
+                          </div>
+                          <div className="truncate text-[10.5px] text-slate-500">
+                            {w.userUsername ? `@${w.userUsername} · ` : ""}
+                            {w.bankName} {w.bankAccountNo}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("ledger")}
+                          className="shrink-0 cursor-pointer rounded-lg bg-emerald-50 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          Duyệt rút →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Tabs */}
       <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">
         {tabs.map((tab) => {
@@ -801,7 +1046,7 @@ export function AdminCommandClient() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-6 py-4">
               <div>
                 <h2 className="text-base font-bold text-[#06162D]">
-                  Bài đã đóng tiền chờ duyệt ({data.pendingOrders.length})
+                  Bài đã đóng tiền chờ duyệt ({filteredPendingOrders.length})
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Bạn có thể duyệt đăng lên bảng tin để người làm nhận, tự nhận làm ngay cho đội ngũ sàn, hoặc từ chối để hoàn lại 100% tiền cho khách.
@@ -809,13 +1054,13 @@ export function AdminCommandClient() {
               </div>
             </div>
 
-            {data.pendingOrders.length === 0 ? (
+            {filteredPendingOrders.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Hiện không có bài nào chờ duyệt.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {data.pendingOrders.map((o) => (
+                {filteredPendingOrders.map((o) => (
                   <div key={o.id} className="space-y-4 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0 flex-1 space-y-2">
@@ -863,6 +1108,28 @@ export function AdminCommandClient() {
                         <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-amber-950/90 break-words [overflow-wrap:anywhere]">
                           {o.privateInstructions}
                         </p>
+                        {(o.promptFiles?.length ?? 0) > 0 && (
+                          <div className="mt-2 border-t border-amber-200/80 pt-2">
+                            <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-amber-900">
+                              <Paperclip className="h-3 w-3" />
+                              <span>Tệp đề bài đính kèm ({o.promptFiles!.length})</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {o.promptFiles!.map((f) => (
+                                <a
+                                  key={f.id}
+                                  href={`/api/orders/${o.orderCode}/files/${f.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-amber-950 hover:bg-amber-100"
+                                >
+                                  <Download className="h-3 w-3 shrink-0" />
+                                  <span className="max-w-[180px] truncate">{f.sanitizedFilename}</span>
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -993,13 +1260,13 @@ export function AdminCommandClient() {
           <div className="board-frame">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-base font-bold text-[#06162D]">
-                Bài đang mở trên bảng tin — Chưa có người nhận ({data.openOrders.length})
+                Bài đang mở trên bảng tin — Chưa có người nhận ({filteredOpenOrders.length})
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Nếu bài đang chờ lâu, đội ngũ sàn có thể nhận làm trực tiếp để kịp hạn cho khách.
               </p>
             </div>
-            {data.openOrders.length === 0 ? (
+            {filteredOpenOrders.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Không có bài nào đang chờ người nhận.
               </div>
@@ -1016,7 +1283,7 @@ export function AdminCommandClient() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.openOrders.map((o) => (
+                      {filteredOpenOrders.map((o) => (
                         <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
                           <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
                             #{o.orderCode}
@@ -1104,7 +1371,7 @@ export function AdminCommandClient() {
 
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
-                  {data.openOrders.map((o) => (
+                  {filteredOpenOrders.map((o) => (
                     <div key={o.id} className="space-y-2.5 p-4 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-700">
@@ -1146,10 +1413,10 @@ export function AdminCommandClient() {
           <div className="board-frame">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-base font-bold text-[#06162D]">
-                Các bài đang thực hiện &amp; chờ khách xem ({data.activeOrders.length})
+                Các bài đang thực hiện &amp; chờ khách xem ({filteredActiveOrders.length})
               </h2>
             </div>
-            {data.activeOrders.length === 0 ? (
+            {filteredActiveOrders.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Hiện không có bài nào đang thực hiện.
               </div>
@@ -1167,7 +1434,7 @@ export function AdminCommandClient() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.activeOrders.map((o) => (
+                      {filteredActiveOrders.map((o) => (
                         <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
                           <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
                             #{o.orderCode}
@@ -1218,7 +1485,7 @@ export function AdminCommandClient() {
 
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
-                  {data.activeOrders.map((o) => (
+                  {filteredActiveOrders.map((o) => (
                     <div key={o.id} className="space-y-2 p-4 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-700">
@@ -1270,7 +1537,7 @@ export function AdminCommandClient() {
             </div>
             <div>
               <h2 className="text-base font-bold text-[#06162D]">
-                Hồ sơ bằng cấp &amp; Xác minh người làm ({data.mentors.length})
+                Hồ sơ bằng cấp &amp; Xác minh người làm ({filteredMentors.length})
               </h2>
               <p className="text-xs text-slate-500">
                 Duyệt hồ sơ để người làm đủ điều kiện nhận bài trên sàn và đặt mức cọc cam kết phù hợp.
@@ -1279,7 +1546,7 @@ export function AdminCommandClient() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {data.mentors.map((m) => {
+            {filteredMentors.map((m) => {
               const selectedTier = kycTiers[m.userId] ?? m.tier ?? "TIER_2_VERIFIED";
               const statusBadge = formatVerifyStatusLabel(m.verificationStatus);
               return (
@@ -1424,7 +1691,7 @@ export function AdminCommandClient() {
             </div>
             <div>
               <h2 className="text-base font-bold text-[#06162D]">
-                Cảnh báo gửi số điện thoại / Zalo / giao dịch ngoài sàn ({data.dlpIncidents.length})
+                Cảnh báo gửi số điện thoại / Zalo / giao dịch ngoài sàn ({filteredDlpIncidents.length})
               </h2>
               <p className="text-xs text-slate-600">
                 Hệ thống tự động chặn tin nhắn hoặc ảnh QR chứa thông tin liên hệ riêng để bảo vệ tiền của cả hai bên.
@@ -1432,7 +1699,7 @@ export function AdminCommandClient() {
             </div>
           </div>
 
-          {data.dlpIncidents.length === 0 ? (
+          {filteredDlpIncidents.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
               Chưa ghi nhận trường hợp nào gửi thông tin liên hệ riêng ra ngoài sàn.
             </div>
@@ -1449,7 +1716,7 @@ export function AdminCommandClient() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.dlpIncidents.map((inc) => (
+                    {filteredDlpIncidents.map((inc) => (
                       <tr key={inc.id} className="hover:bg-[#F3F7FE]/60">
                         <td className="px-6 py-3.5 text-xs whitespace-nowrap">
                           <div className="font-mono font-semibold text-slate-800">
@@ -1488,7 +1755,7 @@ export function AdminCommandClient() {
 
               {/* Mobile Card Stack */}
               <div className="divide-y divide-slate-100 md:hidden">
-                {data.dlpIncidents.map((inc) => (
+                {filteredDlpIncidents.map((inc) => (
                   <div key={inc.id} className="space-y-2 p-4 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono font-semibold text-slate-800">
@@ -1530,7 +1797,7 @@ export function AdminCommandClient() {
               </div>
               <div>
                 <h2 className="text-base font-bold text-[#06162D]">
-                  Khiếu nại cần phân xử ({data.disputes.length})
+                  Khiếu nại cần phân xử ({filteredDisputes.length})
                 </h2>
                 <p className="text-xs text-slate-500">
                   Xem xét lý do của hai bên và quyết định hoàn tiền, trả tiền người làm hoặc chia theo thỏa thuận.
@@ -1538,13 +1805,13 @@ export function AdminCommandClient() {
               </div>
             </div>
 
-            {data.disputes.length === 0 ? (
+            {filteredDisputes.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Hiện không có khiếu nại nào cần xử lý.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {data.disputes.map((d) => (
+                {filteredDisputes.map((d) => (
                   <div key={d.id} className="space-y-4 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0 flex-1 space-y-1.5">
@@ -1965,20 +2232,20 @@ export function AdminCommandClient() {
               </div>
               <div>
                 <h2 className="text-base font-bold text-[#06162D]">
-                  Yêu cầu rút tiền chờ duyệt ({data.pendingWithdrawals?.length ?? 0})
+                  Yêu cầu rút tiền chờ duyệt ({filteredPendingWithdrawals.length})
                 </h2>
                 <p className="text-xs text-slate-500">
                   Kiểm tra thông tin ngân hàng và xác nhận sau khi đã chuyển khoản cho người làm.
                 </p>
               </div>
             </div>
-            {(data.pendingWithdrawals?.length ?? 0) === 0 ? (
+            {filteredPendingWithdrawals.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Không có yêu cầu rút tiền nào đang chờ duyệt.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {data.pendingWithdrawals.map((w) => {
+                {filteredPendingWithdrawals.map((w) => {
                   const qrSrc =
                     w.payoutQrUrl ||
                     `/api/payments/qr?mode=payout&requestId=${encodeURIComponent(w.id)}`;
@@ -2138,14 +2405,14 @@ export function AdminCommandClient() {
               </div>
               <div>
                 <h2 className="text-base font-bold text-[#06162D]">
-                  Chuyển khoản lệch mã / thiếu mã chờ gán thủ công ({data.unmatchedPayments.length})
+                  Chuyển khoản lệch mã / thiếu mã chờ gán thủ công ({filteredUnmatchedPayments.length})
                 </h2>
                 <p className="text-xs text-slate-500">
                   Khách chuyển khoản ghi sai hoặc thiếu mã đơn sẽ hiển thị tại đây để bạn gán đúng vào bài tương ứng.
                 </p>
               </div>
             </div>
-            {data.unmatchedPayments.length === 0 ? (
+            {filteredUnmatchedPayments.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
                 Mọi giao dịch chuyển khoản ngân hàng đều đã được tự động khớp mã đơn thành công.
               </div>
@@ -2162,7 +2429,7 @@ export function AdminCommandClient() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.unmatchedPayments.map((tx) => (
+                      {filteredUnmatchedPayments.map((tx) => (
                         <tr key={tx.id} className="hover:bg-[#F3F7FE]/60">
                           <td className="px-6 py-3.5 text-xs">
                             <div className="font-mono font-semibold text-slate-800">
@@ -2222,7 +2489,7 @@ export function AdminCommandClient() {
 
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
-                  {data.unmatchedPayments.map((tx) => (
+                  {filteredUnmatchedPayments.map((tx) => (
                     <div key={tx.id} className="space-y-2.5 p-4 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-800">

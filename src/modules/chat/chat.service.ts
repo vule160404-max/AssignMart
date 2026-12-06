@@ -815,6 +815,52 @@ export async function sendOrderMessage(params: {
   };
 }
 
+const MAX_PROMPT_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+export async function uploadOrderPromptAttachment(params: {
+  orderId: string;
+  orderCode: string;
+  clientId: string;
+  clientPublicCode: string;
+  buffer: Buffer;
+  filename: string;
+  mimeType: string;
+}) {
+  if (!Buffer.isBuffer(params.buffer) || params.buffer.length === 0) {
+    throw new ChatValidationError("Tệp đính kèm đề bài không được để trống.", 400);
+  }
+  if (params.buffer.length > MAX_PROMPT_ATTACHMENT_BYTES) {
+    throw new ChatValidationError("Mỗi tệp đề bài tối đa 20MB.", 400);
+  }
+
+  const rawClientCode = params.clientPublicCode.replace(/^#+/, "");
+  const room = await prisma.chatRoom.upsert({
+    where: { orderId: params.orderId },
+    update: {},
+    create: {
+      orderId: params.orderId,
+      clientAlias: `Khách #${rawClientCode}`,
+      mentorAlias: "Chờ Chuyên gia nhận đơn",
+      isLocked: false,
+    },
+  });
+
+  const stored = await persistSanitizedAttachment({
+    order: { id: params.orderId, orderCode: params.orderCode },
+    uploaderRole: "CLIENT",
+    uploaderId: params.clientId,
+    roomId: room.id,
+    attachment: {
+      buffer: params.buffer,
+      filename: params.filename,
+      mimeType: params.mimeType,
+      fileStage: "PROMPT_ATTACHMENT",
+    },
+  });
+
+  return stored.primaryFile;
+}
+
 export async function uploadOrderDeliverable(params: {
   orderId?: string;
   orderCode?: string;
@@ -882,15 +928,42 @@ export async function streamProtectedOrderFile(params: {
   fileId: string;
   requesterId: string;
 }): Promise<ProtectedFileStreamResult> {
-  const ctx = await resolveParticipantContext(
-    { orderId: params.orderId, orderCode: params.orderCode },
-    params.requesterId
-  );
+  const order = await prisma.order.findFirst({
+    where: params.orderId
+      ? { id: params.orderId }
+      : { orderCode: params.orderCode?.trim().toUpperCase() },
+    select: {
+      id: true,
+      orderCode: true,
+      status: true,
+      clientId: true,
+      mentorId: true,
+      fulfilledInHouse: true,
+    },
+  });
+
+  if (!order) {
+    throw new ChatAccessError("Không tìm thấy đơn hàng.", 404);
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: params.requesterId },
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      mentorProfile: { select: { verificationStatus: true } },
+    },
+  });
+
+  if (!user || user.status === "BANNED") {
+    throw new ChatAccessError("Tài khoản không hợp lệ.", 401);
+  }
 
   const file = await prisma.orderFile.findFirst({
     where: {
       id: params.fileId,
-      orderId: ctx.order.id,
+      orderId: order.id,
     },
   });
 
@@ -898,13 +971,38 @@ export async function streamProtectedOrderFile(params: {
     throw new ChatAccessError("Không tìm thấy tệp tài liệu trong đơn hàng.", 404);
   }
 
-  const allowed = canViewerDownloadFile({
-    file,
-    orderStatus: ctx.order.status,
-    isClient: ctx.isClient,
-    isMentor: ctx.isMentor,
-    isAdmin: ctx.isAdmin,
-  });
+  const isClient = order.clientId === user.id;
+  const isInHouseMentor = Boolean(
+    order.fulfilledInHouse && user.role === "ADMIN" && !isClient
+  );
+  const isMentor = Boolean(
+    (order.mentorId && order.mentorId === user.id) || isInHouseMentor
+  );
+  const isAdmin = user.role === "ADMIN";
+  const isVerifiedMarketMentorPreview = Boolean(
+    user.status === "ACTIVE" &&
+      user.role === "MENTOR" &&
+      user.mentorProfile?.verificationStatus === "VERIFIED" &&
+      order.status === "PUBLISHED_OPEN" &&
+      file.fileStage === "PROMPT_ATTACHMENT"
+  );
+
+  if (!isClient && !isMentor && !isAdmin && !isVerifiedMarketMentorPreview) {
+    throw new ChatAccessError(
+      "Bạn không phải thành viên tham gia phòng làm việc của đơn hàng này.",
+      403
+    );
+  }
+
+  const allowed =
+    isVerifiedMarketMentorPreview ||
+    canViewerDownloadFile({
+      file,
+      orderStatus: order.status,
+      isClient,
+      isMentor,
+      isAdmin,
+    });
 
   if (!allowed) {
     throw new ChatAccessError(

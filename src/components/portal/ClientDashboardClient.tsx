@@ -16,6 +16,8 @@ import {
   Loader2,
   Banknote,
   Settings,
+  Pencil,
+  X,
 } from "lucide-react";
 import {
   ENTRY_TYPE_LABELS,
@@ -31,6 +33,8 @@ export interface ClientOrderRow {
   orderCode: string;
   paymentCode: string;
   title: string;
+  publicSummary?: string;
+  privateInstructions?: string;
   categoryName: string;
   academicLevel: string;
   status: string;
@@ -82,6 +86,14 @@ export function ClientDashboardClient({
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [boostTarget, setBoostTarget] = useState<string | null>(null);
   const [boostAmount, setBoostAmount] = useState("100000");
+  const [editingOrder, setEditingOrder] = useState<{
+    orderCode: string;
+    title: string;
+    publicSummary: string;
+    privateInstructions: string;
+    deadlineAt: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [wdAmount, setWdAmount] = useState("100000");
   const [wdBankName, setWdBankName] = useState("Vietcombank");
   const [wdBankAcc, setWdBankAcc] = useState("");
@@ -197,6 +209,59 @@ export function ClientDashboardClient({
       await refreshData();
     } finally {
       setBusyCode(null);
+    }
+  }
+
+  function openEditModal(ord: ClientOrderRow) {
+    const dt = new Date(ord.deadlineAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const localDt = Number.isNaN(dt.getTime())
+      ? ""
+      : `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    setEditingOrder({
+      orderCode: ord.orderCode,
+      title: ord.title,
+      publicSummary: ord.publicSummary ?? "",
+      privateInstructions: ord.privateInstructions ?? "",
+      deadlineAt: localDt,
+    });
+    setFeedback(null);
+  }
+
+  async function handleSaveEditOrder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingOrder) return;
+    setFeedback(null);
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/orders/${editingOrder.orderCode}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editingOrder.title,
+          publicSummary: editingOrder.publicSummary,
+          privateInstructions: editingOrder.privateInstructions,
+          deadlineAt: editingOrder.deadlineAt
+            ? new Date(editingOrder.deadlineAt).toISOString()
+            : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Không thể cập nhật nội dung đề bài.",
+        });
+        return;
+      }
+      setEditingOrder(null);
+      setFeedback({
+        type: "ok",
+        text: `Đã cập nhật nội dung đề bài #${editingOrder.orderCode}.`,
+      });
+      await refreshData();
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -451,6 +516,16 @@ export function ClientDashboardClient({
                               </>
                             )}
 
+                            {canCancel && !ord.mentorAlias && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(ord)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#E5EEFD] active:scale-[0.98]"
+                              >
+                                <Pencil className="h-3 w-3" /> Sửa đề bài
+                              </button>
+                            )}
+
                             {canCancel && (
                               <button
                                 type="button"
@@ -527,6 +602,15 @@ export function ClientDashboardClient({
                           Phòng làm việc
                         </Link>
                       )}
+                      {canCancel && !ord.mentorAlias && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(ord)}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE5FA] bg-[#F3F7FE] px-3 py-2.5 font-semibold text-[#1D4ED8]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" /> Sửa đề
+                        </button>
+                      )}
                       {canCancel && (
                         <button
                           type="button"
@@ -545,6 +629,129 @@ export function ClientDashboardClient({
           </>
         )}
       </div>
+
+      {/* Edit Open Order Modal */}
+      {editingOrder && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-[#06162D]/60 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveEditOrder}
+            className="w-full max-w-xl space-y-4 rounded-[22px] border border-[#DCE5FA] bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#06162D]">
+                  Sửa nội dung đề bài #{editingOrder.orderCode}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Cập nhật yêu cầu trước khi có Cộng tác viên nhận làm.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                aria-label="Đóng"
+                className="cursor-pointer rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-[#06162D]">
+                  Tiêu đề bài cần hỗ trợ
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={240}
+                  value={editingOrder.title}
+                  onChange={(e) =>
+                    setEditingOrder((p) => (p ? { ...p, title: e.target.value } : p))
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#06162D]">
+                  Mô tả công khai trên bảng tin
+                </label>
+                <textarea
+                  required
+                  minLength={10}
+                  rows={2}
+                  value={editingOrder.publicSummary}
+                  onChange={(e) =>
+                    setEditingOrder((p) =>
+                      p ? { ...p, publicSummary: e.target.value } : p
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#06162D]">
+                  Yêu cầu chi tiết riêng tư
+                </label>
+                <textarea
+                  required
+                  minLength={10}
+                  rows={4}
+                  value={editingOrder.privateInstructions}
+                  onChange={(e) =>
+                    setEditingOrder((p) =>
+                      p ? { ...p, privateInstructions: e.target.value } : p
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#06162D]">
+                  Thời hạn cần nhận bài
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={editingOrder.deadlineAt}
+                  onChange={(e) =>
+                    setEditingOrder((p) =>
+                      p ? { ...p, deadlineAt: e.target.value } : p
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm text-[#06162D] focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="v4-btn-outline v4-btn-sm"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="v4-btn-solid v4-btn-sm disabled:opacity-50"
+              >
+                {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>{savingEdit ? "Đang lưu..." : "Lưu thay đổi"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Client Wallet Withdrawal Form */}
       <form

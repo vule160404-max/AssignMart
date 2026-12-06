@@ -288,13 +288,16 @@ function doPost(e) {
 }
 
 /**
- * Cài đặt Trigger tự động chạy mỗi 1 phút (Bấm Run 1 lần duy nhất).
+ * Cài đặt Trigger tự động:
+ *  - Quét email ngân hàng mỗi 1 phút (scanBankEmailsTrigger)
+ *  - Nhắc tiến độ 50%/80%, sắp tới hạn 6h qua Telegram & tự quyết toán quá 72h mỗi 30 phút (runThirtyMinuteAssignMartCron)
  */
 function installOneMinuteTrigger() {
   getOrCreateProcessedLabel();
   var existing = ScriptApp.getProjectTriggers();
   for (var i = 0; i < existing.length; i++) {
-    if (existing[i].getHandlerFunction() === "scanBankEmailsTrigger") {
+    var fn = existing[i].getHandlerFunction();
+    if (fn === "scanBankEmailsTrigger" || fn === "runThirtyMinuteAssignMartCron") {
       ScriptApp.deleteTrigger(existing[i]);
     }
   }
@@ -302,8 +305,47 @@ function installOneMinuteTrigger() {
     .timeBased()
     .everyMinutes(1)
     .create();
+  ScriptApp.newTrigger("runThirtyMinuteAssignMartCron")
+    .timeBased()
+    .everyMinutes(30)
+    .create();
 
-  Logger.log("[AssignMart GAS] Đã cài đặt Trigger quét email ngân hàng mỗi 1 phút.");
+  Logger.log("[AssignMart GAS] Đã cài đặt 2 Trigger: quét ngân hàng mỗi 1 phút & nhắc hạn Telegram mỗi 30 phút.");
+}
+
+/**
+ * Trigger chạy mỗi 30 phút: gọi /api/cron/reminders ký HMAC bằng WEBHOOK_SECRET.
+ */
+function runThirtyMinuteAssignMartCron() {
+  var ts = String(Math.floor(Date.now() / 1000));
+  var payloadJson = JSON.stringify({
+    action: "cron_sweep",
+    ts: Number(ts)
+  });
+  var tsSigHex = computeHmacHex(ts + "." + payloadJson, WEBHOOK_SECRET);
+  var bodySigHex = computeHmacHex(payloadJson, WEBHOOK_SECRET);
+
+  var url = ASSIGNMART_BASE_URL + "/api/cron/reminders";
+  var response = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      "X-SePay-Signature": "sha256=" + tsSigHex,
+      "X-SePay-Timestamp": ts,
+      "X-Signature": "sha256=" + bodySigHex
+    },
+    payload: payloadJson,
+    muteHttpExceptions: true
+  });
+
+  var statusCode = response.getResponseCode();
+  var rawText = response.getContentText() || "";
+  Logger.log("[AssignMart GAS] Cron 30m -> HTTP " + statusCode + ": " + rawText);
+  return {
+    ok: statusCode === 200,
+    statusCode: statusCode,
+    rawText: rawText
+  };
 }
 
 /**

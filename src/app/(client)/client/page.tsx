@@ -42,6 +42,8 @@ export default async function ClientDashboardPage() {
       orderCode: o.orderCode,
       paymentCode: o.paymentCode,
       title: o.title,
+      publicSummary: o.publicSummary,
+      privateInstructions: o.privateInstructions,
       categoryName: o.category.name,
       academicLevel: o.academicLevel,
       status: o.status,

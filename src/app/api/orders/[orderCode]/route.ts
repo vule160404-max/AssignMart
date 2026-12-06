@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import {
   getMaskedWorkspaceOrder,
   getPublicOrderByCode,
 } from "@/modules/orders/dto-mapper";
+import { updateOpenOrderByClient } from "@/modules/orders/order.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET(
@@ -100,6 +101,43 @@ export async function GET(
       mode: "public",
       order: publicOrder,
     });
+  } catch (err) {
+    return apiErrorResponse(err);
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ orderCode: string }> }
+) {
+  try {
+    const user = await requireRole(["CLIENT", "ADMIN"]);
+    const { orderCode } = await context.params;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { ok: false, error: "Dữ liệu cập nhật đề bài không hợp lệ." },
+        { status: 400 }
+      );
+    }
+
+    const updated = await updateOpenOrderByClient({
+      orderCode: orderCode.trim().toUpperCase(),
+      clientId: user.id,
+      title: typeof body.title === "string" ? body.title : undefined,
+      publicSummary:
+        typeof body.publicSummary === "string" ? body.publicSummary : undefined,
+      privateInstructions:
+        typeof body.privateInstructions === "string"
+          ? body.privateInstructions
+          : undefined,
+      academicLevel:
+        typeof body.academicLevel === "string" ? body.academicLevel : undefined,
+      deadlineAt:
+        typeof body.deadlineAt === "string" ? body.deadlineAt : undefined,
+    });
+
+    return NextResponse.json({ ok: true, order: updated });
   } catch (err) {
     return apiErrorResponse(err);
   }

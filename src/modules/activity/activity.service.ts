@@ -7,6 +7,7 @@ export type UserActivityActionType =
   | "TELEGRAM_LINKED"
   | "WALLET_DEPOSIT"
   | "ORDER_CREATED"
+  | "ORDER_UPDATED"
   | "ORDER_FUNDED"
   | "ORDER_APPROVED"
   | "ORDER_REJECTED"

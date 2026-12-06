@@ -24,13 +24,23 @@ export async function GET() {
       unmatchedPayments,
       pendingWithdrawals,
       recentNotifications,
+      recentMembers,
     ] = await Promise.all([
       getPlatformLedgerSummary(),
       prisma.order.findMany({
         where: { status: "FUNDED_PENDING_APPROVAL" },
         include: {
           category: true,
-          client: { select: { publicCode: true } },
+          client: { select: { publicCode: true, username: true } },
+          files: {
+            where: { fileStage: "PROMPT_ATTACHMENT" },
+            select: {
+              id: true,
+              sanitizedFilename: true,
+              byteSize: true,
+            },
+            orderBy: { createdAt: "asc" },
+          },
         },
         orderBy: { createdAt: "asc" },
       }),
@@ -38,7 +48,7 @@ export async function GET() {
         where: { status: "PUBLISHED_OPEN", mentorId: null },
         include: {
           category: true,
-          client: { select: { publicCode: true } },
+          client: { select: { publicCode: true, username: true } },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -55,8 +65,8 @@ export async function GET() {
         },
         include: {
           category: true,
-          client: { select: { publicCode: true } },
-          mentor: { select: { publicCode: true } },
+          client: { select: { publicCode: true, username: true } },
+          mentor: { select: { publicCode: true, username: true } },
         },
         orderBy: { deadlineAt: "asc" },
       }),
@@ -107,13 +117,35 @@ export async function GET() {
       prisma.withdrawalRequest.findMany({
         where: { status: "PENDING" },
         include: {
-          user: { select: { publicCode: true, role: true } },
+          user: {
+            select: {
+              publicCode: true,
+              role: true,
+              username: true,
+              mentorProfile: { select: { username: true } },
+            },
+          },
         },
         orderBy: { createdAt: "asc" },
       }),
       prisma.notificationLog.findMany({
         orderBy: { createdAt: "desc" },
         take: 30,
+      }),
+      prisma.user.findMany({
+        where: { role: { in: ["CLIENT", "MENTOR"] } },
+        select: {
+          id: true,
+          publicCode: true,
+          username: true,
+          role: true,
+          telegramChatId: true,
+          createdAt: true,
+          wallet: { select: { availableBalance: true } },
+          mentorProfile: { select: { username: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 200,
       }),
     ]);
 
@@ -145,9 +177,11 @@ export async function GET() {
         title: o.title,
         publicSummary: o.publicSummary,
         privateInstructions: o.privateInstructions,
+        promptFiles: o.files,
         categoryName: o.category.name,
         academicLevel: o.academicLevel,
         clientAlias: `Khách #${o.client.publicCode}`,
+        clientUsername: o.client.username ?? null,
         orderAmount: toSafeVndNumber(o.orderAmount),
         escrowLockedAmount: toSafeVndNumber(o.escrowLockedAmount),
         deadlineAt: o.deadlineAt.toISOString(),
@@ -161,6 +195,7 @@ export async function GET() {
         categoryName: o.category.name,
         academicLevel: o.academicLevel,
         clientAlias: `Khách #${o.client.publicCode}`,
+        clientUsername: o.client.username ?? null,
         orderAmount: toSafeVndNumber(o.orderAmount),
         mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
         deadlineAt: o.deadlineAt.toISOString(),
@@ -173,11 +208,13 @@ export async function GET() {
         status: o.status,
         categoryName: o.category.name,
         clientAlias: `Khách #${o.client.publicCode.replace(/^#+/, "")}`,
+        clientUsername: o.client.username ?? null,
         mentorAlias: o.fulfilledInHouse
           ? `Chuyên gia #${o.mentor?.publicCode?.replace(/^#+/, "").startsWith("M-") ? o.mentor.publicCode.replace(/^#+/, "") : "M-001"} • Ban Chuyên Môn`
           : o.mentor
             ? `Chuyên gia #${o.mentor.publicCode.replace(/^#+/, "")}`
             : null,
+        mentorUsername: o.mentor?.username ?? null,
         fulfilledInHouse: o.fulfilledInHouse,
         orderAmount: toSafeVndNumber(o.orderAmount),
         mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
@@ -190,7 +227,7 @@ export async function GET() {
       mentors: mentors.map((m) => ({
         userId: m.id,
         publicCode: m.publicCode,
-        username: m.mentorProfile?.username ?? null,
+        username: m.username ?? m.mentorProfile?.username ?? null,
         verificationStatus: m.mentorProfile?.verificationStatus ?? "PENDING",
         tier: m.mentorProfile?.tier ?? "TIER_1_NOVICE",
         degreeLevel: m.mentorProfile?.degreeLevel ?? "",
@@ -289,6 +326,7 @@ export async function GET() {
           userAlias: `#${w.user.publicCode.replace(/^#+/, "")} (${
             w.user.role === "MENTOR" ? "Chuyên gia" : "Khách"
           })`,
+          userUsername: w.user.username ?? w.user.mentorProfile?.username ?? null,
           amount: amountNum,
           bankCode: w.bankCode ?? null,
           bankBin: w.bankBin ?? null,
@@ -305,6 +343,15 @@ export async function GET() {
         };
       }),
       mentorsList: verifiedMentorsList,
+      memberDirectory: recentMembers.map((u) => ({
+        userId: u.id,
+        publicCode: u.publicCode.replace(/^#+/, ""),
+        username: u.username ?? u.mentorProfile?.username ?? null,
+        role: u.role,
+        availableBalance: toSafeVndNumber(u.wallet?.availableBalance ?? 0n),
+        telegramConnected: Boolean(u.telegramChatId),
+        createdAt: u.createdAt.toISOString(),
+      })),
       recentNotifications: recentNotifications.map((n) => ({
         ...n,
         createdAt: n.createdAt.toISOString(),

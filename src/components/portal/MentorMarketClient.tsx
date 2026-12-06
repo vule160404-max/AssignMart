@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck, Briefcase, AlertTriangle, Loader2 } from "lucide-react";
+import { Lock, ShieldCheck, Briefcase, AlertTriangle, Loader2, Paperclip, Download } from "lucide-react";
 import {
   ACADEMIC_LEVEL_LABELS,
   formatDateTimeVi,
@@ -18,6 +18,11 @@ export interface MarketOrderItem {
   title: string;
   publicSummary: string;
   privateInstructions: string | null;
+  promptFiles?: Array<{
+    id: string;
+    sanitizedFilename: string;
+    byteSize: number;
+  }>;
   categoryName: string;
   academicLevel: string;
   clientAlias: string;
@@ -200,9 +205,36 @@ export function MentorMarketClient({
                         Yêu cầu chi tiết (chỉ mở cho người đã duyệt bằng cấp)
                       </div>
                       {o.privateInstructions ? (
-                        <p className="mt-1 whitespace-pre-wrap text-xs text-slate-800 break-words [overflow-wrap:anywhere]">
-                          {o.privateInstructions}
-                        </p>
+                        <div className="mt-1 space-y-2">
+                          <p className="whitespace-pre-wrap text-xs text-slate-800 break-words [overflow-wrap:anywhere]">
+                            {o.privateInstructions}
+                          </p>
+                          {(o.promptFiles?.length ?? 0) > 0 && (
+                            <div className="border-t border-[#DCE5FA] pt-2">
+                              <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8]">
+                                <Paperclip className="h-3 w-3" />
+                                <span>Tệp đề bài đính kèm ({o.promptFiles!.length})</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {o.promptFiles!.map((f) => (
+                                  <a
+                                    key={f.id}
+                                    href={`/api/orders/${o.orderCode}/files/${f.id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-[#06162D] hover:border-[#2447E5] hover:text-[#2447E5]"
+                                  >
+                                    <Download className="h-3 w-3 shrink-0 text-[#2447E5]" />
+                                    <span className="max-w-[200px] truncate">{f.sanitizedFilename}</span>
+                                    <span className="text-[10px] text-slate-400">
+                                      ({Math.max(1, Math.round(f.byteSize / 1024))} KB)
+                                    </span>
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <p className="mt-1 text-xs italic text-slate-500">
                           Nội dung đang khóa — cần được duyệt bằng cấp để xem trước khi nhận bài.
