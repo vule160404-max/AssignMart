@@ -880,158 +880,168 @@ export async function claimOrderAsMentor(params: {
   const target = await findOrderByIdentifier(prisma, params);
 
   return withOrderClaimSerialization(target.id, async () => {
-    const txOut = await prisma.$transaction(async (tx) => {
-      const [order, mentor, client] = await Promise.all([
-        tx.order.findUniqueOrThrow({ where: { id: target.id } }),
-        tx.user.findUnique({
-          where: { id: params.mentorId },
-          include: { mentorProfile: true },
-        }),
-        tx.user.findUniqueOrThrow({
-          where: { id: target.clientId },
-          select: { publicCode: true, email: true, notifyEmail: true },
-        }),
-      ]);
+    // Perform read-only actor lookups & eligibility checks before opening the interactive transaction
+    // so remote Postgres round-trips never bloat the critical write lock window.
+    const [mentor, client] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: params.mentorId },
+        include: { mentorProfile: true },
+      }),
+      prisma.user.findUniqueOrThrow({
+        where: { id: target.clientId },
+        select: { publicCode: true, email: true, notifyEmail: true },
+      }),
+    ]);
 
-      if (!mentor || !mentor.mentorProfile) {
-        throw new OrderDomainError(
-          "Bạn cần hoàn tất đăng ký và được duyệt hồ sơ Cộng tác viên trước khi nhận đơn.",
-          403
+    if (!mentor || !mentor.mentorProfile) {
+      throw new OrderDomainError(
+        "Bạn cần hoàn tất đăng ký và được duyệt hồ sơ Cộng tác viên trước khi nhận đơn.",
+        403
+      );
+    }
+
+    if (mentor.status !== "ACTIVE") {
+      throw new OrderDomainError("Tài khoản Chuyên gia đang bị tạm khóa.", 403);
+    }
+
+    if (mentor.mentorProfile.verificationStatus !== "VERIFIED") {
+      throw new OrderDomainError(
+        "Chỉ Chuyên gia đã được xác thực bằng cấp (VERIFIED) mới được phép nhận đơn.",
+        403
+      );
+    }
+
+    if (target.clientId === mentor.id) {
+      throw new OrderDomainError("Không thể tự nhận đơn do chính mình đăng.", 400);
+    }
+
+    const requiredBond = calculateRequiredMentorBond(
+      target.orderAmount,
+      mentor.mentorProfile.tier,
+      mentor.mentorProfile.customBondBps
+    );
+    const feeBps = getTierFeeBps(
+      mentor.mentorProfile.tier,
+      mentor.mentorProfile.customFeeBps
+    );
+
+    const claimedAt = new Date();
+    const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
+      claimedAt,
+      target.deadlineAt
+    );
+
+    const bondLock = await prisma.$transaction(
+      async (tx) => {
+        // Race-safe atomic state transition (clearing any stale rescue fields)
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: target.id,
+            status: "PUBLISHED_OPEN",
+            mentorId: null,
+          },
+          data: {
+            status: "IN_PROGRESS",
+            mentorId: mentor.id,
+            fulfilledInHouse: false,
+            platformFeeBps: feeBps,
+            mentorBondAmount: requiredBond,
+            claimedAt,
+            heartbeat50DueAt,
+            heartbeat50DoneAt: null,
+            heartbeat50Note: null,
+            heartbeat80DueAt,
+            heartbeat80DoneAt: null,
+            heartbeat80Note: null,
+            deliveredAt: null,
+            deliveryNote: null,
+          },
+        });
+
+        if (claimed.count === 0) {
+          throw new OrderAlreadyClaimedError();
+        }
+
+        // Lock mentor security bond inside the exact same transaction (rolls back order claim on InsufficientBalanceError!)
+        return lockMentorBond(
+          {
+            mentorId: mentor.id,
+            orderId: target.id,
+            bondAmount: requiredBond,
+            referenceCode: target.orderCode,
+          },
+          tx
         );
-      }
+      },
+      { maxWait: 10_000, timeout: 25_000 }
+    );
 
-      if (mentor.status !== "ACTIVE") {
-        throw new OrderDomainError("Tài khoản Chuyên gia đang bị tạm khóa.", 403);
-      }
+    const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
+    const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
+    const clientAlias = `Khách hàng #${cleanClientCode}`;
+    const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
+      ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
+      : "";
+    const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
 
-      if (mentor.mentorProfile.verificationStatus !== "VERIFIED") {
-        throw new OrderDomainError(
-          "Chỉ Chuyên gia đã được xác thực bằng cấp (VERIFIED) mới được phép nhận đơn.",
-          403
-        );
-      }
-
-      if (order.clientId === mentor.id) {
-        throw new OrderDomainError("Không thể tự nhận đơn do chính mình đăng.", 400);
-      }
-
-      const requiredBond = calculateRequiredMentorBond(
-        order.orderAmount,
-        mentor.mentorProfile.tier,
-        mentor.mentorProfile.customBondBps
-      );
-      const feeBps = getTierFeeBps(
-        mentor.mentorProfile.tier,
-        mentor.mentorProfile.customFeeBps
-      );
-
-      const claimedAt = new Date();
-      const { heartbeat50DueAt, heartbeat80DueAt } = computeHeartbeatDeadlines(
-        claimedAt,
-        order.deadlineAt
-      );
-
-      // Race-safe atomic state transition (clearing any stale rescue fields)
-      const claimed = await tx.order.updateMany({
-        where: {
-          id: order.id,
-          status: "PUBLISHED_OPEN",
-          mentorId: null,
-        },
-        data: {
-          status: "IN_PROGRESS",
-          mentorId: mentor.id,
-          fulfilledInHouse: false,
-          platformFeeBps: feeBps,
-          mentorBondAmount: requiredBond,
-          claimedAt,
-          heartbeat50DueAt,
-          heartbeat50DoneAt: null,
-          heartbeat50Note: null,
-          heartbeat80DueAt,
-          heartbeat80DoneAt: null,
-          heartbeat80Note: null,
-          deliveredAt: null,
-          deliveryNote: null,
-        },
-      });
-
-      if (claimed.count === 0) {
-        throw new OrderAlreadyClaimedError();
-      }
-
-      // Lock mentor security bond inside the exact same transaction (rolls back order claim on InsufficientBalanceError!)
-      const bondLock = await lockMentorBond(
-        {
-          mentorId: mentor.id,
-          orderId: order.id,
-          bondAmount: requiredBond,
-          referenceCode: order.orderCode,
-        },
-        tx
-      );
-
-      const cleanClientCode = stripLeadingHashes(client.publicCode, "K-0000");
-      const cleanMentorCode = stripLeadingHashes(mentor.publicCode, "M-000");
-      const clientAlias = `Khách hàng #${cleanClientCode}`;
-      const badgeSuffix = mentor.mentorProfile.verifiedBadgeLabel
-        ? ` • ${mentor.mentorProfile.verifiedBadgeLabel}`
-        : "";
-      const mentorAlias = `Chuyên gia #${cleanMentorCode}${badgeSuffix}`;
-
-      const room = await tx.chatRoom.upsert({
-        where: { orderId: order.id },
+    // Provision workspace chat room + public event right after atomic commit so TX never times out
+    const [room] = await Promise.all([
+      prisma.chatRoom.upsert({
+        where: { orderId: target.id },
         update: {
           clientAlias,
           mentorAlias,
           isLocked: false,
         },
         create: {
-          orderId: order.id,
+          orderId: target.id,
           clientAlias,
           mentorAlias,
           isLocked: false,
         },
-      });
+      }),
+      prisma.publicActivityEvent
+        .create({
+          data: {
+            eventType: "BOND_LOCKED",
+            orderCode: target.orderCode,
+            amountVnd: requiredBond,
+            maskedMessage: `Đơn #${target.orderCode} đã có Chuyên gia #${cleanMentorCode} nhận làm và đặt cọc ${formatVnd(requiredBond)} cam kết đúng hẹn`,
+          },
+        })
+        .catch(() => undefined),
+    ]);
 
-      await tx.chatMessage.create({
+    await prisma.chatMessage
+      .create({
         data: {
           roomId: room.id,
           senderId: mentor.id,
           senderRole: "ADMIN_SYSTEM",
           content: `Phòng trao đổi kín đã mở: ${clientAlias} (sàn đã giữ đủ 100% tiền) & ${mentorAlias} (đã đặt cọc cam kết đúng hẹn ${formatVnd(requiredBond)}). Hai bên trao đổi ẩn danh an toàn tại đây.`,
         },
-      });
+      })
+      .catch(() => undefined);
 
-      await tx.publicActivityEvent.create({
-        data: {
-          eventType: "BOND_LOCKED",
-          orderCode: order.orderCode,
-          amountVnd: requiredBond,
-          maskedMessage: `Đơn #${order.orderCode} đã có Chuyên gia #${cleanMentorCode} nhận làm và đặt cọc ${formatVnd(requiredBond)} cam kết đúng hẹn`,
-        },
-      });
-
-      return {
-        orderId: order.id,
-        orderCode: order.orderCode,
-        orderTitle: order.title,
-        orderAmount: order.orderAmount,
-        deadlineAt: order.deadlineAt,
-        clientId: order.clientId,
-        clientEmail: client.email,
-        clientNotifyEmail: client.notifyEmail,
-        mentorId: mentor.id,
-        mentorEmail: mentor.email,
-        mentorNotifyEmail: mentor.notifyEmail,
-        mentorAlias,
-        status: "IN_PROGRESS",
-        mentorBondLocked: bondLock.lockedBond,
-        platformFeeBps: feeBps,
-        heartbeat50DueAt: heartbeat50DueAt.toISOString(),
-        heartbeat80DueAt: heartbeat80DueAt.toISOString(),
-      };
-    });
+    const txOut = {
+      orderId: target.id,
+      orderCode: target.orderCode,
+      orderTitle: target.title,
+      orderAmount: target.orderAmount,
+      deadlineAt: target.deadlineAt,
+      clientId: target.clientId,
+      clientEmail: client.email,
+      clientNotifyEmail: client.notifyEmail,
+      mentorId: mentor.id,
+      mentorEmail: mentor.email,
+      mentorNotifyEmail: mentor.notifyEmail,
+      mentorAlias,
+      status: "IN_PROGRESS",
+      mentorBondLocked: bondLock.lockedBond,
+      platformFeeBps: feeBps,
+      heartbeat50DueAt: heartbeat50DueAt.toISOString(),
+      heartbeat80DueAt: heartbeat80DueAt.toISOString(),
+    };
 
     const isVirtualSeedClient = isVirtualSeedEmail(txOut.clientEmail);
     try {

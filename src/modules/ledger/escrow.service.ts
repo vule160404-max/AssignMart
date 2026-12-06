@@ -331,17 +331,18 @@ export async function lockMentorBond(
       );
     }
 
-    const updatedWallet = await db.wallet.findUniqueOrThrow({
-      where: { id: wallet.id },
-    });
-
-    const order = await db.order.update({
-      where: { id: params.orderId },
-      data: {
-        mentorBondAmount: bondBig,
-        mentorBondLocked: true,
-      },
-    });
+    const [updatedWallet, order] = await Promise.all([
+      db.wallet.findUniqueOrThrow({
+        where: { id: wallet.id },
+      }),
+      db.order.update({
+        where: { id: params.orderId },
+        data: {
+          mentorBondAmount: bondBig,
+          mentorBondLocked: true,
+        },
+      }),
+    ]);
 
     await db.ledgerEntry.create({
       data: {

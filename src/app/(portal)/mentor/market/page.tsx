@@ -15,8 +15,15 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function MentorMarketPage() {
-  const user = await getCurrentUser();
+export default async function MentorMarketPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string }>;
+}) {
+  const [user, sp] = await Promise.all([
+    getCurrentUser(),
+    searchParams ? searchParams : Promise.resolve({} as { q?: string }),
+  ]);
   if (!user) redirect("/login?redirect=/mentor/market");
 
   const isVerified =
@@ -60,8 +67,9 @@ export default async function MentorMarketPage() {
       privateInstructions: isVerified ? displayPrivateInstructions : null,
       promptFilesCount: o.files.length,
       categoryName: o.category.name,
+      categorySlug: o.category.slug,
       academicLevel: o.academicLevel,
-      clientAlias: `Khách hàng #${o.client.publicCode}`,
+      clientAlias: `Khách #${o.client.publicCode.replace(/^#+/, "")}`,
       orderAmount: amount,
       feeBps,
       platformFeeAmount: feeAmount,
@@ -70,6 +78,7 @@ export default async function MentorMarketPage() {
         calculateRequiredMentorBond(o.orderAmount, tier)
       ),
       deadlineAt: o.deadlineAt.toISOString(),
+      createdAt: o.createdAt.toISOString(),
       isOwnOrder: o.clientId === user.id,
     };
   });
@@ -80,6 +89,7 @@ export default async function MentorMarketPage() {
       tier={tier}
       walletAvailable={user.availableBalance}
       initialOrders={marketOrders}
+      initialQuery={typeof sp?.q === "string" ? sp.q.trim() : ""}
     />
   );
 }

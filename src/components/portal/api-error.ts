@@ -69,7 +69,24 @@ export function apiErrorResponse(err: unknown) {
   }
 
   console.error("[AssignMart API Error]", err);
-  const message =
-    err instanceof Error ? err.message : "Đã xảy ra lỗi hệ thống nội bộ.";
+  const rawMessage = err instanceof Error ? err.message : "";
+  const isPrismaInternal =
+    rawMessage.includes("Invalid `prisma.") ||
+    rawMessage.includes("Transaction API error") ||
+    rawMessage.includes("Transaction already closed") ||
+    rawMessage.includes("PrismaClient");
+
+  if (isPrismaInternal) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Hệ thống cơ sở dữ liệu đang bận xử lý giao dịch. Vui lòng thử bấm lại sau vài giây.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const message = rawMessage || "Đã xảy ra lỗi hệ thống nội bộ.";
   return NextResponse.json({ ok: false, error: message }, { status: 500 });
 }

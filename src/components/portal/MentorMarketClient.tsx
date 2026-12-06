@@ -1,17 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ShieldCheck, AlertTriangle, Loader2, Paperclip, QrCode } from "lucide-react";
+import {
+  AlertTriangle,
+  Loader2,
+  Lock,
+  QrCode,
+  ShieldCheck,
+} from "lucide-react";
 import {
   ACADEMIC_LEVEL_LABELS,
-  formatDateTimeVi,
+  formatShortDeadlineVi,
   formatVndClient,
   TIER_LABELS,
 } from "./formatters";
 import { PortalPage } from "./PortalHero";
 import { openSettingsModal } from "./PageTransitionShell";
+import {
+  UnifiedBoardFilterBar,
+  UnifiedOrderBoardCard,
+} from "./UnifiedOrderBoardCard";
 
 export interface MarketOrderItem {
   id: string;
@@ -21,6 +31,7 @@ export interface MarketOrderItem {
   privateInstructions: string | null;
   promptFilesCount?: number;
   categoryName: string;
+  categorySlug?: string;
   academicLevel: string;
   clientAlias: string;
   orderAmount: number;
@@ -29,23 +40,73 @@ export interface MarketOrderItem {
   estimatedNetPayout: number;
   requiredMentorBond: number;
   deadlineAt: string;
+  createdAt?: string;
   isOwnOrder: boolean;
 }
+
+type MarketGroupKey = "all" | "econ" | "tech" | "lang" | "other";
+
+function resolveMarketGroup(
+  slug?: string,
+  categoryName?: string
+): Exclude<MarketGroupKey, "all"> {
+  const hay = `${slug ?? ""} ${categoryName ?? ""}`.toLowerCase();
+  if (
+    hay.includes("thong-ke") ||
+    hay.includes("cntt") ||
+    hay.includes("ky-thuat") ||
+    hay.includes("spss") ||
+    hay.includes("stata") ||
+    hay.includes("python") ||
+    hay.includes("matlab")
+  ) {
+    return "tech";
+  }
+  if (
+    hay.includes("kinh-te") ||
+    hay.includes("tai-chinh") ||
+    hay.includes("quan-tri") ||
+    hay.includes("ke-toan")
+  ) {
+    return "econ";
+  }
+  if (
+    hay.includes("ngon-ngu") ||
+    hay.includes("de-cuong") ||
+    hay.includes("nckh") ||
+    hay.includes("dich-thuat")
+  ) {
+    return "lang";
+  }
+  return "other";
+}
+
+const MARKET_GROUPS: Array<{ id: MarketGroupKey; label: string }> = [
+  { id: "all", label: "Tất cả chuyên ngành" },
+  { id: "econ", label: "Kinh tế, Tài chính & Quản trị" },
+  { id: "tech", label: "SPSS, Stata, Python & Kỹ thuật" },
+  { id: "lang", label: "Ngôn ngữ, Essay & NCKH" },
+  { id: "other", label: "Môn học khác" },
+];
 
 export function MentorMarketClient({
   isVerified,
   tier,
   walletAvailable,
   initialOrders,
+  initialQuery = "",
 }: {
   isVerified: boolean;
   tier: string;
   walletAvailable: number;
   initialOrders: MarketOrderItem[];
+  initialQuery?: string;
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState(initialOrders);
   const [liveWalletBalance, setLiveWalletBalance] = useState(walletAvailable);
+  const [group, setGroup] = useState<MarketGroupKey>("all");
+  const [query, setQuery] = useState(initialQuery);
   const [claimingCode, setClaimingCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +129,36 @@ export function MentorMarketClient({
     return () =>
       window.removeEventListener("uniescrow:wallet-sync", syncBalance);
   }, []);
+
+  const groupItems = useMemo(() => {
+    return MARKET_GROUPS.map((g) => ({
+      id: g.id,
+      label: g.label,
+      count:
+        g.id === "all"
+          ? orders.length
+          : orders.filter(
+              (o) => resolveMarketGroup(o.categorySlug, o.categoryName) === g.id
+            ).length,
+    })).filter((g) => g.id === "all" || g.count > 0);
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/^#/, "");
+    return orders.filter((o) => {
+      if (
+        group !== "all" &&
+        resolveMarketGroup(o.categorySlug, o.categoryName) !== group
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${o.orderCode} ${o.title} ${o.publicSummary} ${o.categoryName} ${o.clientAlias}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, group, query]);
 
   async function handleClaim(orderCode: string) {
     setError(null);
@@ -97,23 +188,25 @@ export function MentorMarketClient({
     }
   }
 
+  const normalizedInitial = initialQuery.trim().replace(/^#/, "").toUpperCase();
+
   return (
     <PortalPage
       hero={{
         crumbs: [
           { label: "Khu người nhận bài", href: "/mentor" },
-          { label: "Bài đang mở nhận" },
+          { label: "Sảnh nhận bài CTV" },
         ],
-        eyebrow: `${TIER_LABELS[tier] ?? tier} · ${orders.length} bài sẵn sàng`,
+        eyebrow: `${TIER_LABELS[tier] ?? tier} · ${orders.length} đơn đang mở nhận`,
         title: "Sảnh nhận bài",
-        accent: "đã có tiền giữ hộ sẵn.",
+        accent: "gọn rõ & khóa cọc từ ví.",
         description:
-          "100% tiền của khách đã được sàn giữ hộ. Đặt cọc cam kết đúng hẹn để nhận bài và mở phòng trao đổi kín ngay.",
+          "100% ngân sách khách đã giữ hộ sẵn tại sàn. Chọn đơn phù hợp chuyên môn, khóa cọc trực tiếp từ số dư Ví và mở phòng làm việc kín ngay.",
         actions: (
-          <div className="subpage-card subpage-card-featured min-w-[220px] text-right space-y-2">
+          <div className="subpage-card subpage-card-featured min-w-[210px] space-y-2 text-right">
             <div>
               <div className="text-[11px] font-semibold text-slate-500">
-                Tiền trong ví dùng được
+                Số dư ví khả dụng
               </div>
               <div className="font-mono text-xl font-extrabold tabular-nums text-emerald-700">
                 {formatVndClient(liveWalletBalance)}
@@ -131,18 +224,17 @@ export function MentorMarketClient({
         ),
       }}
     >
-
       {!isVerified && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-xs text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
-              Tài khoản khách đang khóa thao tác nhận đơn: Yêu cầu đăng ký &amp; được duyệt Cộng tác viên để xem chi tiết và nhận đơn.
+              Tài khoản khách đang khóa thao tác nhận đơn: Yêu cầu đăng ký &amp; được xét duyệt Cộng tác viên để xem chi tiết và nhận đơn.
             </span>
           </div>
           <Link
             href="/mentor/kyc"
-            className="shrink-0 rounded-xl bg-amber-700 px-3.5 py-2 font-bold text-white hover:bg-amber-800"
+            className="shrink-0 rounded-xl bg-amber-700 px-3.5 py-1.5 font-bold text-white hover:bg-amber-800"
           >
             Đăng ký CTV để nhận đơn
           </Link>
@@ -155,183 +247,120 @@ export function MentorMarketClient({
         </div>
       )}
 
-      {orders.length === 0 ? (
-        <div className="subpage-card p-10 text-center text-sm text-slate-500">
-          Hiện chưa có bài nào đang mở nhận làm. Vui lòng quay lại sau nhé!
+      {/* Unified Compact Filter Bar */}
+      <UnifiedBoardFilterBar
+        query={query}
+        onQueryChange={setQuery}
+        groups={groupItems}
+        activeGroup={group}
+        onGroupChange={setGroup}
+        shownCount={filteredOrders.length}
+        totalCount={orders.length}
+        hasActiveFilters={group !== "all" || query !== ""}
+        onReset={() => {
+          setGroup("all");
+          setQuery("");
+        }}
+      />
+
+      {/* Unified Compact 3-Column Order Grid */}
+      {filteredOrders.length === 0 ? (
+        <div className="rounded-2xl border border-[#DCE5FA] bg-white p-10 text-center text-sm text-slate-500">
+          {orders.length === 0
+            ? "Hiện chưa có bài nào đang mở nhận làm. Vui lòng quay lại sau nhé!"
+            : "Không tìm thấy đơn nào khớp bộ lọc hiện tại."}
         </div>
       ) : (
-        <div className="space-y-5">
-          {orders.map((o) => {
+        <div
+          key={group}
+          className="animate-panel-swap grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3"
+        >
+          {filteredOrders.map((o) => {
             const hasEnoughBalance = liveWalletBalance >= o.requiredMentorBond;
             const bondShortfall = Math.max(
               0,
               o.requiredMentorBond - liveWalletBalance
             );
+            const isHighlighted =
+              Boolean(normalizedInitial) &&
+              o.orderCode.toUpperCase() === normalizedInitial;
+
             return (
-              <div
+              <UnifiedOrderBoardCard
                 key={o.id}
-                className="v4-double-bezel-window transition-[border-color,box-shadow] duration-200 hover:border-[#2447E5]/40"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-[#2447E5]">
-                        #{o.orderCode}
+                financialMode="mentor"
+                highlighted={isHighlighted}
+                item={{
+                  id: o.id,
+                  orderCode: o.orderCode,
+                  categoryLabel: o.categoryName,
+                  levelLabel:
+                    ACADEMIC_LEVEL_LABELS[o.academicLevel] ?? o.academicLevel,
+                  boardStatus: "open",
+                  statusLabel: "Đang mở nhận",
+                  title: o.title,
+                  summary: o.publicSummary,
+                  authorLabel: o.clientAlias,
+                  dueLabel: `Hạn ${formatShortDeadlineVi(o.deadlineAt)}`,
+                  promptFilesCount: o.promptFilesCount,
+                  privateInstructions: o.privateInstructions,
+                  showPrivateSection: true,
+                  orderAmount: o.orderAmount,
+                  mentorBondAmount: o.requiredMentorBond,
+                  estimatedNetPayout: o.estimatedNetPayout,
+                  feeBps: o.feeBps,
+                }}
+                footer={
+                  !isVerified ? (
+                    <Link
+                      href="/mentor/kyc"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>Đăng ký CTV để mở khóa nhận đơn</span>
+                    </Link>
+                  ) : o.isOwnOrder ? (
+                    <span className="inline-flex w-full items-center justify-center rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-500">
+                      Đơn do chính bạn đăng
+                    </span>
+                  ) : !hasEnoughBalance ? (
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-900">
+                        Ví thiếu{" "}
+                        <span className="font-mono">
+                          {formatVndClient(bondShortfall)}
+                        </span>
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        <Lock className="h-3 w-3" /> Sàn đã giữ đủ tiền
-                      </span>
-                      <span className="rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                        {o.categoryName} •{" "}
-                        {ACADEMIC_LEVEL_LABELS[o.academicLevel] ?? o.academicLevel}
-                      </span>
-                    </div>
-                    <h2 className="mt-2 text-lg font-extrabold text-[#06162D] break-words [overflow-wrap:anywhere]">
-                      {o.title}
-                    </h2>
-                    <div className="mt-1 text-xs text-slate-500">
-                      {o.clientAlias} • Hạn giao bài:{" "}
-                      <span className="font-mono font-semibold text-slate-700 tabular-nums">
-                        {formatDateTimeVi(o.deadlineAt)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Acquire-style 3-Metric Divider Row */}
-                <div className="my-4 grid grid-cols-1 gap-3 border-y border-slate-100 py-3.5 text-xs tabular-nums sm:grid-cols-3">
-                  <div>
-                    <div className="text-[11px] font-medium text-slate-500">
-                      Khách trả
-                    </div>
-                    <div className="mt-0.5 font-mono text-base font-bold text-[#06162D]">
-                      {formatVndClient(o.orderAmount)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-medium text-slate-500">
-                      Tiền bạn thực nhận (sau phí sàn {o.feeBps / 100}%)
-                    </div>
-                    <div className="mt-0.5 font-mono text-base font-extrabold text-emerald-700">
-                      {formatVndClient(o.estimatedNetPayout)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-medium text-slate-500">
-                      Tiền cọc cam kết đúng hẹn (hoàn 100% khi xong)
-                    </div>
-                    <div className="mt-0.5 font-mono text-base font-bold text-amber-800">
-                      {formatVndClient(o.requiredMentorBond)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="space-y-2.5 text-xs lg:col-span-8">
-                    <div>
-                      <span className="font-bold text-slate-800">Mô tả ngắn: </span>
-                      <span className="text-slate-600">{o.publicSummary}</span>
-                    </div>
-                    <div className="rounded-xl bg-[#F3F7FE] p-3.5">
-                      <div className="text-[11px] font-bold text-slate-700">
-                        Yêu cầu chi tiết (chỉ mở cho người đã duyệt bằng cấp)
-                      </div>
-                      {o.privateInstructions ? (
-                        <div className="mt-1 space-y-2">
-                          <p className="whitespace-pre-wrap text-xs text-slate-800 break-words [overflow-wrap:anywhere]">
-                            {o.privateInstructions}
-                          </p>
-                          {(o.promptFilesCount ?? 0) > 0 && (
-                            <div className="flex items-center gap-2 rounded-lg border border-[#DCE5FA] bg-white px-3 py-2 text-[11px] font-semibold text-[#0B2559]">
-                              <Lock className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" />
-                              <Paperclip className="h-3 w-3 shrink-0 text-slate-400" />
-                              <span>
-                                Khách có đính kèm <strong>{o.promptFilesCount} tệp tài liệu</strong> — bảo mật riêng tư, tự động mở khóa trong phòng làm việc ngay khi bạn đặt cọc nhận đơn.
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="mt-1 text-xs italic text-slate-500">
-                          Nội dung đang khóa — cần được duyệt bằng cấp để xem trước khi nhận bài.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col justify-end gap-2 lg:col-span-4">
-                    {!hasEnoughBalance && isVerified && !o.isOwnOrder ? (
-                      <>
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-950">
-                          <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                            <span>Số dư ví không đủ — Vui lòng nạp thêm</span>
-                          </div>
-                          <p className="mt-0.5 text-amber-900">
-                            Cần cọc{" "}
-                            <strong className="font-mono">
-                              {formatVndClient(o.requiredMentorBond)}
-                            </strong>{" "}
-                            từ ví (còn thiếu{" "}
-                            <strong className="font-mono">
-                              {formatVndClient(bondShortfall)}
-                            </strong>
-                            ).
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openSettingsModal("topup")}
-                          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-600 bg-amber-600 px-4 py-3 text-xs font-extrabold text-white shadow-[0_3px_0_#B45309] transition-transform duration-150 hover:bg-amber-700 hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
-                        >
-                          <QrCode className="h-4 w-4" />
-                          Nạp tiền vào ví ngay
-                        </button>
-                      </>
-                    ) : (
                       <button
                         type="button"
-                        disabled={
-                          !isVerified ||
-                          !hasEnoughBalance ||
-                          o.isOwnOrder ||
-                          claimingCode === o.orderCode
-                        }
-                        onClick={() => handleClaim(o.orderCode)}
-                        className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs font-extrabold transition-transform duration-150 ${
-                          !isVerified
-                            ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-500 shadow-none"
-                            : "cursor-pointer border border-[#2447E5] bg-[#2447E5] text-white shadow-[0_3px_0_#1532B5] hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
-                        }`}
+                        onClick={() => openSettingsModal("topup")}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-[11.5px] font-extrabold text-white shadow-[0_2px_0_#B45309] transition-colors hover:bg-amber-700"
                       >
-                        {!isVerified ? (
-                          <Lock className="h-4 w-4" />
-                        ) : claimingCode === o.orderCode ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <ShieldCheck className="h-4 w-4" />
-                        )}
-                        {!isVerified
-                          ? "Khóa nhận đơn — Cần đăng ký CTV"
-                          : o.isOwnOrder
-                            ? "Đơn do chính bạn đăng"
-                            : claimingCode === o.orderCode
-                              ? "Đang đặt cọc từ ví & mở phòng..."
-                              : "Khóa cọc từ ví & Nhận đơn"}
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Nạp ví ngay</span>
                       </button>
-                    )}
-
-                    {!isVerified && (
-                      <Link
-                        href="/mentor/kyc"
-                        className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-[#1D4ED8] underline hover:text-[#1532B5]"
-                      >
-                        <Lock className="h-3 w-3" /> Đăng ký Cộng tác viên để mở khóa nhận đơn →
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={claimingCode === o.orderCode}
+                      onClick={() => handleClaim(o.orderCode)}
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#2447E5] bg-[#2447E5] px-3.5 py-2 text-xs font-extrabold text-white shadow-[0_2px_0_#1532B5] transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {claimingCode === o.orderCode ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {claimingCode === o.orderCode
+                          ? "Đang khóa cọc & mở phòng..."
+                          : "Khóa cọc từ ví & Nhận đơn"}
+                      </span>
+                    </button>
+                  )
+                }
+              />
             );
           })}
         </div>
