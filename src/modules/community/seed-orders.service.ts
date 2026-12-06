@@ -16,8 +16,35 @@ import {
   resolveClientTierBySpend,
   type TierLevelNumber,
 } from "@/lib/member-tiers";
+import { ensureWallet } from "@/modules/ledger/escrow.service";
+import { recordUserActivity } from "@/modules/activity/activity.service";
 
 export const COMMUNITY_SEED_EMAIL_SUFFIX = "@community.assignmart.internal";
+
+export const DEFAULT_VIRTUAL_SEED_INSTRUCTIONS =
+  "Yêu cầu chi tiết bám sát mô tả đề bài phía trên. Cố vấn nhận đơn có thể trao đổi thêm về bố cục, dữ liệu và tiêu chí trình bày trực tiếp trong phòng làm việc.";
+
+export function isVirtualSeedEmail(email?: string | null): boolean {
+  return Boolean(email && email.endsWith(COMMUNITY_SEED_EMAIL_SUFFIX));
+}
+
+export function sanitizeSeedPrivateInstructionsForMentor(
+  privateInstructions: string | null | undefined,
+  publicSummary?: string | null
+): string {
+  const raw = (privateInstructions ?? "").trim();
+  if (
+    !raw ||
+    raw.includes("Đơn trưng bày cộng đồng") ||
+    raw.includes("SEED_META:")
+  ) {
+    const summaryHint = (publicSummary ?? "").trim();
+    return summaryHint
+      ? `${DEFAULT_VIRTUAL_SEED_INSTRUCTIONS}\n\nTóm tắt trọng tâm: ${summaryHint}`
+      : DEFAULT_VIRTUAL_SEED_INSTRUCTIONS;
+  }
+  return raw;
+}
 
 export type ShowcaseGroupKey = "slide" | "econ" | "tech" | "lang";
 
@@ -526,6 +553,7 @@ export async function createSeedCommunityOrder(params: {
   publicSummary: string;
   orderAmount: number;
   status?:
+    | "FUNDED_PENDING_APPROVAL"
     | "PUBLISHED_OPEN"
     | "IN_PROGRESS"
     | "DELIVERED_AWAITING_CLIENT"
@@ -588,12 +616,13 @@ export async function createSeedCommunityOrder(params: {
   );
   const deadlineAt = new Date(createdAt.getTime() + deadlineHours * 3600 * 1000);
 
-  const simulatedMentorCode =
-    status === "PUBLISHED_OPEN"
-      ? null
-      : SIMULATED_MENTOR_CODES[
-          crypto.randomInt(0, SIMULATED_MENTOR_CODES.length)
-        ];
+  const isUnclaimedStage =
+    status === "PUBLISHED_OPEN" || status === "FUNDED_PENDING_APPROVAL";
+  const simulatedMentorCode = isUnclaimedStage
+    ? null
+    : SIMULATED_MENTOR_CODES[
+        crypto.randomInt(0, SIMULATED_MENTOR_CODES.length)
+      ];
 
   const passwordHash = await getSeedAccountPasswordHash();
 
@@ -657,21 +686,19 @@ export async function createSeedCommunityOrder(params: {
         academicLevel: params.academicLevel || "UNDERGRAD",
         title: cleanTitle,
         publicSummary: cleanSummary,
-        privateInstructions:
-          "Đơn trưng bày cộng đồng trên Sảnh đơn (tự động bảo vệ quyền riêng tư).",
+        privateInstructions: `${DEFAULT_VIRTUAL_SEED_INSTRUCTIONS}\n\nĐầu ra mong muốn: ${metaJson.deliverables?.join(", ") || "Tài liệu hướng dẫn hoàn chỉnh"}.`,
         orderAmount: BigInt(safeAmount),
         escrowLockedAmount: 0n, // Keeps real platform accounting ledger 100% untouched
         platformFeeBps: 2000,
         mentorBondAmount: BigInt(Math.round(safeAmount * 0.15)),
-        mentorBondLocked: status !== "PUBLISHED_OPEN",
+        mentorBondLocked: !isUnclaimedStage,
         status,
         approvalNote: encodeSeedMeta(metaJson),
         viewsCount: crypto.randomInt(9, 64),
         deadlineAt,
-        claimedAt:
-          status !== "PUBLISHED_OPEN"
-            ? new Date(createdAt.getTime() + 25 * 60 * 1000)
-            : null,
+        claimedAt: !isUnclaimedStage
+          ? new Date(createdAt.getTime() + 25 * 60 * 1000)
+          : null,
         deliveredAt:
           status === "DELIVERED_AWAITING_CLIENT" || status === "SETTLED"
             ? new Date(Date.now() - crypto.randomInt(20, 180) * 60 * 1000)
@@ -961,4 +988,160 @@ export async function listCommunityBoardOrders(
       isSeedShowcase,
     };
   });
+}
+
+/**
+ * Safely cancels or re-opens a virtual (seed) order that was claimed by a real Contributor (CTV),
+ * refunding 100% of the CTV's locked commitment bond back to their available balance with an
+ * immutable LedgerEntry so anti-cheat reconciliation stays 100% exact.
+ */
+export async function releaseVirtualSeedOrderClaim(params: {
+  orderCode: string;
+  adminId: string;
+  reopen?: boolean;
+  note?: string;
+}) {
+  const cleanCode = params.orderCode.trim().toUpperCase();
+  const reasonNote =
+    params.note?.trim() ||
+    "Đơn hàng đã được quản trị viên đóng và hoàn trả 100% tiền cọc cam kết về ví Cộng tác viên.";
+
+  const txOut = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { orderCode: cleanCode },
+      include: {
+        client: { select: { id: true, email: true } },
+      },
+    });
+
+    if (!order) {
+      throw new Error(`Không tìm thấy đơn #${cleanCode}.`);
+    }
+    if (!isVirtualSeedEmail(order.client.email)) {
+      throw new Error(
+        "Thao tác này chỉ áp dụng cho ĐƠN ẢO (Seed cộng đồng), không dùng cho đơn khách thật."
+      );
+    }
+
+    let refundedBondVnd = 0;
+    const previousMentorId = order.mentorId;
+
+    if (
+      previousMentorId &&
+      order.mentorBondLocked &&
+      order.mentorBondAmount > 0n
+    ) {
+      const mentorWallet = await ensureWallet(tx, previousMentorId);
+      const bond = order.mentorBondAmount;
+      const safeLockedDecrement =
+        mentorWallet.lockedMentorBond >= bond
+          ? bond
+          : mentorWallet.lockedMentorBond;
+
+      const updatedWallet = await tx.wallet.update({
+        where: { id: mentorWallet.id },
+        data: {
+          lockedMentorBond: { decrement: safeLockedDecrement },
+          availableBalance: { increment: bond },
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          walletId: mentorWallet.id,
+          orderId: order.id,
+          entryType: "RELEASE_MENTOR_BOND",
+          bucket: "AVAILABLE",
+          direction: "CREDIT",
+          amount: bond,
+          balanceAfter: updatedWallet.availableBalance,
+          referenceCode: order.orderCode,
+          note: `Hoàn 100% cọc cam kết do hủy nhận đơn #${order.orderCode}`,
+        },
+      });
+
+      refundedBondVnd = toSafeVndNumber(bond);
+    }
+
+    await tx.dispute.updateMany({
+      where: {
+        orderId: order.id,
+        status: "OPEN",
+      },
+      data: {
+        status: "RESOLVED_REFUND_CLIENT",
+        resolutionNote: reasonNote,
+        clientRefundAmount: 0n,
+        mentorPayoutAmount: 0n,
+        bondSlashed: false,
+        resolvedBy: params.adminId,
+        resolvedAt: new Date(),
+      },
+    });
+
+    const nextStatus = params.reopen ? "PUBLISHED_OPEN" : "CANCELLED_REFUNDED";
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: nextStatus,
+        mentorId: null,
+        fulfilledInHouse: false,
+        mentorBondLocked: false,
+        claimedAt: null,
+        heartbeat50DueAt: null,
+        heartbeat50DoneAt: null,
+        heartbeat50Note: null,
+        heartbeat80DueAt: null,
+        heartbeat80DoneAt: null,
+        heartbeat80Note: null,
+        deliveredAt: null,
+        deliveryNote: null,
+      },
+    });
+
+    const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
+    if (room) {
+      await tx.chatMessage.create({
+        data: {
+          roomId: room.id,
+          senderId: params.adminId,
+          senderRole: "ADMIN_SYSTEM",
+          content: `[THÔNG BÁO TỪ SÀN] ${reasonNote}${
+            refundedBondVnd > 0
+              ? ` Khoản cọc ${refundedBondVnd.toLocaleString("vi-VN")} đ đã được hoàn nguyên 100% vào ví khả dụng.`
+              : ""
+          }`,
+        },
+      });
+    }
+
+    return {
+      orderId: order.id,
+      orderCode: order.orderCode,
+      title: order.title,
+      status: nextStatus,
+      previousMentorId,
+      refundedBondVnd,
+    };
+  });
+
+  if (txOut.previousMentorId) {
+    try {
+      await recordUserActivity({
+        userId: txOut.previousMentorId,
+        actorRole: "MENTOR",
+        actionType: "ORDER_CANCELLED",
+        title: `Hoàn 100% tiền cọc đơn #${txOut.orderCode}`,
+        detail: `${txOut.title} — ${reasonNote}`,
+        amountVnd: txOut.refundedBondVnd,
+        relatedOrderId: txOut.orderId,
+        relatedOrderCode: txOut.orderCode,
+      });
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return txOut;
 }

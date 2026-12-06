@@ -6,6 +6,7 @@ import {
   Loader2,
   PlusCircle,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Trash2,
   UserCheck,
@@ -26,6 +27,10 @@ interface SeedOrderItem {
   publicCode: string;
   username: string | null;
   clientTierLevel: 1 | 2 | 3;
+  claimedByRealMentor?: boolean;
+  claimedMentorAlias?: string | null;
+  mentorBondAmount?: number;
+  mentorBondLocked?: boolean;
   createdAt: string;
 }
 
@@ -53,7 +58,11 @@ export function SeedCommunityStudioPanel() {
   const [academicLevel, setAcademicLevel] = useState("UNDERGRAD");
   const [orderAmount, setOrderAmount] = useState("450000");
   const [status, setStatus] = useState<
-    "PUBLISHED_OPEN" | "IN_PROGRESS" | "DELIVERED_AWAITING_CLIENT" | "SETTLED"
+    | "FUNDED_PENDING_APPROVAL"
+    | "PUBLISHED_OPEN"
+    | "IN_PROGRESS"
+    | "DELIVERED_AWAITING_CLIENT"
+    | "SETTLED"
   >("PUBLISHED_OPEN");
   const [title, setTitle] = useState("");
   const [publicSummary, setPublicSummary] = useState("");
@@ -165,6 +174,33 @@ export function SeedCommunityStudioPanel() {
     }
   }
 
+  async function handleReleaseClaim(orderCode: string) {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/seed-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "release_claim", orderCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Không thể hủy nhận đơn ảo.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "ok",
+        text: `Đã hủy nhận đơn ảo #${orderCode} và hoàn 100% cọc cam kết về ví CTV.`,
+      });
+      await loadStudio();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDeleteSeed(orderCode: string) {
     setFeedback(null);
     setBusy(true);
@@ -225,9 +261,11 @@ export function SeedCommunityStudioPanel() {
               Mỗi bài tạo ra sẽ tự sinh 1 hàng <code>User</code> thật trong cơ sở
               dữ liệu với <strong>Mã khách hàng (#K-xxxx)</strong> và{" "}
               <strong>@username</strong> riêng biệt để khóa vĩnh viễn không cho
-              người dùng thật đăng ký trùng về sau. Văn phong sinh viên / học
-              viên cao học tự nhiên, tách biệt 100% khỏi hàng đợi CTV nhận tiền
-              thật và không làm lệch số liệu kế toán của sàn.
+              người dùng thật đăng ký trùng về sau. Các đơn ảo ở trạng thái mở sẽ
+              hiển thị trên <strong>Sảnh nhận bài</strong> để Cộng tác viên nhận
+              như đơn bình thường — trên Bảng điều khiển Admin luôn gắn nhãn{" "}
+              <strong>ĐƠN ẢO</strong> để Admin dễ nhận biết, không tự giải ngân
+              tiền thật và có thể bấm hoàn 100% cọc CTV bất kỳ lúc nào.
             </p>
           </div>
 
@@ -385,7 +423,8 @@ export function SeedCommunityStudioPanel() {
               }
               className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-xs font-semibold text-[#06162D]"
             >
-              <option value="PUBLISHED_OPEN">Đang tìm cố vấn (Mở)</option>
+              <option value="PUBLISHED_OPEN">Đang tìm cố vấn — Mở cho CTV nhận</option>
+              <option value="FUNDED_PENDING_APPROVAL">Chờ Admin duyệt (Đơn ảo)</option>
               <option value="IN_PROGRESS">Đang hướng dẫn</option>
               <option value="DELIVERED_AWAITING_CLIENT">Chờ khách kiểm tra</option>
               <option value="SETTLED">Đã hoàn tất nghiệm thu</option>
@@ -486,6 +525,9 @@ export function SeedCommunityStudioPanel() {
                     <span className="font-mono font-bold text-[#1D4ED8]">
                       #{item.orderCode}
                     </span>
+                    <span className="rounded-full border border-fuchsia-300 bg-fuchsia-100 px-2 py-0.5 text-[10px] font-extrabold text-fuchsia-800">
+                      ĐƠN ẢO
+                    </span>
                     <span className="rounded-full bg-[#EEF2FC] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#06162D]">
                       {item.username ? `@${item.username}` : ""} · #{item.publicCode}
                     </span>
@@ -495,6 +537,11 @@ export function SeedCommunityStudioPanel() {
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
                       {item.status}
                     </span>
+                    {item.claimedByRealMentor && item.claimedMentorAlias && (
+                      <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900">
+                        CTV thật đã nhận: {item.claimedMentorAlias}
+                      </span>
+                    )}
                   </div>
                   <div className="font-bold text-[#06162D]">{item.title}</div>
                   <p className="line-clamp-2 text-[11.5px] text-slate-600">
@@ -505,10 +552,21 @@ export function SeedCommunityStudioPanel() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-extrabold text-[#06162D]">
                     {formatVndClient(item.orderAmount)}
                   </span>
+                  {item.claimedByRealMentor && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleReleaseClaim(item.orderCode)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-fuchsia-300 bg-fuchsia-100 px-2.5 py-1.5 text-[11px] font-bold text-fuchsia-900 hover:bg-fuchsia-200 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Hủy nhận &amp; Hoàn 100% cọc</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}

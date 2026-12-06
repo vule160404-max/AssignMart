@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import { autoAcceptExpiredDeliverables } from "@/modules/orders/order.service";
 import { sendMentorMilestoneReminderTelegram } from "@/modules/notifications/telegram.service";
+import { isVirtualSeedEmail } from "@/modules/community/seed-orders.service";
 
 export function computeHeartbeatDeadlines(
   claimedAt: Date,
@@ -31,6 +32,7 @@ export interface OverdueHeartbeatAlert {
   mentorAlias: string;
   mentorBondAmount: number;
   fulfilledInHouse: boolean;
+  isVirtualSeed: boolean;
 }
 
 export async function scanOverdueHeartbeats(
@@ -49,8 +51,18 @@ export async function scanOverdueHeartbeats(
           heartbeat80DueAt: { lt: referenceNow },
         },
       ],
+      AND: [
+        {
+          OR: [{ mentorId: { not: null } }, { fulfilledInHouse: true }],
+        },
+      ],
     },
     include: {
+      client: {
+        select: {
+          email: true,
+        },
+      },
       mentor: {
         select: {
           publicCode: true,
@@ -88,6 +100,7 @@ export async function scanOverdueHeartbeats(
         : `Chuyên gia #${mentorCode}`,
       mentorBondAmount: toSafeVndNumber(ord.mentorBondAmount),
       fulfilledInHouse: ord.fulfilledInHouse,
+      isVirtualSeed: isVirtualSeedEmail(ord.client.email),
     });
   }
 

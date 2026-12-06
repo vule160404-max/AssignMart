@@ -30,6 +30,8 @@ import {
   X,
   Paperclip,
   Activity,
+  RotateCcw,
+  Trash2,
 } from "lucide-react";
 import {
   ACADEMIC_LEVEL_LABELS,
@@ -70,6 +72,7 @@ interface AdminOverviewData {
     academicLevel: string;
     clientAlias: string;
     clientUsername?: string | null;
+    isVirtualSeed?: boolean;
     orderAmount: number;
     escrowLockedAmount: number;
     deadlineAt: string;
@@ -83,6 +86,7 @@ interface AdminOverviewData {
     academicLevel: string;
     clientAlias: string;
     clientUsername?: string | null;
+    isVirtualSeed?: boolean;
     orderAmount: number;
     mentorBondAmount: number;
     deadlineAt: string;
@@ -95,6 +99,7 @@ interface AdminOverviewData {
     categoryName: string;
     clientAlias: string;
     clientUsername?: string | null;
+    isVirtualSeed?: boolean;
     mentorAlias: string | null;
     mentorUsername?: string | null;
     fulfilledInHouse: boolean;
@@ -114,6 +119,7 @@ interface AdminOverviewData {
     mentorAlias: string;
     mentorBondAmount: number;
     fulfilledInHouse: boolean;
+    isVirtualSeed?: boolean;
   }>;
   mentors: Array<{
     userId: string;
@@ -167,6 +173,7 @@ interface AdminOverviewData {
     mentorBondAmount: number;
     mentorBondLocked: boolean;
     clientAlias: string;
+    isVirtualSeed?: boolean;
     mentorAlias: string;
     openedByAlias: string;
     reason: string;
@@ -281,6 +288,14 @@ function formatVerifyStatusLabel(status: string): {
     label: "Chờ duyệt",
     className: "bg-amber-50 text-amber-800 border-amber-200",
   };
+}
+
+function VirtualSeedBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-fuchsia-300 bg-fuchsia-100 px-2.5 py-0.5 text-[10.5px] font-extrabold tracking-wide text-fuchsia-800">
+      ĐƠN ẢO
+    </span>
+  );
 }
 
 export function AdminCommandClient() {
@@ -583,6 +598,33 @@ export function AdminCommandClient() {
     }
   }
 
+  async function runDeleteSeedOrder(orderCode: string) {
+    setFeedback(null);
+    setBusyKey(`del-seed-${orderCode}`);
+    try {
+      const res = await fetch(
+        `/api/admin/seed-orders?orderCode=${encodeURIComponent(orderCode)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({
+          type: "err",
+          text: json.error || "Không thể gỡ đơn ảo.",
+        });
+        return;
+      }
+      setFeedback({
+        type: "ok",
+        text: `Đã gỡ đơn ảo #${orderCode} khỏi bảng tin (mọi khoản cọc CTV nếu có đã được hoàn 100%).`,
+      });
+      await loadOverview();
+      router.refresh();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (loading || !data) {
     return (
       <div className="wrap py-12">
@@ -710,18 +752,21 @@ export function AdminCommandClient() {
           title: o.title,
           stage: "Chờ duyệt",
           amount: o.orderAmount,
+          isVirtualSeed: Boolean(o.isVirtualSeed),
         })),
         ...filteredOpenOrders.map((o) => ({
           orderCode: o.orderCode,
           title: o.title,
           stage: "Đang mở nhận",
           amount: o.orderAmount,
+          isVirtualSeed: Boolean(o.isVirtualSeed),
         })),
         ...filteredActiveOrders.map((o) => ({
           orderCode: o.orderCode,
           title: o.title,
           stage: "Đang thực hiện",
           amount: o.orderAmount,
+          isVirtualSeed: Boolean(o.isVirtualSeed),
         })),
       ].slice(0, 6)
     : [];
@@ -950,8 +995,10 @@ export function AdminCommandClient() {
                         className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-bold text-[#06162D]">
-                            <span className="font-mono">#{o.orderCode}</span> · {o.title}
+                          <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#06162D]">
+                            <span className="font-mono">#{o.orderCode}</span>
+                            {o.isVirtualSeed && <VirtualSeedBadge />}
+                            <span className="truncate">· {o.title}</span>
                           </div>
                           <div className="text-[10.5px] text-slate-500">
                             {o.stage} · {formatVndClient(o.amount)}
@@ -1060,16 +1107,28 @@ export function AdminCommandClient() {
             ) : (
               <div className="divide-y divide-slate-100">
                 {filteredPendingOrders.map((o) => (
-                  <div key={o.id} className="space-y-4 p-6">
+                  <div
+                    key={o.id}
+                    className={`space-y-4 p-6 ${o.isVirtualSeed ? "bg-fuchsia-50/35" : ""}`}
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-700">
                             #{o.orderCode}
                           </span>
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                            Đã nhận {formatVndClient(o.escrowLockedAmount)}
-                          </span>
+                          {o.isVirtualSeed ? (
+                            <>
+                              <VirtualSeedBadge />
+                              <span className="rounded-full bg-fuchsia-50 px-2.5 py-0.5 text-xs font-semibold text-fuchsia-800">
+                                Đơn ảo · Không khóa tiền thật
+                              </span>
+                            </>
+                          ) : (
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                              Đã nhận {formatVndClient(o.escrowLockedAmount)}
+                            </span>
+                          )}
                           <span className="rounded-full bg-[#F3F7FE] px-2.5 py-0.5 text-xs font-medium text-slate-600">
                             {o.categoryName} •{" "}
                             {ACADEMIC_LEVEL_LABELS[o.academicLevel] ?? o.academicLevel}
@@ -1150,24 +1209,26 @@ export function AdminCommandClient() {
                         Duyệt đăng lên sàn
                       </button>
 
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() =>
-                          runAction(
-                            `inhouse-${o.orderCode}`,
-                            `/api/admin/orders/${o.orderCode}/claim-inhouse`,
-                            {},
-                            `Đội ngũ sàn đã tự nhận làm đơn #${o.orderCode}.`
-                          )
-                        }
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
-                      >
-                        <Zap className="h-3.5 w-3.5" />
-                        Tự nhận làm đơn này
-                      </button>
+                      {!o.isVirtualSeed && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            runAction(
+                              `inhouse-${o.orderCode}`,
+                              `/api/admin/orders/${o.orderCode}/claim-inhouse`,
+                              {},
+                              `Đội ngũ sàn đã tự nhận làm đơn #${o.orderCode}.`
+                            )
+                          }
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                        >
+                          <Zap className="h-3.5 w-3.5" />
+                          Tự nhận làm đơn này
+                        </button>
+                      )}
 
-                      {(data.mentorsList?.length ?? 0) > 0 && (
+                      {!o.isVirtualSeed && (data.mentorsList?.length ?? 0) > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#F3F7FE] p-1.5">
                           <select
                             value={
@@ -1283,9 +1344,19 @@ export function AdminCommandClient() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredOpenOrders.map((o) => (
-                        <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
+                        <tr
+                          key={o.id}
+                          className={
+                            o.isVirtualSeed
+                              ? "bg-fuchsia-50/35 hover:bg-fuchsia-50/65"
+                              : "hover:bg-[#F3F7FE]/60"
+                          }
+                        >
                           <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            #{o.orderCode}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>#{o.orderCode}</span>
+                              {o.isVirtualSeed && <VirtualSeedBadge />}
+                            </div>
                           </td>
                           <td className="max-w-md px-6 py-3.5">
                             <div className="text-sm font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
@@ -1300,66 +1371,80 @@ export function AdminCommandClient() {
                           </td>
                           <td className="px-6 py-3.5 text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                              {(data.mentorsList?.length ?? 0) > 0 && (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <select
-                                    value={
-                                      assignMentorByOrder[o.orderCode] ??
-                                      data.mentorsList?.[0]?.userId ??
-                                      ""
-                                    }
-                                    onChange={(e) =>
-                                      setAssignMentorByOrder((p) => ({
-                                        ...p,
-                                        [o.orderCode]: e.target.value,
-                                      }))
-                                    }
-                                    className="rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#06162D]"
-                                  >
-                                    {data.mentorsList?.map((m) => (
-                                      <option key={m.userId} value={m.userId}>
-                                        #{m.publicCode}
-                                        {m.username ? ` (@${m.username})` : ""}
-                                      </option>
-                                    ))}
-                                  </select>
+                              {o.isVirtualSeed ? (
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() => runDeleteSeedOrder(o.orderCode)}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-fuchsia-200 bg-white px-3 py-1.5 text-xs font-semibold text-fuchsia-800 hover:bg-fuchsia-50 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Gỡ đơn ảo
+                                </button>
+                              ) : (
+                                <>
+                                  {(data.mentorsList?.length ?? 0) > 0 && (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <select
+                                        value={
+                                          assignMentorByOrder[o.orderCode] ??
+                                          data.mentorsList?.[0]?.userId ??
+                                          ""
+                                        }
+                                        onChange={(e) =>
+                                          setAssignMentorByOrder((p) => ({
+                                            ...p,
+                                            [o.orderCode]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#06162D]"
+                                      >
+                                        {data.mentorsList?.map((m) => (
+                                          <option key={m.userId} value={m.userId}>
+                                            #{m.publicCode}
+                                            {m.username ? ` (@${m.username})` : ""}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        disabled={busyKey !== null}
+                                        onClick={() => {
+                                          const mentorUserId =
+                                            assignMentorByOrder[o.orderCode] ??
+                                            data.mentorsList?.[0]?.userId;
+                                          if (!mentorUserId) return;
+                                          return runAction(
+                                            `open-assign-${o.orderCode}`,
+                                            `/api/admin/orders/${o.orderCode}/assign-mentor`,
+                                            { mentorUserId },
+                                            `Đã giao đơn #${o.orderCode} & báo qua Telegram cho Khách hàng và Người làm bài.`
+                                          );
+                                        }}
+                                        className="v4-btn-outline v4-btn-sm"
+                                      >
+                                        <UserCheck className="h-3.5 w-3.5" />
+                                        Giao Người làm
+                                      </button>
+                                    </div>
+                                  )}
                                   <button
                                     type="button"
                                     disabled={busyKey !== null}
-                                    onClick={() => {
-                                      const mentorUserId =
-                                        assignMentorByOrder[o.orderCode] ??
-                                        data.mentorsList?.[0]?.userId;
-                                      if (!mentorUserId) return;
-                                      return runAction(
-                                        `open-assign-${o.orderCode}`,
-                                        `/api/admin/orders/${o.orderCode}/assign-mentor`,
-                                        { mentorUserId },
-                                        `Đã giao đơn #${o.orderCode} & báo qua Telegram cho Khách hàng và Người làm bài.`
-                                      );
-                                    }}
-                                    className="v4-btn-outline v4-btn-sm"
+                                    onClick={() =>
+                                      runAction(
+                                        `open-inh-${o.orderCode}`,
+                                        `/api/admin/orders/${o.orderCode}/claim-inhouse`,
+                                        {},
+                                        `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
+                                      )
+                                    }
+                                    className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
                                   >
-                                    <UserCheck className="h-3.5 w-3.5" />
-                                    Giao Người làm
+                                    Tự nhận làm đơn này
                                   </button>
-                                </div>
+                                </>
                               )}
-                              <button
-                                type="button"
-                                disabled={busyKey !== null}
-                                onClick={() =>
-                                  runAction(
-                                    `open-inh-${o.orderCode}`,
-                                    `/api/admin/orders/${o.orderCode}/claim-inhouse`,
-                                    {},
-                                    `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
-                                  )
-                                }
-                                className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
-                              >
-                                Tự nhận làm đơn này
-                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1371,11 +1456,17 @@ export function AdminCommandClient() {
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
                   {filteredOpenOrders.map((o) => (
-                    <div key={o.id} className="space-y-2.5 p-4 text-xs">
+                    <div
+                      key={o.id}
+                      className={`space-y-2.5 p-4 text-xs ${o.isVirtualSeed ? "bg-fuchsia-50/35" : ""}`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-slate-700">
-                          #{o.orderCode}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-semibold text-slate-700">
+                            #{o.orderCode}
+                          </span>
+                          {o.isVirtualSeed && <VirtualSeedBadge />}
+                        </div>
                         <span className="font-mono text-sm font-bold tabular-nums text-[#06162D]">
                           {formatVndClient(o.orderAmount)}
                         </span>
@@ -1386,21 +1477,33 @@ export function AdminCommandClient() {
                       <div className="text-xs text-slate-500">
                         {o.clientAlias} • {o.categoryName} • Hạn: {formatDateTimeVi(o.deadlineAt)}
                       </div>
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() =>
-                          runAction(
-                            `open-inh-${o.orderCode}`,
-                            `/api/admin/orders/${o.orderCode}/claim-inhouse`,
-                            {},
-                            `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
-                          )
-                        }
-                        className="w-full cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-semibold text-white hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
-                      >
-                        Tự nhận làm đơn này
-                      </button>
+                      {o.isVirtualSeed ? (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => runDeleteSeedOrder(o.orderCode)}
+                          className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-fuchsia-200 bg-white py-2 text-xs font-semibold text-fuchsia-800 hover:bg-fuchsia-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Gỡ đơn ảo
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            runAction(
+                              `open-inh-${o.orderCode}`,
+                              `/api/admin/orders/${o.orderCode}/claim-inhouse`,
+                              {},
+                              `Đội ngũ sàn đã nhận làm đơn #${o.orderCode}.`
+                            )
+                          }
+                          className="w-full cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-semibold text-white hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
+                        >
+                          Tự nhận làm đơn này
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1434,9 +1537,19 @@ export function AdminCommandClient() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredActiveOrders.map((o) => (
-                        <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
+                        <tr
+                          key={o.id}
+                          className={
+                            o.isVirtualSeed
+                              ? "bg-fuchsia-50/40 hover:bg-fuchsia-50/70"
+                              : "hover:bg-[#F3F7FE]/60"
+                          }
+                        >
                           <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            #{o.orderCode}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>#{o.orderCode}</span>
+                              {o.isVirtualSeed && <VirtualSeedBadge />}
+                            </div>
                           </td>
                           <td className="max-w-sm px-6 py-3.5 font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
                             {o.title}
@@ -1468,13 +1581,36 @@ export function AdminCommandClient() {
                             </span>
                           </td>
                           <td className="px-6 py-3.5 text-right whitespace-nowrap">
-                            <Link
-                              href={`/workspace/${o.orderCode}`}
-                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                            >
-                              Vào phòng làm việc
-                              <ArrowUpRight className="h-3.5 w-3.5" />
-                            </Link>
+                            <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                              {o.isVirtualSeed && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    runAction(
+                                      `rel-seed-${o.orderCode}`,
+                                      "/api/admin/seed-orders",
+                                      {
+                                        mode: "release_claim",
+                                        orderCode: o.orderCode,
+                                      },
+                                      `Đã hủy nhận đơn ảo #${o.orderCode} và hoàn 100% cọc cam kết về ví Cộng tác viên.`
+                                    )
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-fuchsia-300 bg-fuchsia-100 px-3 py-1.5 text-xs font-bold text-fuchsia-900 transition-colors hover:bg-fuchsia-200 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  Hủy đơn ảo &amp; Hoàn 100% cọc CTV
+                                </button>
+                              )}
+                              <Link
+                                href={`/workspace/${o.orderCode}`}
+                                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                              >
+                                Vào phòng làm việc
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              </Link>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1485,11 +1621,17 @@ export function AdminCommandClient() {
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
                   {filteredActiveOrders.map((o) => (
-                    <div key={o.id} className="space-y-2 p-4 text-xs">
+                    <div
+                      key={o.id}
+                      className={`space-y-2 p-4 text-xs ${o.isVirtualSeed ? "bg-fuchsia-50/40" : ""}`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-slate-700">
-                          #{o.orderCode}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-semibold text-slate-700">
+                            #{o.orderCode}
+                          </span>
+                          {o.isVirtualSeed && <VirtualSeedBadge />}
+                        </div>
                         <span className="text-slate-500">
                           50%: <strong>{o.heartbeat50DoneAt ? "Xong" : "Chưa"}</strong> • 80%:{" "}
                           <strong>{o.heartbeat80DoneAt ? "Xong" : "Chưa"}</strong>
@@ -1511,6 +1653,27 @@ export function AdminCommandClient() {
                           }`
                         )}
                       </div>
+                      {o.isVirtualSeed && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            runAction(
+                              `rel-seed-${o.orderCode}`,
+                              "/api/admin/seed-orders",
+                              {
+                                mode: "release_claim",
+                                orderCode: o.orderCode,
+                              },
+                              `Đã hủy nhận đơn ảo #${o.orderCode} và hoàn 100% cọc cam kết về ví Cộng tác viên.`
+                            )
+                          }
+                          className="inline-flex w-full cursor-pointer items-center justify-center gap-1 rounded-xl border border-fuchsia-300 bg-fuchsia-100 py-2 font-bold text-fuchsia-900 hover:bg-fuchsia-200 disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Hủy đơn ảo &amp; Hoàn 100% cọc CTV
+                        </button>
+                      )}
                       <Link
                         href={`/workspace/${o.orderCode}`}
                         className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 font-semibold text-slate-700 hover:bg-slate-50"
@@ -1911,6 +2074,7 @@ export function AdminCommandClient() {
                           <span className="font-mono text-xs font-semibold text-slate-700">
                             #{d.orderCode}
                           </span>
+                          {d.isVirtualSeed && <VirtualSeedBadge />}
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                               d.status === "OPEN"
@@ -1956,111 +2120,137 @@ export function AdminCommandClient() {
                             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
                           />
                           <div className="grid grid-cols-1 gap-2">
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() =>
-                                runAction(
-                                  `disp-ref-slash-${d.id}`,
-                                  `/api/admin/disputes/${d.id}/resolve`,
-                                  {
-                                    resolution: "REFUND_CLIENT",
-                                    slashBond: true,
-                                    resolutionNote:
-                                      disputeNotes[d.id] ||
-                                      "Hoàn 100% tiền cho khách và thu cọc người làm để đền bù.",
-                                  },
-                                  `Đã hoàn 100% tiền cho khách và thu cọc người làm cho đơn #${d.orderCode}.`
-                                )
-                              }
-                              className="cursor-pointer rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 active:scale-[0.98]"
-                            >
-                              Hoàn 100% khách + Thu cọc đền bù (50/50)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() =>
-                                runAction(
-                                  `disp-ref-noslash-${d.id}`,
-                                  `/api/admin/disputes/${d.id}/resolve`,
-                                  {
-                                    resolution: "REFUND_CLIENT",
-                                    slashBond: false,
-                                    resolutionNote:
-                                      disputeNotes[d.id] ||
-                                      "Hủy đơn và hoàn 100% tiền cho khách, trả lại cọc cho người làm.",
-                                  },
-                                  `Đã hoàn 100% tiền cho khách và trả lại cọc cho người làm (#${d.orderCode}).`
-                                )
-                              }
-                              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 active:scale-[0.98]"
-                            >
-                              Hoàn 100% khách (Trả lại cọc)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() =>
-                                runAction(
-                                  `disp-pay-${d.id}`,
-                                  `/api/admin/disputes/${d.id}/resolve`,
-                                  {
-                                    resolution: "PAY_MENTOR",
-                                    resolutionNote:
-                                      disputeNotes[d.id] ||
-                                      "Bài làm đạt yêu cầu — trả tiền công và hoàn cọc cho người làm.",
-                                  },
-                                  `Đã hoàn tất trả tiền & mở khóa cọc cho người làm đơn #${d.orderCode}.`
-                                )
-                              }
-                              className="cursor-pointer rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 active:scale-[0.98]"
-                            >
-                              Trả tiền cho người làm &amp; hoàn cọc
-                            </button>
-                            <div className="flex gap-2">
-                              <input
-                                type="number"
-                                min={0}
-                                max={d.orderAmount}
-                                placeholder={`Hoàn khách (mặc định ${Math.floor(d.orderAmount / 2)})`}
-                                value={splitRefundAmounts[d.id] ?? ""}
-                                onChange={(e) =>
-                                  setSplitRefundAmounts((p) => ({
-                                    ...p,
-                                    [d.id]: e.target.value,
-                                  }))
-                                }
-                                title="Số tiền hoàn lại cho khách (đồng)"
-                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
-                              />
+                            {d.isVirtualSeed ? (
                               <button
                                 type="button"
                                 disabled={busyKey !== null}
-                                onClick={() => {
-                                  const raw = splitRefundAmounts[d.id];
-                                  const customAmt =
-                                    raw !== undefined && raw.trim() !== ""
-                                      ? Number(raw)
-                                      : undefined;
-                                  return runAction(
-                                    `disp-split-${d.id}`,
-                                    `/api/admin/disputes/${d.id}/resolve`,
+                                onClick={() =>
+                                  runAction(
+                                    `disp-rel-seed-${d.id}`,
+                                    "/api/admin/seed-orders",
                                     {
-                                      resolution: "SPLIT",
-                                      clientRefundAmount: customAmt,
-                                      resolutionNote:
+                                      mode: "release_claim",
+                                      orderCode: d.orderCode,
+                                      note:
                                         disputeNotes[d.id] ||
-                                        "Hòa giải chia tỷ lệ hợp lý cho cả hai bên.",
+                                        "Đóng đơn ảo và hoàn trả 100% cọc cam kết về ví Cộng tác viên.",
                                     },
-                                    `Đã chia tiền đơn #${d.orderCode} theo quyết định hòa giải.`
-                                  );
-                                }}
-                                className="shrink-0 cursor-pointer rounded-xl border border-slate-200 bg-[#F3F7FE] px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 active:scale-[0.98]"
+                                    `Đã đóng khiếu nại đơn ảo #${d.orderCode} và hoàn 100% cọc cam kết về ví CTV.`
+                                  )
+                                }
+                                className="cursor-pointer rounded-xl border border-fuchsia-300 bg-fuchsia-100 px-3 py-2 text-xs font-bold text-fuchsia-900 transition-colors hover:bg-fuchsia-200 active:scale-[0.98]"
                               >
-                                Chia tỷ lệ
+                                Hủy đơn ảo &amp; Hoàn 100% cọc CTV
                               </button>
-                            </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    runAction(
+                                      `disp-ref-slash-${d.id}`,
+                                      `/api/admin/disputes/${d.id}/resolve`,
+                                      {
+                                        resolution: "REFUND_CLIENT",
+                                        slashBond: true,
+                                        resolutionNote:
+                                          disputeNotes[d.id] ||
+                                          "Hoàn 100% tiền cho khách và thu cọc người làm để đền bù.",
+                                      },
+                                      `Đã hoàn 100% tiền cho khách và thu cọc người làm cho đơn #${d.orderCode}.`
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 active:scale-[0.98]"
+                                >
+                                  Hoàn 100% khách + Thu cọc đền bù (50/50)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    runAction(
+                                      `disp-ref-noslash-${d.id}`,
+                                      `/api/admin/disputes/${d.id}/resolve`,
+                                      {
+                                        resolution: "REFUND_CLIENT",
+                                        slashBond: false,
+                                        resolutionNote:
+                                          disputeNotes[d.id] ||
+                                          "Hủy đơn và hoàn 100% tiền cho khách, trả lại cọc cho người làm.",
+                                      },
+                                      `Đã hoàn 100% tiền cho khách và trả lại cọc cho người làm (#${d.orderCode}).`
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 active:scale-[0.98]"
+                                >
+                                  Hoàn 100% khách (Trả lại cọc)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    runAction(
+                                      `disp-pay-${d.id}`,
+                                      `/api/admin/disputes/${d.id}/resolve`,
+                                      {
+                                        resolution: "PAY_MENTOR",
+                                        resolutionNote:
+                                          disputeNotes[d.id] ||
+                                          "Bài làm đạt yêu cầu — trả tiền công và hoàn cọc cho người làm.",
+                                      },
+                                      `Đã hoàn tất trả tiền & mở khóa cọc cho người làm đơn #${d.orderCode}.`
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 active:scale-[0.98]"
+                                >
+                                  Trả tiền cho người làm &amp; hoàn cọc
+                                </button>
+                                <div className="flex gap-2">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={d.orderAmount}
+                                    placeholder={`Hoàn khách (mặc định ${Math.floor(d.orderAmount / 2)})`}
+                                    value={splitRefundAmounts[d.id] ?? ""}
+                                    onChange={(e) =>
+                                      setSplitRefundAmounts((p) => ({
+                                        ...p,
+                                        [d.id]: e.target.value,
+                                      }))
+                                    }
+                                    title="Số tiền hoàn lại cho khách (đồng)"
+                                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#2447E5] focus:outline-none sm:text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => {
+                                      const raw = splitRefundAmounts[d.id];
+                                      const customAmt =
+                                        raw !== undefined && raw.trim() !== ""
+                                          ? Number(raw)
+                                          : undefined;
+                                      return runAction(
+                                        `disp-split-${d.id}`,
+                                        `/api/admin/disputes/${d.id}/resolve`,
+                                        {
+                                          resolution: "SPLIT",
+                                          clientRefundAmount: customAmt,
+                                          resolutionNote:
+                                            disputeNotes[d.id] ||
+                                            "Hòa giải chia tỷ lệ hợp lý cho cả hai bên.",
+                                        },
+                                        `Đã chia tiền đơn #${d.orderCode} theo quyết định hòa giải.`
+                                      );
+                                    }}
+                                    className="shrink-0 cursor-pointer rounded-xl border border-slate-200 bg-[#F3F7FE] px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 active:scale-[0.98]"
+                                  >
+                                    Chia tỷ lệ
+                                  </button>
+                                </div>
+                              </>
+                            )}
                           </div>
                         </div>
                       )}
@@ -2093,6 +2283,11 @@ export function AdminCommandClient() {
                       <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                         Trễ báo tiến độ mốc {hb.missedStage}
                       </span>{" "}
+                      {hb.isVirtualSeed && (
+                        <>
+                          <VirtualSeedBadge />{" "}
+                        </>
+                      )}
                       <strong className="ml-1 font-mono text-[#06162D]">#{hb.orderCode}</strong> —{" "}
                       <span className="font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
                         {hb.title}
@@ -2102,27 +2297,48 @@ export function AdminCommandClient() {
                         {formatVndClient(hb.mentorBondAmount)}
                       </div>
                     </div>
-                    {!hb.fulfilledInHouse && hb.mentorBondAmount > 0 && (
+                    {hb.isVirtualSeed ? (
                       <button
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() =>
                           runAction(
-                            `hb-rescue-${hb.orderId}`,
-                            `/api/admin/disputes/slash-order/resolve`,
+                            `hb-rel-seed-${hb.orderId}`,
+                            "/api/admin/seed-orders",
                             {
-                              action: "SLASH_BOND",
-                              orderId: hb.orderId,
-                              clientCompensationBps: 5000,
-                              refundClientOrder: false,
+                              mode: "release_claim",
+                              orderCode: hb.orderCode,
                             },
-                            `Đã thu cọc đền bù 50/50 & mở lại đơn #${hb.orderCode} để người khác nhận làm tiếp.`
+                            `Đã hủy nhận đơn ảo #${hb.orderCode} và hoàn 100% cọc cam kết về ví CTV.`
                           )
                         }
-                        className="shrink-0 cursor-pointer rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 active:scale-[0.98]"
+                        className="shrink-0 cursor-pointer rounded-xl border border-fuchsia-300 bg-fuchsia-100 px-3.5 py-2 text-xs font-bold text-fuchsia-900 transition-colors hover:bg-fuchsia-200 active:scale-[0.98]"
                       >
-                        Thu cọc 50/50 &amp; Mở lại tìm người khác
+                        Hủy đơn ảo &amp; Hoàn 100% cọc CTV
                       </button>
+                    ) : (
+                      !hb.fulfilledInHouse && hb.mentorBondAmount > 0 && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() =>
+                            runAction(
+                              `hb-rescue-${hb.orderId}`,
+                              `/api/admin/disputes/slash-order/resolve`,
+                              {
+                                action: "SLASH_BOND",
+                                orderId: hb.orderId,
+                                clientCompensationBps: 5000,
+                                refundClientOrder: false,
+                              },
+                              `Đã thu cọc đền bù 50/50 & mở lại đơn #${hb.orderCode} để người khác nhận làm tiếp.`
+                            )
+                          }
+                          className="shrink-0 cursor-pointer rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 active:scale-[0.98]"
+                        >
+                          Thu cọc 50/50 &amp; Mở lại tìm người khác
+                        </button>
+                      )
                     )}
                   </div>
                 ))}
@@ -2146,9 +2362,19 @@ export function AdminCommandClient() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {bondedOrders.map((o) => (
-                        <tr key={o.id} className="hover:bg-[#F3F7FE]/60">
+                        <tr
+                          key={o.id}
+                          className={
+                            o.isVirtualSeed
+                              ? "bg-fuchsia-50/40 hover:bg-fuchsia-50/70"
+                              : "hover:bg-[#F3F7FE]/60"
+                          }
+                        >
                           <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            #{o.orderCode}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>#{o.orderCode}</span>
+                              {o.isVirtualSeed && <VirtualSeedBadge />}
+                            </div>
                           </td>
                           <td className="max-w-md px-6 py-3.5">
                             <div className="font-semibold text-[#06162D] break-words [overflow-wrap:anywhere]">
@@ -2160,46 +2386,69 @@ export function AdminCommandClient() {
                           </td>
                           <td className="px-6 py-3.5 text-right">
                             <div className="flex flex-wrap justify-end gap-2">
-                              <button
-                                type="button"
-                                disabled={busyKey !== null}
-                                onClick={() =>
-                                  runAction(
-                                    `rescue-${o.id}`,
-                                    `/api/admin/disputes/slash-order/resolve`,
-                                    {
-                                      action: "SLASH_BOND",
-                                      orderId: o.id,
-                                      clientCompensationBps: 5000,
-                                      refundClientOrder: false,
-                                    },
-                                    `Đã thu cọc 50/50 đơn #${o.orderCode} và mở lại lên bảng tin để người khác nhận làm tiếp.`
-                                  )
-                                }
-                                className="cursor-pointer rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 active:scale-[0.98]"
-                              >
-                                Thu cọc 50/50 &amp; Mở lại tìm người khác
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyKey !== null}
-                                onClick={() =>
-                                  runAction(
-                                    `slash-${o.id}`,
-                                    `/api/admin/disputes/slash-order/resolve`,
-                                    {
-                                      action: "SLASH_BOND",
-                                      orderId: o.id,
-                                      clientCompensationBps: 5000,
-                                      refundClientOrder: true,
-                                    },
-                                    `Đã thu cọc đền bù đơn #${o.orderCode} (50% gửi khách / 50% quỹ sàn) và hoàn 100% tiền gốc đơn cho khách.`
-                                  )
-                                }
-                                className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 active:scale-[0.98]"
-                              >
-                                Thu cọc đền bù 50/50 &amp; Hoàn 100% tiền khách
-                              </button>
+                              {o.isVirtualSeed ? (
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    runAction(
+                                      `bond-rel-seed-${o.orderCode}`,
+                                      "/api/admin/seed-orders",
+                                      {
+                                        mode: "release_claim",
+                                        orderCode: o.orderCode,
+                                      },
+                                      `Đã hủy đơn ảo #${o.orderCode} và hoàn 100% cọc cam kết về ví CTV.`
+                                    )
+                                  }
+                                  className="cursor-pointer rounded-xl border border-fuchsia-300 bg-fuchsia-100 px-3 py-1.5 text-xs font-bold text-fuchsia-900 transition-colors hover:bg-fuchsia-200 active:scale-[0.98]"
+                                >
+                                  Hủy đơn ảo &amp; Hoàn 100% cọc CTV
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() =>
+                                      runAction(
+                                        `rescue-${o.id}`,
+                                        `/api/admin/disputes/slash-order/resolve`,
+                                        {
+                                          action: "SLASH_BOND",
+                                          orderId: o.id,
+                                          clientCompensationBps: 5000,
+                                          refundClientOrder: false,
+                                        },
+                                        `Đã thu cọc 50/50 đơn #${o.orderCode} và mở lại lên bảng tin để người khác nhận làm tiếp.`
+                                      )
+                                    }
+                                    className="cursor-pointer rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 active:scale-[0.98]"
+                                  >
+                                    Thu cọc 50/50 &amp; Mở lại tìm người khác
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() =>
+                                      runAction(
+                                        `slash-${o.id}`,
+                                        `/api/admin/disputes/slash-order/resolve`,
+                                        {
+                                          action: "SLASH_BOND",
+                                          orderId: o.id,
+                                          clientCompensationBps: 5000,
+                                          refundClientOrder: true,
+                                        },
+                                        `Đã thu cọc đền bù đơn #${o.orderCode} (50% gửi khách / 50% quỹ sàn) và hoàn 100% tiền gốc đơn cho khách.`
+                                      )
+                                    }
+                                    className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 active:scale-[0.98]"
+                                  >
+                                    Thu cọc đền bù 50/50 &amp; Hoàn 100% tiền khách
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2211,11 +2460,17 @@ export function AdminCommandClient() {
                 {/* Mobile Card Stack */}
                 <div className="divide-y divide-slate-100 md:hidden">
                   {bondedOrders.map((o) => (
-                    <div key={o.id} className="space-y-2.5 p-4 text-xs">
+                    <div
+                      key={o.id}
+                      className={`space-y-2.5 p-4 text-xs ${o.isVirtualSeed ? "bg-fuchsia-50/40" : ""}`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-slate-700">
-                          #{o.orderCode}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-semibold text-slate-700">
+                            #{o.orderCode}
+                          </span>
+                          {o.isVirtualSeed && <VirtualSeedBadge />}
+                        </div>
                         <span className="font-mono font-bold text-amber-800">
                           Cọc: {formatVndClient(o.mentorBondAmount)}
                         </span>
@@ -2225,46 +2480,69 @@ export function AdminCommandClient() {
                       </div>
                       <div className="text-slate-500">{o.mentorAlias}</div>
                       <div className="flex flex-col gap-2">
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() =>
-                            runAction(
-                              `rescue-${o.id}`,
-                              `/api/admin/disputes/slash-order/resolve`,
-                              {
-                                action: "SLASH_BOND",
-                                orderId: o.id,
-                                clientCompensationBps: 5000,
-                                refundClientOrder: false,
-                              },
-                              `Đã thu cọc 50/50 đơn #${o.orderCode} và mở lại lên bảng tin.`
-                            )
-                          }
-                          className="w-full cursor-pointer rounded-xl border border-amber-200 bg-amber-50 py-2 font-semibold text-amber-900"
-                        >
-                          Thu cọc 50/50 &amp; Mở lại tìm người khác
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() =>
-                            runAction(
-                              `slash-${o.id}`,
-                              `/api/admin/disputes/slash-order/resolve`,
-                              {
-                                action: "SLASH_BOND",
-                                orderId: o.id,
-                                clientCompensationBps: 5000,
-                                refundClientOrder: true,
-                              },
-                              `Đã thu cọc đền bù đơn #${o.orderCode} và hoàn 100% tiền gốc đơn cho khách.`
-                            )
-                          }
-                          className="w-full cursor-pointer rounded-xl border border-rose-200 bg-rose-50 py-2 font-semibold text-rose-700"
-                        >
-                          Thu cọc đền bù 50/50 &amp; Hoàn 100% tiền khách
-                        </button>
+                        {o.isVirtualSeed ? (
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() =>
+                              runAction(
+                                `bond-rel-seed-${o.orderCode}`,
+                                "/api/admin/seed-orders",
+                                {
+                                  mode: "release_claim",
+                                  orderCode: o.orderCode,
+                                },
+                                `Đã hủy đơn ảo #${o.orderCode} và hoàn 100% cọc cam kết về ví CTV.`
+                              )
+                            }
+                            className="w-full cursor-pointer rounded-xl border border-fuchsia-300 bg-fuchsia-100 py-2 font-bold text-fuchsia-900"
+                          >
+                            Hủy đơn ảo &amp; Hoàn 100% cọc CTV
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyKey !== null}
+                              onClick={() =>
+                                runAction(
+                                  `rescue-${o.id}`,
+                                  `/api/admin/disputes/slash-order/resolve`,
+                                  {
+                                    action: "SLASH_BOND",
+                                    orderId: o.id,
+                                    clientCompensationBps: 5000,
+                                    refundClientOrder: false,
+                                  },
+                                  `Đã thu cọc 50/50 đơn #${o.orderCode} và mở lại lên bảng tin.`
+                                )
+                              }
+                              className="w-full cursor-pointer rounded-xl border border-amber-200 bg-amber-50 py-2 font-semibold text-amber-900"
+                            >
+                              Thu cọc 50/50 &amp; Mở lại tìm người khác
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey !== null}
+                              onClick={() =>
+                                runAction(
+                                  `slash-${o.id}`,
+                                  `/api/admin/disputes/slash-order/resolve`,
+                                  {
+                                    action: "SLASH_BOND",
+                                    orderId: o.id,
+                                    clientCompensationBps: 5000,
+                                    refundClientOrder: true,
+                                  },
+                                  `Đã thu cọc đền bù đơn #${o.orderCode} và hoàn 100% tiền gốc đơn cho khách.`
+                                )
+                              }
+                              className="w-full cursor-pointer rounded-xl border border-rose-200 bg-rose-50 py-2 font-semibold text-rose-700"
+                            >
+                              Thu cọc đền bù 50/50 &amp; Hoàn 100% tiền khách
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}

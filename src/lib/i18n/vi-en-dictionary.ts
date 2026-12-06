@@ -92,6 +92,13 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Sảnh đơn cộng đồng": "Community Order Board",
   "Đăng yêu cầu tương tự": "Post Similar Order",
   "Seed Sảnh đơn": "Seed Order Board",
+  "ĐƠN ẢO": "VIRTUAL ORDER",
+  "Đơn ảo · Không khóa tiền thật": "Virtual order · No real escrow locked",
+  "Gỡ đơn ảo": "Remove virtual order",
+  "Hủy đơn ảo & Hoàn 100% cọc CTV": "Cancel virtual order & Refund 100% advisor bond",
+  "Hủy nhận & Hoàn 100% cọc": "Cancel claim & Refund 100% bond",
+  "Chờ Admin duyệt (Đơn ảo)": "Pending Admin Approval (Virtual)",
+  "Đang tìm cố vấn — Mở cho CTV nhận": "Open for Advisors to Claim",
   "Hoàn tiền ưu đãi cấp bậc Khách hàng": "Client Tier Loyalty Cashback",
   "Hotline hỗ trợ:": "Support Hotline:",
 

@@ -2,6 +2,10 @@ import { BRAND_CONFIG, calculateRequiredMentorBond } from "@/config/brand";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import type { SessionUser } from "@/lib/auth";
+import {
+  isVirtualSeedEmail,
+  sanitizeSeedPrivateInstructionsForMentor,
+} from "@/modules/community/seed-orders.service";
 
 export interface PublicOrderCardDto {
   id: string;
@@ -89,6 +93,7 @@ export interface MaskedWorkspaceOrderDto {
   isViewerClient: boolean;
   isViewerMentor: boolean;
   isViewerAdmin: boolean;
+  isVirtualSeed?: boolean; // Exposed ONLY when isViewerAdmin === true
   deadlineAt: string;
   claimedAt: string | null;
   heartbeat50DueAt: string | null;
@@ -289,6 +294,14 @@ export function toPublicOrderDetailDto(
   const canSeePrivateInstructions = Boolean(
     isClientOwner || isAssignedMentor || isAdmin || isVerifiedMentor
   );
+  const isVirtualSeed = isVirtualSeedEmail(order.client?.email);
+  const displayPrivateInstructions =
+    isVirtualSeed && !isAdmin
+      ? sanitizeSeedPrivateInstructionsForMentor(
+          order.privateInstructions,
+          order.publicSummary
+        )
+      : order.privateInstructions;
 
   return {
     ...card,
@@ -317,7 +330,7 @@ export function toPublicOrderDetailDto(
       ? "Đã xác thực quyền xem mô tả chi tiết (tệp tài liệu đính kèm chỉ mở khóa sau khi Cộng tác viên được duyệt đặt cọc nhận đơn)."
       : "Nội dung đề bài gốc & tệp dữ liệu đính kèm được bảo mật, chỉ mở khóa khi Cộng tác viên đã được duyệt bằng cấp nhận đơn này.",
     ...(canSeePrivateInstructions
-      ? { privateInstructions: order.privateInstructions }
+      ? { privateInstructions: displayPrivateInstructions }
       : {}),
     review: order.review
       ? {
@@ -395,6 +408,19 @@ export function toMaskedWorkspaceOrderDto(
       ? order.disputes[0]
       : null;
 
+  const isVirtualSeed = isVirtualSeedEmail(order.client?.email);
+  const displayPrivateInstructions =
+    isVirtualSeed && !isViewerAdmin
+      ? sanitizeSeedPrivateInstructionsForMentor(
+          order.privateInstructions,
+          order.publicSummary
+        )
+      : order.privateInstructions;
+  const cleanApprovalNote =
+    !isViewerAdmin && order.approvalNote?.startsWith("SEED_META:")
+      ? null
+      : (order.approvalNote ?? null);
+
   return {
     id: order.id,
     orderCode: order.orderCode,
@@ -403,16 +429,18 @@ export function toMaskedWorkspaceOrderDto(
       : {}),
     title: order.title,
     publicSummary: order.publicSummary,
-    privateInstructions: order.privateInstructions,
+    privateInstructions: displayPrivateInstructions,
     academicLevel: order.academicLevel,
     categoryName: order.category?.name ?? "Học thuật",
     categorySlug: order.category?.slug ?? "general",
     status: order.status,
-    approvalNote: order.approvalNote ?? null,
+    approvalNote: cleanApprovalNote,
     orderAmount,
     escrowLockedAmount,
     isClientEscrow100Locked:
-      escrowLockedAmount >= orderAmount || order.status === "SETTLED",
+      escrowLockedAmount >= orderAmount ||
+      order.status === "SETTLED" ||
+      (isVirtualSeed && !isViewerAdmin),
     platformFeeBps: feeBps,
     platformFeeAmount,
     estimatedMentorNetPayout,
@@ -429,6 +457,7 @@ export function toMaskedWorkspaceOrderDto(
     isViewerClient,
     isViewerMentor,
     isViewerAdmin,
+    ...(isViewerAdmin ? { isVirtualSeed } : {}),
     deadlineAt: new Date(order.deadlineAt).toISOString(),
     claimedAt: order.claimedAt ? new Date(order.claimedAt).toISOString() : null,
     heartbeat50DueAt: order.heartbeat50DueAt
@@ -587,7 +616,7 @@ export async function getPublicOrderByCode(
     where: { orderCode: cleanCode },
     include: {
       category: true,
-      client: { select: { publicCode: true } },
+      client: { select: { publicCode: true, email: true } },
       mentor: {
         select: {
           publicCode: true,
@@ -629,7 +658,7 @@ export async function getMaskedWorkspaceOrder(
     where: { orderCode: cleanCode },
     include: {
       category: true,
-      client: { select: { publicCode: true } },
+      client: { select: { publicCode: true, email: true } },
       mentor: {
         select: {
           publicCode: true,

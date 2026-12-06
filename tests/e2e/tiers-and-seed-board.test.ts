@@ -11,7 +11,16 @@ import {
   COMMUNITY_SEED_EMAIL_SUFFIX,
   createSeedCommunityOrder,
   listCommunityBoardOrders,
+  releaseVirtualSeedOrderClaim,
 } from "@/modules/community/seed-orders.service";
+import {
+  acceptDeliverable,
+  approveOrderForForum,
+  autoAcceptExpiredDeliverables,
+  claimOrderAsMentor,
+  rejectOrderAndRefund,
+} from "@/modules/orders/order.service";
+import { getMaskedWorkspaceOrder } from "@/modules/orders/dto-mapper";
 import {
   getPlatformLedgerSummary,
   lockClientOrderEscrow,
@@ -119,6 +128,7 @@ describe("Client/Contributor Tiers, Loyalty Cashback & DB-Locked Seed Board", ()
         "mình gom đủ 210 phiếu rồi mà chạy cronbach alpha vs EFA bị gộp biến, cần người hướng dẫn xử lý lại bộ data giúp m ạ",
       orderAmount: 650_000,
       status: "PUBLISHED_OPEN",
+      minutesAgoCreated: 3,
     });
 
     const dbOrder = await prisma.order.findUniqueOrThrow({
@@ -141,7 +151,7 @@ describe("Client/Contributor Tiers, Loyalty Cashback & DB-Locked Seed Board", ()
     expect(ledgerAfter.platformFeeRevenue).toBe(ledgerBefore.platformFeeRevenue);
 
     // Appears on Sảnh đơn with exact username, publicCode, and Tier 2 badge
-    const board = await listCommunityBoardOrders(30);
+    const board = await listCommunityBoardOrders(100);
     const found = board.find((b) => b.orderCode === seeded.orderCode);
     expect(found).toBeDefined();
     expect(found?.buyerUsername).toBe(`@${customUname}`);
@@ -291,5 +301,161 @@ describe("Client/Contributor Tiers, Loyalty Cashback & DB-Locked Seed Board", ()
       freshClientWallet.id
     );
     expect(reconciled).toBe(420_000);
+  });
+
+  it("allows Verified CTV to claim virtual orders normally, exposes isVirtualSeed ONLY to Admin, blocks auto-settlement, and refunds 100% CTV bond cleanly", async () => {
+    const stamp = Date.now();
+    const admin = await prisma.user.create({
+      data: {
+        email: `admin.seedtest.${stamp}@example.com`,
+        passwordHash: "hash",
+        role: "ADMIN",
+        publicCode: `A-${String(stamp).slice(-4)}`,
+        username: `adminseed${String(stamp).slice(-5)}`,
+        onboardingCompleted: true,
+        wallet: { create: { availableBalance: 0n } },
+      },
+    });
+    createdUserIds.push(admin.id);
+
+    const mentor = await prisma.user.create({
+      data: {
+        email: `ctv.seedtest.${stamp}@example.com`,
+        passwordHash: "hash",
+        role: "MENTOR",
+        publicCode: `M-8${String(stamp).slice(-3)}`,
+        username: `ctvseed${String(stamp).slice(-5)}`,
+        phone: "0912000999",
+        onboardingCompleted: true,
+        wallet: { create: { availableBalance: 500_000n } },
+        mentorProfile: {
+          create: {
+            username: `ctvseed${String(stamp).slice(-5)}`,
+            verificationStatus: "VERIFIED",
+            tier: "TIER_2_VERIFIED",
+          },
+        },
+      },
+      include: { wallet: true },
+    });
+    createdUserIds.push(mentor.id);
+
+    await prisma.ledgerEntry.create({
+      data: {
+        walletId: mentor.wallet!.id,
+        entryType: "DEPOSIT_WEBHOOK",
+        bucket: "AVAILABLE",
+        direction: "CREDIT",
+        amount: 500_000n,
+        balanceAfter: 500_000n,
+        note: "Mentor bond deposit for virtual order claim test",
+      },
+    });
+
+    // 1. Create a virtual order in FUNDED_PENDING_APPROVAL -> Admin approves cleanly without real escrow!
+    const pendingVirtual = await createSeedCommunityOrder({
+      customUsername: `svvirt${String(stamp).slice(-5)}`,
+      clientTierLevel: 1,
+      categorySlug: "kinh-te-quan-tri",
+      title: "Cần b hướng dẫn chỉnh lại báo cáo phân tích SWOT môn quản trị chiến lược",
+      publicSummary:
+        "mình đã viết gần xong phần khung rồi nhưng cần người góp ý bổ sung lập luận ma trận SWOT và định dạng gọn đẹp giúp m ạ",
+      orderAmount: 400_000,
+      status: "FUNDED_PENDING_APPROVAL",
+    });
+    const virtualOrderRow = await prisma.order.findUniqueOrThrow({
+      where: { orderCode: pendingVirtual.orderCode },
+    });
+    createdOrderIds.push(virtualOrderRow.id);
+    createdUserIds.push(virtualOrderRow.clientId);
+
+    const approved = await approveOrderForForum({
+      orderCode: pendingVirtual.orderCode,
+      adminId: admin.id,
+    });
+    expect(approved.status).toBe("PUBLISHED_OPEN");
+
+    // 2. Verified CTV claims the virtual order just like a normal real order (locks 15% = 60,000đ bond)
+    const claimed = await claimOrderAsMentor({
+      orderCode: pendingVirtual.orderCode,
+      mentorId: mentor.id,
+    });
+    expect(claimed.status).toBe("IN_PROGRESS");
+    expect(claimed.mentorBondLocked).toBe(60_000);
+
+    // 3. Workspace DTO hides isVirtualSeed from CTV, shows isVirtualSeed=true ONLY to Admin!
+    const ctvWorkspace = await getMaskedWorkspaceOrder(
+      pendingVirtual.orderCode,
+      { id: mentor.id, role: "MENTOR" }
+    );
+    expect(ctvWorkspace?.isVirtualSeed).toBeUndefined();
+    expect(ctvWorkspace?.isClientEscrow100Locked).toBe(true);
+
+    const adminWorkspace = await getMaskedWorkspaceOrder(
+      pendingVirtual.orderCode,
+      { id: admin.id, role: "ADMIN" }
+    );
+    expect(adminWorkspace?.isVirtualSeed).toBe(true);
+
+    // 4. Even if marked delivered & past auto-accept window, cron NEVER auto-settles virtual orders & direct accept is blocked!
+    await prisma.order.update({
+      where: { id: virtualOrderRow.id },
+      data: {
+        status: "DELIVERED_AWAITING_CLIENT",
+        deliveredAt: new Date(Date.now() - 200 * 60 * 60 * 1000),
+      },
+    });
+    const sweep = await autoAcceptExpiredDeliverables(new Date());
+    expect(sweep.settledCodes).not.toContain(pendingVirtual.orderCode);
+    await expect(
+      acceptDeliverable({
+        orderCode: pendingVirtual.orderCode,
+        clientId: admin.id,
+      })
+    ).rejects.toThrow();
+
+    // 5. Admin clicks "Hủy đơn ảo & Hoàn 100% cọc CTV" -> Mentor gets exact 500,000đ back & reconciliation matches 100%!
+    const released = await releaseVirtualSeedOrderClaim({
+      orderCode: pendingVirtual.orderCode,
+      adminId: admin.id,
+    });
+    expect(released.status).toBe("CANCELLED_REFUNDED");
+    expect(released.refundedBondVnd).toBe(60_000);
+
+    const freshMentorWallet = await prisma.wallet.findUniqueOrThrow({
+      where: { userId: mentor.id },
+    });
+    expect(Number(freshMentorWallet.availableBalance)).toBe(500_000);
+    expect(Number(freshMentorWallet.lockedMentorBond)).toBe(0);
+    const reconciledMentor = await computeReconciledAvailableBalance(
+      prisma,
+      freshMentorWallet.id
+    );
+    expect(reconciledMentor).toBe(500_000);
+
+    // 6. Admin can also reject an unapproved virtual order cleanly without real escrow errors
+    const rejectableVirtual = await createSeedCommunityOrder({
+      customUsername: `svrej${String(stamp).slice(-5)}`,
+      clientTierLevel: 1,
+      categorySlug: "kinh-te-quan-tri",
+      title: "Nhờ xem lại đề cương tiểu luận hành vi người tiêu dùng trong tối nay",
+      publicSummary:
+        "em mới lên sơ bộ 3 chương cho bài tiểu luận 2000 từ mà chưa rõ cách đặt câu hỏi nghiên cứu sao cho chặt chẽ ạ",
+      orderAmount: 300_000,
+      status: "FUNDED_PENDING_APPROVAL",
+    });
+    const rejectRow = await prisma.order.findUniqueOrThrow({
+      where: { orderCode: rejectableVirtual.orderCode },
+    });
+    createdOrderIds.push(rejectRow.id);
+    createdUserIds.push(rejectRow.clientId);
+
+    const rejected = await rejectOrderAndRefund({
+      orderCode: rejectableVirtual.orderCode,
+      adminId: admin.id,
+      reason: "Không duyệt đơn ảo này",
+    });
+    expect(rejected.status).toBe("REJECTED_REFUNDED");
+    expect(rejected.refundedAmount).toBe(0);
   });
 });

@@ -9,6 +9,7 @@ import {
   decodeSeedMeta,
   generateAvailableSeedUsername,
   generateBatchNaturalSeedOrders,
+  releaseVirtualSeedOrderClaim,
 } from "@/modules/community/seed-orders.service";
 import type { TierLevelNumber } from "@/lib/member-tiers";
 
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
           include: {
             category: { select: { slug: true, name: true } },
             client: { select: { id: true, publicCode: true, username: true } },
+            mentor: { select: { id: true, publicCode: true, username: true } },
           },
           orderBy: { createdAt: "desc" },
           take: 80,
@@ -69,6 +71,12 @@ export async function GET(request: Request) {
           publicCode: o.client.publicCode,
           username: o.client.username,
           clientTierLevel: meta?.clientTierLevel ?? 1,
+          claimedByRealMentor: Boolean(o.mentorId),
+          claimedMentorAlias: o.mentor
+            ? `Chuyên gia #${o.mentor.publicCode.replace(/^#+/, "")}${o.mentor.username ? ` (@${o.mentor.username})` : ""}`
+            : null,
+          mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
+          mentorBondLocked: o.mentorBondLocked,
           createdAt: o.createdAt.toISOString(),
         };
       }),
@@ -80,11 +88,31 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireRole(["ADMIN"]);
+    const admin = await requireRole(["ADMIN"]);
     const body = (await request.json().catch(() => ({}))) as Record<
       string,
       unknown
     >;
+
+    if (body.mode === "release_claim") {
+      const orderCode = String(body.orderCode ?? "").trim();
+      if (!orderCode) {
+        return NextResponse.json(
+          { error: "Thiếu mã đơn ảo cần hủy nhận & hoàn cọc." },
+          { status: 400 }
+        );
+      }
+      const released = await releaseVirtualSeedOrderClaim({
+        orderCode,
+        adminId: admin.id,
+        reopen: Boolean(body.reopen),
+        note: typeof body.note === "string" ? body.note : undefined,
+      });
+      return NextResponse.json({
+        ok: true,
+        released,
+      });
+    }
 
     if (body.mode === "batch") {
       const count = Number(body.count ?? 5);
@@ -101,6 +129,7 @@ export async function POST(request: Request) {
       tierRaw === 2 || tierRaw === 3 ? tierRaw : 1;
     const statusRaw = String(body.status ?? "PUBLISHED_OPEN");
     const allowedStatus =
+      statusRaw === "FUNDED_PENDING_APPROVAL" ||
       statusRaw === "IN_PROGRESS" ||
       statusRaw === "DELIVERED_AWAITING_CLIENT" ||
       statusRaw === "SETTLED"
@@ -136,7 +165,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireRole(["ADMIN"]);
+    const admin = await requireRole(["ADMIN"]);
     const url = new URL(request.url);
     const orderCode = (url.searchParams.get("orderCode") ?? "").trim();
     if (!orderCode) {
@@ -158,7 +187,18 @@ export async function DELETE(request: Request) {
       );
     }
 
-    // Delete the order only — keep the User row (`publicCode` & `username`) reserved so no future user ever reuses that alias if desired, OR keep DB clean
+    // Safety guard: if a real Contributor (CTV) currently has a locked bond on this virtual order,
+    // automatically refund 100% of their bond first so no funds can ever be orphaned!
+    if (target.mentorId && target.mentorBondLocked && target.mentorBondAmount > 0n) {
+      await releaseVirtualSeedOrderClaim({
+        orderCode: target.orderCode,
+        adminId: admin.id,
+        reopen: false,
+        note: "Đơn ảo đã được quản trị viên gỡ khỏi bảng tin và hoàn 100% tiền cọc cam kết về ví CTV.",
+      });
+    }
+
+    // Delete the order only — keep the User row (`publicCode` & `username`) reserved so no future user ever reuses that alias
     await prisma.order.delete({ where: { id: target.id } });
 
     return NextResponse.json({ ok: true, deletedOrderCode: orderCode });

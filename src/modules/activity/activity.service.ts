@@ -11,6 +11,7 @@ export type UserActivityActionType =
   | "ORDER_FUNDED"
   | "ORDER_APPROVED"
   | "ORDER_REJECTED"
+  | "ORDER_CANCELLED"
   | "ORDER_CLAIMED"
   | "ORDER_ASSIGNED"
   | "ORDER_DELIVERED"

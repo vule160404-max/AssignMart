@@ -57,15 +57,15 @@ export function WorkspaceRouteSkeleton() {
                 />
               </svg>
 
-              <div className="am-loader-core relative flex h-[48px] w-[48px] items-center justify-center rounded-[15px] border border-[#2447E5]/14 bg-white p-1.5 shadow-[0_8px_18px_-6px_rgba(36,71,229,0.22)]">
+              <div className="am-loader-core relative flex h-[44px] w-[44px] items-center justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/brand-logo-transparent.png"
                   alt=""
-                  width={34}
-                  height={34}
+                  width={36}
+                  height={36}
                   aria-hidden="true"
-                  className="h-[34px] w-[34px] object-contain"
+                  className="h-[36px] w-[36px] object-contain"
                 />
               </div>
             </div>

@@ -7,7 +7,11 @@ import {
   getTierFeeBps,
 } from "@/config/brand";
 import { MentorMarketClient } from "@/components/portal/MentorMarketClient";
-import { COMMUNITY_SEED_EMAIL_SUFFIX } from "@/modules/community/seed-orders.service";
+import {
+  ensureInitialCommunitySeedOrders,
+  isVirtualSeedEmail,
+  sanitizeSeedPrivateInstructionsForMentor,
+} from "@/modules/community/seed-orders.service";
 
 export const dynamic = "force-dynamic";
 
@@ -21,17 +25,16 @@ export default async function MentorMarketPage() {
   const tier = user.mentorProfile?.tier ?? "TIER_1_NOVICE";
   const feeBps = getTierFeeBps(tier);
 
+  await ensureInitialCommunitySeedOrders();
+
   const openOrders = await prisma.order.findMany({
     where: {
       status: "PUBLISHED_OPEN",
       mentorId: null,
-      client: {
-        email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
-      },
     },
     include: {
       category: true,
-      client: { select: { publicCode: true } },
+      client: { select: { publicCode: true, email: true } },
       files: {
         where: { fileStage: "PROMPT_ATTACHMENT" },
         select: { id: true },
@@ -43,12 +46,18 @@ export default async function MentorMarketPage() {
   const marketOrders = openOrders.map((o) => {
     const amount = toSafeVndNumber(o.orderAmount);
     const feeAmount = Math.floor((amount * feeBps) / 10000);
+    const displayPrivateInstructions = isVirtualSeedEmail(o.client.email)
+      ? sanitizeSeedPrivateInstructionsForMentor(
+          o.privateInstructions,
+          o.publicSummary
+        )
+      : o.privateInstructions;
     return {
       id: o.id,
       orderCode: o.orderCode,
       title: o.title,
       publicSummary: o.publicSummary,
-      privateInstructions: isVerified ? o.privateInstructions : null,
+      privateInstructions: isVerified ? displayPrivateInstructions : null,
       promptFilesCount: o.files.length,
       categoryName: o.category.name,
       academicLevel: o.academicLevel,

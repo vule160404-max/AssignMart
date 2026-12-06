@@ -429,6 +429,38 @@ export function WorkspaceClient({
     }
   }
 
+  async function handleReleaseVirtualSeedClaim() {
+    setActionMsg(null);
+    setBusyAction("release-virtual");
+    try {
+      const res = await fetch("/api/admin/seed-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "release_claim",
+          orderCode: order.orderCode,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          type: "err",
+          text: data.error || "Không thể hủy nhận đơn ảo.",
+        });
+        return;
+      }
+      setActionMsg({
+        type: "ok",
+        text: `Đã hủy đơn ảo #${order.orderCode} và hoàn 100% cọc cam kết về ví Cộng tác viên.`,
+      });
+      window.dispatchEvent(new Event("uniescrow:wallet-sync"));
+      await pollWorkspace();
+      router.refresh();
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   const statusMeta = ORDER_STATUS_META[order.status] ?? {
     label: order.status,
     className: "border-slate-200 bg-slate-100 text-slate-800",
@@ -667,6 +699,34 @@ export function WorkspaceClient({
         ),
       }}
     >
+
+      {order.isViewerAdmin && order.isVirtualSeed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-fuchsia-300 bg-fuchsia-50 px-5 py-3.5 text-xs text-fuchsia-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-fuchsia-300 bg-fuchsia-200 px-2.5 py-0.5 text-[10.5px] font-extrabold tracking-wide text-fuchsia-900">
+              ĐƠN ẢO
+            </span>
+            <span className="font-semibold">
+              Chỉ Admin thấy nhãn này: đây là đơn cộng đồng (Seed), không có tiền ký quỹ thật từ khách và sẽ không tự giải ngân.
+            </span>
+          </div>
+          {order.status !== "CANCELLED_REFUNDED" && (
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleReleaseVirtualSeedClaim}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-fuchsia-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-fuchsia-800 disabled:opacity-50"
+            >
+              {busyAction === "release-virtual" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+              Hủy đơn ảo &amp; Hoàn 100% cọc CTV
+            </button>
+          )}
+        </div>
+      )}
 
       {actionMsg && (
         <div

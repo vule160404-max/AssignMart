@@ -10,6 +10,10 @@ import { listPublicForumOrders } from "@/modules/orders/dto-mapper";
 import { createOrderDraft } from "@/modules/orders/order.service";
 import { uploadOrderPromptAttachment } from "@/modules/chat/chat.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
+import {
+  isVirtualSeedEmail,
+  sanitizeSeedPrivateInstructionsForMentor,
+} from "@/modules/community/seed-orders.service";
 
 export async function GET(request: Request) {
   try {
@@ -122,7 +126,7 @@ export async function GET(request: Request) {
         },
         include: {
           category: true,
-          client: { select: { publicCode: true } },
+          client: { select: { publicCode: true, email: true } },
           files: {
             where: { fileStage: "PROMPT_ATTACHMENT" },
             select: { id: true },
@@ -141,12 +145,18 @@ export async function GET(request: Request) {
             calculateRequiredMentorBond(o.orderAmount, tier)
           );
           const feeAmount = Math.floor((amount * feeBps) / 10000);
+          const displayPrivateInstructions = isVirtualSeedEmail(o.client.email)
+            ? sanitizeSeedPrivateInstructionsForMentor(
+                o.privateInstructions,
+                o.publicSummary
+              )
+            : o.privateInstructions;
           return {
             id: o.id,
             orderCode: o.orderCode,
             title: o.title,
             publicSummary: o.publicSummary,
-            privateInstructions: isVerified ? o.privateInstructions : null,
+            privateInstructions: isVerified ? displayPrivateInstructions : null,
             promptFilesCount: o.files.length,
             categoryName: o.category.name,
             categorySlug: o.category.slug,

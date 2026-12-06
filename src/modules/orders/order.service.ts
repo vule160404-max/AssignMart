@@ -34,6 +34,10 @@ import {
   sendOrderSettledMentorTelegram,
 } from "@/modules/notifications/telegram.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
+import {
+  COMMUNITY_SEED_EMAIL_SUFFIX,
+  isVirtualSeedEmail,
+} from "@/modules/community/seed-orders.service";
 
 export class OrderDomainError extends Error {
   public readonly statusCode: number;
@@ -623,10 +627,15 @@ export async function approveOrderForForum(params: {
 }) {
   const txOut = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
+    const client = await tx.user.findUnique({
+      where: { id: order.clientId },
+      select: { email: true },
+    });
+    const isVirtualSeed = isVirtualSeedEmail(client?.email);
 
     if (
       order.status !== "FUNDED_PENDING_APPROVAL" ||
-      order.escrowLockedAmount < order.orderAmount
+      (!isVirtualSeed && order.escrowLockedAmount < order.orderAmount)
     ) {
       throw new OrderDomainError(
         "Từ chối duyệt đăng: Đơn hàng chưa được khóa đủ 100% tiền ký quỹ hoặc không ở trạng thái chờ duyệt."
@@ -637,13 +646,17 @@ export async function approveOrderForForum(params: {
       where: { id: order.categoryId },
     });
 
+    const preserveSeedMeta =
+      isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
+
     const updated = await tx.order.update({
       where: { id: order.id },
       data: {
         status: "PUBLISHED_OPEN",
-        approvalNote:
-          params.approvalNote ??
-          "Đã kiểm tra nội dung hợp lệ & xác nhận sàn đang giữ đủ 100% tiền.",
+        approvalNote: preserveSeedMeta
+          ? order.approvalNote
+          : (params.approvalNote ??
+            "Đã kiểm tra nội dung hợp lệ & xác nhận sàn đang giữ đủ 100% tiền."),
       },
     });
 
@@ -659,6 +672,7 @@ export async function approveOrderForForum(params: {
     return {
       id: updated.id,
       clientId: order.clientId,
+      isVirtualSeed,
       title: order.title,
       categoryName: category?.name ?? "Học thuật",
       deadlineAt: order.deadlineAt,
@@ -668,28 +682,30 @@ export async function approveOrderForForum(params: {
     };
   });
 
-  try {
-    await Promise.all([
-      sendOrderApprovedClientTelegram({
-        clientId: txOut.clientId,
-        orderId: txOut.id,
-        orderCode: txOut.orderCode,
-        orderTitle: txOut.title,
-        orderAmount: txOut.orderAmount,
-      }),
-      recordUserActivity({
-        userId: txOut.clientId,
-        actorRole: "CLIENT",
-        actionType: "ORDER_APPROVED",
-        title: `Đơn #${txOut.orderCode} đã được duyệt đăng lên Sảnh đơn`,
-        detail: `Đề tài: ${txOut.title} (${txOut.categoryName})`,
-        amountVnd: txOut.orderAmount,
-        relatedOrderId: txOut.id,
-        relatedOrderCode: txOut.orderCode,
-      }),
-    ]);
-  } catch {
-    // Non-fatal
+  if (!txOut.isVirtualSeed) {
+    try {
+      await Promise.all([
+        sendOrderApprovedClientTelegram({
+          clientId: txOut.clientId,
+          orderId: txOut.id,
+          orderCode: txOut.orderCode,
+          orderTitle: txOut.title,
+          orderAmount: txOut.orderAmount,
+        }),
+        recordUserActivity({
+          userId: txOut.clientId,
+          actorRole: "CLIENT",
+          actionType: "ORDER_APPROVED",
+          title: `Đơn #${txOut.orderCode} đã được duyệt đăng lên Sảnh đơn`,
+          detail: `Đề tài: ${txOut.title} (${txOut.categoryName})`,
+          amountVnd: txOut.orderAmount,
+          relatedOrderId: txOut.id,
+          relatedOrderCode: txOut.orderCode,
+        }),
+      ]);
+    } catch {
+      // Non-fatal
+    }
   }
 
   return {
@@ -718,52 +734,68 @@ export async function rejectOrderAndRefund(params: {
       );
     }
 
-    const refund = await refundClientOrderEscrow(
-      {
-        orderId: order.id,
-        reason: `Hoàn 100% tiền ký quỹ do từ chối duyệt đăng: ${params.reason.trim()}`,
-      },
-      tx
-    );
+    const client = await tx.user.findUnique({
+      where: { id: order.clientId },
+      select: { email: true },
+    });
+    const isVirtualSeed = isVirtualSeedEmail(client?.email);
+
+    let refundedAmount = 0;
+    if (!isVirtualSeed || order.escrowLockedAmount > 0n) {
+      const refund = await refundClientOrderEscrow(
+        {
+          orderId: order.id,
+          reason: `Hoàn 100% tiền ký quỹ do từ chối duyệt đăng: ${params.reason.trim()}`,
+        },
+        tx
+      );
+      refundedAmount = refund.refundedAmount;
+    }
+
+    const preserveSeedMeta =
+      isVirtualSeed && Boolean(order.approvalNote?.startsWith("SEED_META:"));
 
     const updated = await tx.order.update({
       where: { id: order.id },
       data: {
         status: "REJECTED_REFUNDED",
-        approvalNote: params.reason.trim(),
+        approvalNote: preserveSeedMeta ? order.approvalNote : params.reason.trim(),
       },
     });
 
     return {
       id: updated.id,
       clientId: order.clientId,
+      isVirtualSeed,
       title: order.title,
       orderCode: updated.orderCode,
       status: updated.status,
-      refundedAmount: refund.refundedAmount,
+      refundedAmount,
     };
   });
 
-  await Promise.all([
-    sendOrderRejectedClientTelegram({
-      clientId: txOut.clientId,
-      orderId: txOut.id,
-      orderCode: txOut.orderCode,
-      orderTitle: txOut.title,
-      refundedAmount: txOut.refundedAmount,
-      reason: params.reason.trim(),
-    }).catch(() => undefined),
-    recordUserActivity({
-      userId: txOut.clientId,
-      actorRole: "CLIENT",
-      actionType: "ORDER_REJECTED",
-      title: `Đơn #${txOut.orderCode} bị từ chối & đã hoàn 100% tiền về ví`,
-      detail: `Lý do: ${params.reason.trim()}`,
-      amountVnd: txOut.refundedAmount,
-      relatedOrderId: txOut.id,
-      relatedOrderCode: txOut.orderCode,
-    }),
-  ]);
+  if (!txOut.isVirtualSeed) {
+    await Promise.all([
+      sendOrderRejectedClientTelegram({
+        clientId: txOut.clientId,
+        orderId: txOut.id,
+        orderCode: txOut.orderCode,
+        orderTitle: txOut.title,
+        refundedAmount: txOut.refundedAmount,
+        reason: params.reason.trim(),
+      }).catch(() => undefined),
+      recordUserActivity({
+        userId: txOut.clientId,
+        actorRole: "CLIENT",
+        actionType: "ORDER_REJECTED",
+        title: `Đơn #${txOut.orderCode} bị từ chối & đã hoàn 100% tiền về ví`,
+        detail: `Lý do: ${params.reason.trim()}`,
+        amountVnd: txOut.refundedAmount,
+        relatedOrderId: txOut.id,
+        relatedOrderCode: txOut.orderCode,
+      }),
+    ]);
+  }
 
   return {
     id: txOut.id,
@@ -1001,16 +1033,32 @@ export async function claimOrderAsMentor(params: {
       };
     });
 
+    const isVirtualSeedClient = isVirtualSeedEmail(txOut.clientEmail);
     try {
       await Promise.all([
-        sendOrderClaimedClientTelegram({
-          clientId: txOut.clientId,
-          orderId: txOut.orderId,
-          orderCode: txOut.orderCode,
-          orderTitle: txOut.orderTitle,
-          mentorAlias: txOut.mentorAlias,
-          deadlineAt: txOut.deadlineAt,
-        }),
+        ...(isVirtualSeedClient
+          ? []
+          : [
+              sendOrderClaimedClientTelegram({
+                clientId: txOut.clientId,
+                orderId: txOut.orderId,
+                orderCode: txOut.orderCode,
+                orderTitle: txOut.orderTitle,
+                mentorAlias: txOut.mentorAlias,
+                deadlineAt: txOut.deadlineAt,
+              }),
+              recordUserActivity({
+                userId: txOut.clientId,
+                actorRole: "CLIENT",
+                actionType: "ORDER_CLAIMED",
+                title: `Đơn #${txOut.orderCode} đã có chuyên gia nhận làm`,
+                detail: `Đề tài: ${txOut.orderTitle}`,
+                amountVnd: txOut.orderAmount,
+                relatedOrderId: txOut.orderId,
+                relatedOrderCode: txOut.orderCode,
+                counterpartyLabel: txOut.mentorAlias,
+              }),
+            ]),
         sendOrderAssignedMentorTelegram({
           mentorId: txOut.mentorId,
           orderId: txOut.orderId,
@@ -1020,17 +1068,6 @@ export async function claimOrderAsMentor(params: {
           platformFeeBps: txOut.platformFeeBps,
           deadlineAt: txOut.deadlineAt,
           assignedByAdmin: false,
-        }),
-        recordUserActivity({
-          userId: txOut.clientId,
-          actorRole: "CLIENT",
-          actionType: "ORDER_CLAIMED",
-          title: `Đơn #${txOut.orderCode} đã có chuyên gia nhận làm`,
-          detail: `Đề tài: ${txOut.orderTitle}`,
-          amountVnd: txOut.orderAmount,
-          relatedOrderId: txOut.orderId,
-          relatedOrderCode: txOut.orderCode,
-          counterpartyLabel: txOut.mentorAlias,
         }),
         recordUserActivity({
           userId: txOut.mentorId,
@@ -1091,6 +1128,12 @@ export async function claimOrderInHouseByAdmin(params: {
         throw new OrderDomainError(
           "Không thể nhận nội bộ đơn hàng do chính tài khoản này đăng.",
           400
+        );
+      }
+
+      if (isVirtualSeedEmail(client.email)) {
+        throw new OrderDomainError(
+          "Đây là ĐƠN ẢO (Seed cộng đồng) — đội ngũ sàn không cần tự nhận làm."
         );
       }
 
@@ -1279,6 +1322,11 @@ export async function assignOrderToMentorByAdmin(params: {
         throw new OrderDomainError(
           `Không thể điều phối gán đơn đang ở trạng thái ${order.status}.`,
           409
+        );
+      }
+      if (isVirtualSeedEmail(client.email)) {
+        throw new OrderDomainError(
+          "Đây là ĐƠN ẢO (Seed cộng đồng) — không dùng nút gán CTV có thanh toán thật."
         );
       }
       if (order.escrowLockedAmount < order.orderAmount) {
@@ -1673,10 +1721,25 @@ export async function acceptDeliverable(params: {
 }) {
   const txResult = await prisma.$transaction(async (tx) => {
     const order = await findOrderByIdentifier(tx, params);
-    const actor = await tx.user.findUnique({ where: { id: params.clientId } });
+    const [actor, orderClient] = await Promise.all([
+      tx.user.findUnique({ where: { id: params.clientId } }),
+      tx.user.findUnique({
+        where: { id: order.clientId },
+        select: { email: true },
+      }),
+    ]);
 
     if (order.clientId !== params.clientId && actor?.role !== "ADMIN") {
       throw new OrderDomainError("Chỉ Khách hàng của đơn mới có quyền nghiệm thu.", 403);
+    }
+
+    if (
+      isVirtualSeedEmail(orderClient?.email) &&
+      order.escrowLockedAmount < order.orderAmount
+    ) {
+      throw new OrderDomainError(
+        "Đơn ảo (Seed cộng đồng) chưa có nguồn tiền ký quỹ thật — không thể nghiệm thu giải ngân. Dùng nút Hủy đơn ảo & Hoàn 100% cọc CTV."
+      );
     }
 
     if (
@@ -1809,6 +1872,9 @@ export async function autoAcceptExpiredDeliverables(referenceNow: Date = new Dat
     where: {
       status: "DELIVERED_AWAITING_CLIENT",
       deliveredAt: { lt: cutoff },
+      client: {
+        email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+      },
     },
   });
 
@@ -2019,7 +2085,13 @@ export async function resolveDisputeByAdmin(params: {
   return prisma.$transaction(async (tx) => {
     const dispute = await tx.dispute.findUnique({
       where: { id: params.disputeId },
-      include: { order: true },
+      include: {
+        order: {
+          include: {
+            client: { select: { email: true } },
+          },
+        },
+      },
     });
 
     if (!dispute) {
@@ -2030,7 +2102,19 @@ export async function resolveDisputeByAdmin(params: {
     }
 
     const order = dispute.order;
+    const isVirtualSeed = isVirtualSeedEmail(order.client.email);
     const now = new Date();
+
+    if (
+      isVirtualSeed &&
+      (params.resolution === "PAY_MENTOR" ||
+        params.resolution === "SPLIT" ||
+        (params.resolution === "REFUND_CLIENT" && params.slashBond))
+    ) {
+      throw new OrderDomainError(
+        "Đơn này là ĐƠN ẢO (không có nguồn tiền ký quỹ thật). Vui lòng bấm Hoàn 100% khách (Trả lại cọc) hoặc dùng nút Hủy đơn ảo & Hoàn 100% cọc CTV."
+      );
+    }
 
     if (params.resolution === "REFUND_CLIENT") {
       let bondSlashed = false;

@@ -6,7 +6,10 @@ import { getPlatformLedgerSummary } from "@/modules/ledger/escrow.service";
 import { verifyWithdrawalIntegrity } from "@/modules/ledger/wallet.service";
 import { buildPayoutQrForWithdrawal } from "@/modules/payments/pay-personal-client";
 import { scanOverdueHeartbeats } from "@/modules/orders/heartbeat.service";
-import { COMMUNITY_SEED_EMAIL_SUFFIX } from "@/modules/community/seed-orders.service";
+import {
+  COMMUNITY_SEED_EMAIL_SUFFIX,
+  isVirtualSeedEmail,
+} from "@/modules/community/seed-orders.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function GET() {
@@ -32,7 +35,7 @@ export async function GET() {
         where: { status: "FUNDED_PENDING_APPROVAL" },
         include: {
           category: true,
-          client: { select: { publicCode: true, username: true } },
+          client: { select: { publicCode: true, username: true, email: true } },
           files: {
             where: { fileStage: "PROMPT_ATTACHMENT" },
             select: {
@@ -49,11 +52,10 @@ export async function GET() {
         where: {
           status: "PUBLISHED_OPEN",
           mentorId: null,
-          client: { email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } } },
         },
         include: {
           category: true,
-          client: { select: { publicCode: true, username: true } },
+          client: { select: { publicCode: true, username: true, email: true } },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -67,11 +69,20 @@ export async function GET() {
               "DISPUTED",
             ],
           },
-          client: { email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } } },
+          OR: [
+            {
+              client: {
+                email: { not: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+              },
+            },
+            {
+              mentorId: { not: null },
+            },
+          ],
         },
         include: {
           category: true,
-          client: { select: { publicCode: true, username: true } },
+          client: { select: { publicCode: true, username: true, email: true } },
           mentor: { select: { publicCode: true, username: true } },
         },
         orderBy: { deadlineAt: "asc" },
@@ -111,7 +122,7 @@ export async function GET() {
               orderAmount: true,
               mentorBondAmount: true,
               mentorBondLocked: true,
-              client: { select: { publicCode: true } },
+              client: { select: { publicCode: true, email: true } },
               mentor: { select: { publicCode: true } },
             },
           },
@@ -196,6 +207,7 @@ export async function GET() {
         academicLevel: o.academicLevel,
         clientAlias: `Khách #${o.client.publicCode}`,
         clientUsername: o.client.username ?? null,
+        isVirtualSeed: isVirtualSeedEmail(o.client.email),
         orderAmount: toSafeVndNumber(o.orderAmount),
         escrowLockedAmount: toSafeVndNumber(o.escrowLockedAmount),
         deadlineAt: o.deadlineAt.toISOString(),
@@ -210,6 +222,7 @@ export async function GET() {
         academicLevel: o.academicLevel,
         clientAlias: `Khách #${o.client.publicCode}`,
         clientUsername: o.client.username ?? null,
+        isVirtualSeed: isVirtualSeedEmail(o.client.email),
         orderAmount: toSafeVndNumber(o.orderAmount),
         mentorBondAmount: toSafeVndNumber(o.mentorBondAmount),
         deadlineAt: o.deadlineAt.toISOString(),
@@ -223,6 +236,7 @@ export async function GET() {
         categoryName: o.category.name,
         clientAlias: `Khách #${o.client.publicCode.replace(/^#+/, "")}`,
         clientUsername: o.client.username ?? null,
+        isVirtualSeed: isVirtualSeedEmail(o.client.email),
         mentorAlias: o.fulfilledInHouse
           ? `Chuyên gia #${o.mentor?.publicCode?.replace(/^#+/, "").startsWith("M-") ? o.mentor.publicCode.replace(/^#+/, "") : "M-001"} • Ban Chuyên Môn`
           : o.mentor
@@ -318,6 +332,7 @@ export async function GET() {
         mentorBondAmount: toSafeVndNumber(d.order.mentorBondAmount),
         mentorBondLocked: d.order.mentorBondLocked,
         clientAlias: `Khách #${d.order.client.publicCode.replace(/^#+/, "")}`,
+        isVirtualSeed: isVirtualSeedEmail(d.order.client.email),
         mentorAlias: d.order.mentor
           ? `Chuyên gia #${d.order.mentor.publicCode.replace(/^#+/, "")}`
           : "N/A",
