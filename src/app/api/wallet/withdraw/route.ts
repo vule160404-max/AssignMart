@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
 import {
-  requireRole,
-  updateUserProfileAndBankSettings,
-} from "@/lib/auth";
-import {
-  createWithdrawalRequest,
+  createPinnedWithdrawalRequest,
   getUserLedgerEntries,
   getUserWalletSummary,
   listUserWithdrawalRequests,
@@ -25,6 +22,8 @@ export async function GET() {
       wallet,
       ledger,
       withdrawals,
+      bankAccounts: user.bankAccounts,
+      hasWithdrawalPin: user.hasWithdrawalPin,
     });
   } catch (err) {
     return apiErrorResponse(err);
@@ -42,23 +41,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const withdrawal = await createWithdrawalRequest({
+    const withdrawal = await createPinnedWithdrawalRequest({
       userId: user.id,
       amount: Number(body.amount),
-      bankCode: typeof body.bankCode === "string" ? body.bankCode : undefined,
-      bankName: typeof body.bankName === "string" ? body.bankName : undefined,
-      bankAccountNo: String(body.bankAccountNo || ""),
-      bankAccountHolder: String(body.bankAccountHolder || ""),
+      pin: typeof body.pin === "string" ? body.pin : "",
+      bankAccountId:
+        typeof body.bankAccountId === "string" ? body.bankAccountId : undefined,
     });
-
-    if (body.saveBankAsDefault) {
-      await updateUserProfileAndBankSettings({
-        userId: user.id,
-        bankCode: withdrawal.bankCode || body.bankCode || body.bankName,
-        bankAccountNo: withdrawal.bankAccountNo,
-        bankAccountHolder: withdrawal.bankAccountHolder,
-      }).catch(() => undefined);
-    }
 
     const wallet = await getUserWalletSummary(user.id);
 

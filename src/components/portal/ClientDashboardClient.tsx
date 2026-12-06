@@ -27,6 +27,8 @@ import {
   orderProgress,
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
+import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
+import type { UserBankAccountDto } from "@/lib/auth";
 
 export interface ClientOrderRow {
   id: string;
@@ -73,11 +75,15 @@ export function ClientDashboardClient({
   initialWallet,
   initialOrders,
   initialLedger,
+  bankAccounts = [],
+  hasWithdrawalPin = false,
 }: {
   publicCode: string;
   initialWallet: WalletSummaryProps;
   initialOrders: ClientOrderRow[];
   initialLedger: LedgerRow[];
+  bankAccounts?: UserBankAccountDto[];
+  hasWithdrawalPin?: boolean;
 }) {
   const router = useRouter();
   const [wallet, setWallet] = useState(initialWallet);
@@ -94,11 +100,6 @@ export function ClientDashboardClient({
     deadlineAt: string;
   } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [wdAmount, setWdAmount] = useState("100000");
-  const [wdBankName, setWdBankName] = useState("Vietcombank");
-  const [wdBankAcc, setWdBankAcc] = useState("");
-  const [wdBankHolder, setWdBankHolder] = useState("");
-  const [wdBusy, setWdBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
@@ -120,37 +121,6 @@ export function ClientDashboardClient({
     }
     window.dispatchEvent(new Event("uniescrow:wallet-sync"));
     router.refresh();
-  }
-
-  async function handleClientWithdraw(e: React.FormEvent) {
-    e.preventDefault();
-    setFeedback(null);
-    setWdBusy(true);
-    try {
-      const res = await fetch("/api/mentor/withdraw", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: Number(wdAmount),
-          bankName: wdBankName,
-          bankAccountNo: wdBankAcc,
-          bankAccountHolder: wdBankHolder,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFeedback({ type: "err", text: data.error || "Không thể tạo lệnh rút tiền." });
-        return;
-      }
-      setWdBankAcc("");
-      setFeedback({
-        type: "ok",
-        text: `Đã tạo yêu cầu rút ${formatVndClient(data.withdrawal.amount)} về ${data.withdrawal.bankName}. Sàn sẽ chuyển khoản cho bạn sớm nhất.`,
-      });
-      await refreshData();
-    } finally {
-      setWdBusy(false);
-    }
   }
 
   async function handleCancelOrder(orderCode: string) {
@@ -753,68 +723,13 @@ export function ClientDashboardClient({
         </div>
       )}
 
-      {/* Client Wallet Withdrawal Form */}
-      <form
-        onSubmit={handleClientWithdraw}
-        className="v4-double-bezel-window"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-[#06162D]">
-          <div className="flex items-center gap-2.5">
-            <IconCushion tone="emerald" size="xs">
-              <Banknote className="h-3.5 w-3.5" />
-            </IconCushion>
-            <span>Rút tiền hoàn trả / số dư ví về ngân hàng</span>
-          </div>
-          <Link
-            href="/settings?tab=withdraw"
-            className="text-xs font-semibold text-[#1D4ED8] hover:underline"
-          >
-            Chọn 42 ngân hàng NAPAS &amp; xem trạng thái →
-          </Link>
-        </div>
-        <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2 lg:grid-cols-5">
-          <input
-            type="number"
-            min={50000}
-            required
-            value={wdAmount}
-            onChange={(e) => setWdAmount(e.target.value)}
-            placeholder="Số tiền (VNĐ)"
-            className="rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm font-bold sm:text-xs"
-          />
-          <input
-            type="text"
-            required
-            value={wdBankName}
-            onChange={(e) => setWdBankName(e.target.value)}
-            placeholder="Ngân hàng (VD: VCB)"
-            className="rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
-          />
-          <input
-            type="text"
-            required
-            value={wdBankAcc}
-            onChange={(e) => setWdBankAcc(e.target.value)}
-            placeholder="Số tài khoản nhận"
-            className="rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm sm:text-xs"
-          />
-          <input
-            type="text"
-            required
-            value={wdBankHolder}
-            onChange={(e) => setWdBankHolder(e.target.value)}
-            placeholder="Tên chủ tài khoản"
-            className="rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
-          />
-          <button
-            type="submit"
-            disabled={wdBusy}
-            className="cursor-pointer rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-4 py-2 font-bold text-white transition-colors duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
-          >
-            {wdBusy ? "Đang gửi..." : "Gửi yêu cầu rút"}
-          </button>
-        </div>
-      </form>
+      {/* Client Wallet Withdrawal (Locked Bank + 6-Digit PIN) */}
+      <QuickPinWithdrawCard
+        availableBalance={wallet.availableBalance}
+        bankAccounts={bankAccounts}
+        hasWithdrawalPin={hasWithdrawalPin}
+        onSuccess={refreshData}
+      />
 
       {/* Transaction History */}
       <div className="board-frame">

@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import {
   authenticateOrCreateGoogleUser,
+  completeUserOnboarding,
   setUserUsername,
   switchUserRole,
 } from "@/lib/auth";
@@ -143,19 +144,20 @@ describe("Independent 3-Persona Full-Project E2E Audit (Client, Mentor, Admin)",
       expect(client.role).toBe("CLIENT");
       expect(mentorInit.role).toBe("CLIENT");
 
-      // Mentor switches role CLIENT -> MENTOR cleanly
-      const mentor = await switchUserRole({
+      // Mentor selects permanent role MENTOR + fixed username during initial onboarding
+      const clientUsername = `khach${tag}`;
+      const mentorUsername = `ctv${tag}`;
+      const mentor = await completeUserOnboarding({
         userId: mentorInit.id,
         role: "MENTOR",
+        phone: "0912345678",
+        username: mentorUsername,
       });
       expect(mentor.role).toBe("MENTOR");
       expect(mentor.publicCode.startsWith("M-")).toBe(true);
 
-      // 3. Mandatory Web Username Setup + Telegram /start -> type username linking
-      const clientUsername = `khach${tag}`;
-      const mentorUsername = `ctv${tag}`;
+      // 3. Mandatory Web Username Setup for Client + Telegram /start -> type username linking
       await setUserUsername({ userId: client.id, username: clientUsername });
-      await setUserUsername({ userId: mentor.id, username: mentorUsername });
 
       const linkClient = await handleInboundTelegramUpdate({
         update_id: 77001,
@@ -272,10 +274,10 @@ describe("Independent 3-Persona Full-Project E2E Audit (Client, Mentor, Admin)",
       expect(claimed1.status).toBe("IN_PROGRESS");
       expect(claimed1.mentorBondLocked).toBe(150_000); // 15% of 1,000,000đ
 
-      // Switching MENTOR -> CLIENT while holding active bond MUST be blocked (409)
+      // Role switching is permanently locked for every account (403)
       await expect(
         switchUserRole({ userId: mentor.id, role: "CLIENT" })
-      ).rejects.toThrow(/tiền cọc cam kết/);
+      ).rejects.toThrow(/1 vai trò cố định/);
 
       // Workspace Chat: Normal message succeeds, phone/Zalo contact leak blocked!
       const okMsg = await sendOrderMessage({

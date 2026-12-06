@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Phone, Landmark, Loader2, ArrowRight } from "lucide-react";
+import { ShieldCheck, Phone, Lock, Loader2, ArrowRight } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { PortalPage } from "./PortalHero";
 import {
   MentorUsernameField,
   checkMentorUsernameRules,
 } from "./MentorUsernameField";
-import { NapasBankPicker } from "./NapasBankPicker";
 
 export function OnboardingClient({ user }: { user: SessionUser }) {
   const router = useRouter();
@@ -17,9 +16,8 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
     user.role === "MENTOR" ? "MENTOR" : "CLIENT"
   );
   const [phone, setPhone] = useState(user.phone ?? "");
-  const [username, setUsername] = useState(
-    user.username ?? user.mentorUsername ?? ""
-  );
+  const existingUsername = user.username ?? user.mentorUsername ?? "";
+  const [username, setUsername] = useState(existingUsername);
   const [degreeLevel, setDegreeLevel] = useState(
     user.mentorProfile?.degreeLevel || "Thạc sĩ"
   );
@@ -27,14 +25,11 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
     user.mentorProfile?.specialties.join(", ") || "Kinh tế lượng, Stata, SPSS"
   );
   const [bio, setBio] = useState("");
-  const [addBankNow, setAddBankNow] = useState(false);
-  const [bankCode, setBankCode] = useState(user.savedBankCode || "VCB");
-  const [bankAccountNo, setBankAccountNo] = useState(user.savedBankAccountNo ?? "");
-  const [bankAccountHolder, setBankAccountHolder] = useState(
-    user.savedBankAccountHolder ?? ""
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isRoleLocked = Boolean(user.onboardingCompleted && user.role !== "ADMIN");
+  const isUsernameLocked = Boolean(existingUsername);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -44,9 +39,9 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
       setError("Vui lòng nhập số điện thoại liên hệ.");
       return;
     }
-    if (!checkMentorUsernameRules(username).isValid) {
+    if (!isUsernameLocked && !checkMentorUsernameRules(username).isValid) {
       setError(
-        "Vui lòng đặt Username tiếng Anh hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng) để đồng bộ Web & Telegram."
+        "Vui lòng đặt Username tiếng Anh hợp lệ (3–24 ký tự a-z, 0-9, không dấu, không khoảng trắng)."
       );
       return;
     }
@@ -59,13 +54,10 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
         body: JSON.stringify({
           role,
           phone,
-          username,
+          username: isUsernameLocked ? undefined : username,
           degreeLevel: role === "MENTOR" ? degreeLevel : undefined,
           specialties: role === "MENTOR" ? specialties : undefined,
           bio: role === "MENTOR" ? bio : undefined,
-          bankCode: addBankNow ? bankCode : undefined,
-          bankAccountNo: addBankNow ? bankAccountNo : undefined,
-          bankAccountHolder: addBankNow ? bankAccountHolder : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -89,12 +81,12 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
     <PortalPage
       className="mx-auto max-w-3xl space-y-6"
       hero={{
-        crumbs: [{ label: "Hoàn tất hồ sơ" }],
+        crumbs: [{ label: "Thiết lập tài khoản" }],
         eyebrow: `Xin chào ${user.email}`,
-        title: "Hoàn tất hồ sơ để",
-        accent: "bắt đầu giao dịch an toàn.",
+        title: "Chọn vai trò cố định để",
+        accent: "bắt đầu trên AssignMart.",
         description:
-          "Chọn vai trò, nhập số điện thoại liên hệ và đặt Username định danh để bắt đầu.",
+          "Mỗi tài khoản Google chỉ chọn 1 vai trò duy nhất và 1 Username cố định để đồng bộ Web & Telegram.",
       }}
     >
       <form onSubmit={handleSubmit} className="v4-double-bezel-window space-y-5">
@@ -105,44 +97,57 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
         )}
 
         <div>
-          <div className="mb-2 text-xs font-bold text-[#06162D]">
-            1. Bạn tham gia sàn với vai trò nào?
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#06162D]">
+              1. Chọn vai trò duy nhất cho tài khoản này
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-200">
+              <Lock className="h-3 w-3" />
+              Khóa cố định sau khi xác nhận
+            </span>
           </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
-              onClick={() => setRole("CLIENT")}
-              className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
+              disabled={isRoleLocked && user.role !== "CLIENT"}
+              onClick={() => !isRoleLocked && setRole("CLIENT")}
+              className={`cursor-pointer rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 role === "CLIENT"
                   ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
                   : "border-[#DCE5FA] bg-white hover:bg-slate-50"
               }`}
             >
               <div className="text-sm font-bold text-[#06162D]">
-                Tôi đi thuê bài (#K-xxxx)
+                Khách hàng đặt bài (#K-xxxx)
               </div>
               <div className="mt-1 text-xs text-slate-600">
-                Đăng bài miễn phí, gửi tiền giữ hộ &amp; xem trước bài làm rồi mới trả tiền.
+                Đăng yêu cầu bài tập/đồ án, giữ tiền an toàn tại sàn, kiểm tra bản xem trước rồi mới trả tiền.
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => setRole("MENTOR")}
-              className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
+              disabled={isRoleLocked && user.role !== "MENTOR"}
+              onClick={() => !isRoleLocked && setRole("MENTOR")}
+              className={`cursor-pointer rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 role === "MENTOR"
                   ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
                   : "border-[#DCE5FA] bg-white hover:bg-slate-50"
               }`}
             >
               <div className="text-sm font-bold text-[#06162D]">
-                Tôi nhận làm bài (#M-xxxx)
+                Cộng tác viên / Cố vấn học tập (#M-xxxx)
               </div>
               <div className="mt-1 text-xs text-slate-600">
-                Nộp bằng cấp, nhận đơn đúng chuyên môn và rút tiền công qua VietQR.
+                Nộp bằng cấp xác minh, nhận đơn đúng chuyên môn đã nạp sẵn tiền và rút thù lao về ngân hàng.
               </div>
             </button>
           </div>
+
+          <p className="mt-2 text-[11.5px] font-medium text-amber-900">
+            Lưu ý: Mỗi tài khoản Google chỉ đăng ký 1 vai trò cố định (Khách hàng hoặc Cộng tác viên) và không thể đổi vai trò về sau.
+          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -163,22 +168,36 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 text-sm text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
           />
           <p className="text-[11.5px] text-slate-500">
-            Dùng khi cần hỗ trợ gấp hoặc xác minh rút tiền, không hiển thị công khai.
+            Dùng khi cần hỗ trợ gấp hoặc xác minh tài khoản, luôn được giữ kín.
           </p>
         </div>
 
-        <div className="space-y-4 rounded-xl bg-[#F3F7FE] p-4">
-          <MentorUsernameField
-            id="onb-username"
-            value={username}
-            onChange={setUsername}
-            required
-            label="3. Username định danh"
-          />
+        <div className="space-y-2 rounded-xl bg-[#F3F7FE] p-4">
+          {isUsernameLocked ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#06162D]">
+                <Lock className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                <span>3. Username định danh (Đã khóa cố định)</span>
+              </div>
+              <div className="rounded-xl border border-[#DCE5FA] bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#06162D]">
+                @{existingUsername}
+              </div>
+            </div>
+          ) : (
+            <>
+              <MentorUsernameField
+                id="onb-username"
+                value={username}
+                onChange={setUsername}
+                required
+                label="3. Username định danh (Khóa cố định, không thể sửa sau khi lưu)"
+              />
+            </>
+          )}
         </div>
 
         {role === "MENTOR" && (
-          <div className="space-y-4 rounded-xl border border-[#DCE5FA] bg-white p-4">
+          <div className="animate-panel-swap space-y-4 rounded-xl border border-[#DCE5FA] bg-white p-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-[#06162D]">
@@ -222,55 +241,10 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
           </div>
         )}
 
-        <div className="rounded-xl border border-[#DCE5FA] p-4">
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#06162D]">
-            <input
-              type="checkbox"
-              checked={addBankNow}
-              onChange={(e) => setAddBankNow(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#1D4ED8]"
-            />
-            <Landmark className="h-3.5 w-3.5 text-[#1D4ED8]" />
-            <span>Thêm tài khoản ngân hàng nhận tiền rút (tùy chọn)</span>
-          </label>
-
-          {addBankNow && (
-            <div className="mt-4 space-y-3">
-              <NapasBankPicker value={bankCode} onChange={setBankCode} />
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-bold text-[#06162D]">
-                    Số tài khoản
-                  </label>
-                  <input
-                    type="text"
-                    value={bankAccountNo}
-                    onChange={(e) => setBankAccountNo(e.target.value)}
-                    placeholder="VD: 1038889999"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm text-[#06162D] sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#06162D]">
-                    Tên chủ tài khoản
-                  </label>
-                  <input
-                    type="text"
-                    value={bankAccountHolder}
-                    onChange={(e) => setBankAccountHolder(e.target.value.toUpperCase())}
-                    placeholder="VD: NGUYEN VAN A"
-                    className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm uppercase text-[#06162D] sm:text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Email đã gắn bảo mật: <strong className="text-[#06162D]">{user.email}</strong>
+            Email Google: <strong className="text-[#06162D]">{user.email}</strong>
           </span>
 
           <button
@@ -279,7 +253,7 @@ export function OnboardingClient({ user }: { user: SessionUser }) {
             className="v4-btn-solid disabled:opacity-60"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            <span>{busy ? "Đang lưu hồ sơ..." : "Hoàn tất & Vào sàn"}</span>
+            <span>{busy ? "Đang lưu hồ sơ..." : "Xác nhận vai trò & Vào sàn"}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>

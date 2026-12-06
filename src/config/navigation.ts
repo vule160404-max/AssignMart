@@ -1,16 +1,10 @@
 /**
- * AssignMart V4 navigation map, wired to the live app:
- *  - Login CTAs point to `/login` (query preserved, e.g. `/login?vai-tro=khach-thue`).
- *  - "Đăng bài ngay" points straight to the client order composer `/client/orders/new`.
- *  - `/sanh-don` stays (rendered as the live DB board by the public route group).
- *  - All marketing subpage hrefs are kept as-is.
+ * AssignMart V4 navigation map:
+ * - Public (logged-out) bar: Tính năng, Giải pháp, Sảnh đơn (demo showcase), Về sàn.
+ * - Logged-in bar: Dedicated work-focused workspace bar tailored per role.
+ * - Unified policies/rules/terms hub lives at `/policies`.
  */
 
-/**
- * Mirrors `AM_ICON_NAMES` in `@/components/icons/AmIcon` exactly, so a nav item's `icon`
- * is assignable to `AmIconName` (and vice versa) without importing a UI component
- * into this config module.
- */
 export type NavIconName =
   | "dual-lock"
   | "eye-scan"
@@ -37,7 +31,6 @@ export type NavIconName =
   | "menu-bars"
   | "close-x";
 
-/** Alias kept for AssignMart V4 icon components. */
 export type AmIconName = NavIconName;
 
 export type MegaMenuKey = "tinh-nang" | "giai-phap" | "ve-san";
@@ -67,6 +60,12 @@ export interface DirectNavLink {
   icon: NavIconName;
 }
 
+export interface WorkspaceNavItem {
+  href: string;
+  label: string;
+  matchExact?: boolean;
+}
+
 export type NavBarItem =
   | { kind: "mega"; key: MegaMenuKey; label: string }
   | { kind: "link"; href: string; label: string; icon: NavIconName };
@@ -84,14 +83,13 @@ export interface FooterLinkColumn {
 
 export const HOME_ROUTE = "/" as const;
 
-/** Live application routes (DB-backed). */
 export const LIVE_ROUTES = {
-  board: "/marketplace",
-  boardAlias: "/sanh-don",
-  mentors: "/mentors",
-  escrowVerify: "/escrow-verify",
+  board: "/sanh-don",
+  boardAlias: "/marketplace",
+  orderTracking: "/theo-doi-don",
   library: "/library",
-  rules: "/rules",
+  policies: "/policies",
+  rules: "/policies",
   login: "/login",
   postOrder: "/client/orders/new",
   clientPortal: "/client",
@@ -99,94 +97,95 @@ export const LIVE_ROUTES = {
   mentorMarket: "/mentor/market",
   mentorKyc: "/mentor/kyc",
   adminPortal: "/admin",
+  settings: "/settings",
 } as const;
 
 export const MEGA_MENU_GROUPS: Record<MegaMenuKey, MegaMenuGroup> = {
   "tinh-nang": {
     key: "tinh-nang",
     label: "Tính năng",
-    mobileSummaryLabel: "Tính năng cốt lõi",
+    mobileSummaryLabel: "Tính năng nền tảng",
     footerNote:
-      "Vận hành tự động 24/7 cho mọi đơn hàng học thuật từ 200.000đ.",
+      "Thiết kế đơn giản, rõ ràng quyền lợi cho cả Khách hàng đặt bài và Cộng tác viên.",
     footerCta: {
-      label: "Xem biểu phí minh bạch",
+      label: "Xem biểu phí rõ ràng",
       href: "/bieu-phi",
     },
     items: [
       {
         href: "/khoa-coc-hai-dau",
-        title: "Bảo vệ hai chiều",
+        title: "Giữ tiền trung gian 2 chiều",
         description:
-          "Giữ ngân sách tại sàn từ 200.000đ, người nhận việc cam kết tiến độ 15%.",
+          "Khách nạp ngân sách vào sàn trước, cộng tác viên đặt cọc 15% giữ cam kết đúng hẹn.",
         icon: "dual-lock",
       },
       {
-        href: "/sanh-don",
-        title: "Sảnh đơn sẵn ngân sách",
-        description:
-          "Mọi bài đăng đều đã xác thực tài chính từ 200.000đ, lọc nhanh theo môn học.",
-        icon: "order-board",
-      },
-      {
         href: "/soi-bai-dau-mo",
-        title: "Soi bài đóng dấu mờ",
+        title: "Xem trước bài đóng dấu mờ",
         description:
-          "Xem trước trọn vẹn các trang bản thảo đạt chuẩn rồi mới mở khóa thanh toán.",
+          "Khách đọc kỹ nội dung, lập luận và số liệu trên trình duyệt rồi mới bấm duyệt trả tiền.",
         icon: "eye-scan",
       },
       {
         href: "/phong-an-danh",
-        title: "Phòng hợp tác ẩn danh",
+        title: "Phòng làm việc ẩn danh",
         description:
-          "Giao tiếp qua bí danh #K-xxxx và #M-xxxx, tự động ẩn thông tin cá nhân.",
+          "Trao đổi qua mã #K và #M, tự động chặn số điện thoại/Zalo và xóa tên tác giả ẩn trong file.",
         icon: "anon-vault",
       },
       {
         href: "/thanh-toan-vietqr",
-        title: "Khớp VietQR 1 giây",
+        title: "Nạp & rút tiền VietQR có PIN",
         description:
-          "Quét mã ngân hàng tự động xác nhận đơn tức thì, cộng tiền dư vào ví.",
+          "Quét mã ngân hàng cộng ví trong vài giây, rút tiền về 42 ngân hàng xác thực mã PIN 6 số.",
         icon: "bolt-qr",
       },
       {
         href: "/bao-ve-dung-hen",
-        title: "Bảo chứng đúng giờ +15%",
+        title: "Đền bù +15% khi trễ hạn",
         description:
-          "Trễ hạn nộp bài tự động hoàn 100% gốc và đền bù 15% cho người đặt bài.",
+          "Cộng tác viên trễ hạn hoặc bỏ dở, hệ thống hoàn 100% tiền gốc kèm đền bù về ví khách.",
         icon: "clock-guard",
+      },
+      {
+        href: "/sanh-don",
+        title: "Nhắc tiến độ qua Telegram",
+        description:
+          "Theo dõi mốc 50% – 80% bài làm và nhận thông báo tức thì trên Telegram ở từng bước.",
+        icon: "order-board",
       },
     ],
   },
   "giai-phap": {
     key: "giai-phap",
     label: "Giải pháp",
-    mobileSummaryLabel: "Giải pháp theo vai trò",
+    mobileSummaryLabel: "Giải pháp vấn đề",
     footerNote:
-      "Tách biệt rõ quyền lợi cho người đặt bài và chuyên gia thực hiện.",
+      "Giải quyết dứt điểm rủi ro mất cọc, bài làm sơ sài và cảnh bị quỵt công ngoài nhóm chat.",
     footerCta: {
-      label: "Mở tài khoản ẩn danh",
+      label: "Đăng nhập bằng Google",
       href: "/login",
     },
     items: [
       {
         href: "/nguoi-thue-bai",
-        title: "Người đặt bài (#K-xxxx)",
+        title: "Cho Khách hàng đặt bài",
         description:
-          "Phí dịch vụ 0đ, bảo mật trường lớp, xem kỹ bản thảo đạt chuẩn mới mở khóa.",
+          "Hết lo chuyển khoản trước bị bùng, nhận bài chép AI hay lộ thông tin cá nhân — phí đặt bài 0đ.",
         icon: "buyer-scholar",
       },
       {
         href: "/nguoi-nhan-bai",
-        title: "Chuyên gia thực hiện (#M-xxxx)",
+        title: "Cho Cộng tác viên / Cố vấn",
         description:
-          "Ngân sách đã nằm sẵn tại sàn, nhận 80% thù lao và tự giải ngân sau 72 giờ.",
+          "Hết cảnh làm xong bị khách quỵt công: 100% đơn đã giữ sẵn tiền thật, tự giải ngân sau 72 giờ.",
         icon: "worker-pro",
       },
       {
         href: "/nhom-mon-hoc",
-        title: "Nhóm môn học phần",
+        title: "Giải quyết mọi dạng bài học",
         description:
-          "Từ căn chỉnh Slide 200.000đ, tiểu luận học thuật tới chạy mô hình SPSS, Code.",
+          "Từ slide thuyết trình, bài tập Excel 200.000đ, tiểu luận học phần đến SPSS, Stata, Python, luận văn.",
         icon: "slide-200k",
       },
     ],
@@ -194,33 +193,33 @@ export const MEGA_MENU_GROUPS: Record<MegaMenuKey, MegaMenuGroup> = {
   "ve-san": {
     key: "ve-san",
     label: "Về sàn",
-    mobileSummaryLabel: "Chuẩn mực & Hỗ trợ",
+    mobileSummaryLabel: "Về sàn & Chính sách",
     footerNote:
-      "Đồng bộ tiêu chuẩn thẩm định học thuật cùng hệ sinh thái AssignTrack.",
+      "Toàn bộ quy tắc giữ tiền, điều khoản và chính sách bảo vệ người dùng gói gọn tại một nơi.",
     footerCta: {
-      label: "Đọc cẩm nang giao bài",
-      href: "/cam-nang",
+      label: "Xem biểu phí & quy chế",
+      href: "/bieu-phi",
     },
     items: [
       {
         href: "/ve-assignmart",
-        title: "Chuẩn mực AssignMart",
+        title: "Về AssignMart",
         description:
-          "Hạ tầng bảo chứng công bằng cho cộng đồng hợp tác tri thức học thuật.",
+          "Cách AssignMart xây dựng không gian hợp tác học thuật công bằng, kín đáo và đúng hẹn.",
         icon: "shield-seal",
       },
       {
-        href: "/dieu-khoan",
-        title: "Quy tắc & Điều khoản",
+        href: "/policies",
+        title: "Quy tắc, Điều khoản & Chính sách",
         description:
-          "Đối soát minh bạch theo yêu cầu đề bài, thời hạn chốt và bảo mật hai chiều.",
+          "Trọn bộ quy định giữ tiền, hoàn tiền, bảo mật dữ liệu, liêm chính học thuật và miễn trừ trách nhiệm.",
         icon: "doc-clean",
       },
       {
         href: "/hoi-dap",
-        title: "Câu hỏi thường gặp",
+        title: "Cẩm nang & Câu hỏi thường gặp",
         description:
-          "Giải đáp ngắn gọn về thanh toán, yêu cầu sửa bài và tự giải ngân 72 giờ.",
+          "Giải đáp dễ hiểu về cách đăng bài, đặt cọc nhận đơn, yêu cầu chỉnh sửa và rút tiền bằng mã PIN.",
         icon: "faq-help",
       },
     ],
@@ -235,20 +234,20 @@ export const MEGA_MENU_ORDER: readonly MegaMenuKey[] = [
 
 export const NAV_DIRECT_LINKS: readonly DirectNavLink[] = [
   {
-    href: "/cam-nang",
-    label: "Cẩm nang",
-    icon: "guide-book",
-  },
-  {
     href: "/bieu-phi",
     label: "Biểu phí",
     icon: "zero-fee",
   },
+  {
+    href: "/policies",
+    label: "Quy tắc & Chính sách",
+    icon: "doc-clean",
+  },
 ] as const;
 
 /**
- * Direct links into the live, DB-backed app (board, verified helpers, order lookup).
- * MegaNavbar can render these next to (or inside) NAV_BAR_ITEMS.
+ * Public (logged-out) direct link: ONLY `Sảnh đơn` (realistic demo assignment showcase).
+ * `Chuyên gia` and public `Kiểm tra đơn` are intentionally removed from the public navbar.
  */
 export const NAV_LIVE_LINKS: readonly DirectNavLink[] = [
   {
@@ -256,23 +255,41 @@ export const NAV_LIVE_LINKS: readonly DirectNavLink[] = [
     label: "Sảnh đơn",
     icon: "order-board",
   },
-  {
-    href: LIVE_ROUTES.mentors,
-    label: "Chuyên gia",
-    icon: "worker-pro",
-  },
-  {
-    href: LIVE_ROUTES.escrowVerify,
-    label: "Kiểm tra đơn",
-    icon: "shield-seal",
-  },
 ] as const;
+
+/**
+ * Dedicated workspace navigation rendered once the user is signed in.
+ * Focused strictly on ordering, working, tracking orders, and managing wallet/payouts.
+ */
+export const WORKSPACE_NAV_BY_ROLE: Record<
+  "CLIENT" | "MENTOR" | "ADMIN",
+  readonly WorkspaceNavItem[]
+> = {
+  CLIENT: [
+    { href: "/client", label: "Đơn của tôi", matchExact: true },
+    { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
+    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
+    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
+  ],
+  MENTOR: [
+    { href: "/mentor", label: "Bàn làm việc", matchExact: true },
+    { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
+    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
+    { href: "/mentor/kyc", label: "Bằng cấp", matchExact: true },
+    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
+  ],
+  ADMIN: [
+    { href: "/admin", label: "Điều hành sàn", matchExact: true },
+    { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
+    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
+    { href: "/settings?tab=withdraw", label: "Ví & Rút tiền" },
+  ],
+};
 
 export const NAV_BAR_ITEMS: readonly NavBarItem[] = [
   { kind: "mega", key: "tinh-nang", label: "Tính năng" },
   { kind: "mega", key: "giai-phap", label: "Giải pháp" },
-  { kind: "link", href: "/cam-nang", label: "Cẩm nang", icon: "guide-book" },
-  { kind: "link", href: "/bieu-phi", label: "Biểu phí", icon: "zero-fee" },
+  { kind: "link", href: "/sanh-don", label: "Sảnh đơn", icon: "order-board" },
   { kind: "mega", key: "ve-san", label: "Về sàn" },
 ] as const;
 
@@ -288,11 +305,10 @@ export const NAV_CTA_LINKS = {
   },
 } as const;
 
-/** Role-specific portal entry points for the signed-in session pill / mobile drawer. */
 export const PORTAL_LINKS = {
-  CLIENT: { href: LIVE_ROUTES.clientPortal, label: "Trang khách đặt bài" },
-  MENTOR: { href: LIVE_ROUTES.mentorPortal, label: "Trang chuyên gia" },
-  ADMIN: { href: LIVE_ROUTES.adminPortal, label: "Trang quản trị" },
+  CLIENT: { href: LIVE_ROUTES.clientPortal, label: "Đơn của tôi" },
+  MENTOR: { href: LIVE_ROUTES.mentorPortal, label: "Bàn làm việc" },
+  ADMIN: { href: LIVE_ROUTES.adminPortal, label: "Điều hành sàn" },
 } as const;
 
 export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
@@ -300,42 +316,41 @@ export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
     id: "tinh-nang",
     title: "Tính năng",
     links: [
-      { href: "/khoa-coc-hai-dau", label: "Bảo vệ hai chiều" },
-      { href: "/sanh-don", label: "Sảnh đơn sẵn ngân sách" },
-      { href: "/soi-bai-dau-mo", label: "Soi bài đóng dấu mờ" },
-      { href: "/phong-an-danh", label: "Phòng hợp tác ẩn danh" },
-      { href: "/thanh-toan-vietqr", label: "Khớp VietQR 1 giây" },
-      { href: "/bao-ve-dung-hen", label: "Bảo chứng đúng giờ +15%" },
+      { href: "/khoa-coc-hai-dau", label: "Giữ tiền trung gian 2 chiều" },
+      { href: "/soi-bai-dau-mo", label: "Xem trước bài đóng dấu mờ" },
+      { href: "/phong-an-danh", label: "Phòng làm việc ẩn danh" },
+      { href: "/thanh-toan-vietqr", label: "Nạp & rút tiền VietQR" },
+      { href: "/bao-ve-dung-hen", label: "Đền bù +15% khi trễ hạn" },
     ],
   },
   {
     id: "giai-phap",
     title: "Giải pháp",
     links: [
-      { href: "/nguoi-thue-bai", label: "Người đặt bài (#K-xxxx)" },
-      { href: "/nguoi-nhan-bai", label: "Chuyên gia thực hiện (#M-xxxx)" },
-      { href: "/nhom-mon-hoc", label: "Nhóm môn học phần" },
+      { href: "/nguoi-thue-bai", label: "Cho Khách hàng đặt bài" },
+      { href: "/nguoi-nhan-bai", label: "Cho Cộng tác viên / Cố vấn" },
+      { href: "/nhom-mon-hoc", label: "Các nhóm môn học hỗ trợ" },
+      { href: "/sanh-don", label: "Sảnh đơn mẫu" },
     ],
   },
   {
     id: "tai-nguyen",
-    title: "Tài nguyên",
+    title: "Hướng dẫn & Phí",
     links: [
-      { href: "/cam-nang", label: "Cẩm nang giao bài" },
-      { href: "/bieu-phi", label: "Biểu phí 0đ phí đặt bài" },
-      { href: "/login", label: "Cổng đăng nhập ẩn danh" },
+      { href: "/bieu-phi", label: "Biểu phí (0đ phí đặt bài)" },
+      { href: "/cam-nang", label: "Cẩm nang giao & nhận bài" },
+      { href: "/hoi-dap", label: "Câu hỏi thường gặp" },
+      { href: "/login", label: "Đăng nhập với Google" },
     ],
   },
   {
     id: "ve-san",
-    title: "Pháp lý & Chính sách",
+    title: "Về sàn & Chính sách",
     links: [
-      { href: "/policies", label: "Trung tâm Chính sách" },
-      { href: "/privacy", label: "Bảo mật & Thu thập dữ liệu" },
-      { href: "/terms", label: "Điều khoản & Liêm chính" },
-      { href: "/policies#refund", label: "Chính sách hoàn tiền" },
-      { href: "/policies#disclaimer", label: "Miễn trừ trách nhiệm" },
-      { href: "/hoi-dap", label: "Câu hỏi thường gặp" },
+      { href: "/ve-assignmart", label: "Về AssignMart" },
+      { href: "/policies", label: "Quy tắc, Điều khoản & Chính sách" },
+      { href: "/policies?tab=privacy", label: "Bảo mật & Dữ liệu cá nhân" },
+      { href: "/policies?tab=refund", label: "Hoàn tiền & Miễn trừ trách nhiệm" },
     ],
   },
 ] as const;
@@ -351,7 +366,7 @@ export const ALL_CANONICAL_ROUTES = [
   "/nguoi-nhan-bai",
   "/nhom-mon-hoc",
   "/ve-assignmart",
-  "/dieu-khoan",
+  "/policies",
   "/hoi-dap",
   "/cam-nang",
   "/bieu-phi",

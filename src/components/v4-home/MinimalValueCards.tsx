@@ -2,6 +2,7 @@ import { V4Icon, type V4IconName } from "./v4-icons";
 
 export interface MinimalValueCardItem {
   icon: V4IconName;
+  eyebrow: string;
   title: string;
   body: string;
 }
@@ -9,18 +10,21 @@ export interface MinimalValueCardItem {
 export const MINIMAL_VALUE_CARDS: readonly MinimalValueCardItem[] = [
   {
     icon: "eye-scan",
-    title: "Phí dịch vụ 0đ, xem kỹ mới trả tiền",
-    body: "Đặt mức ngân sách bài làm bao nhiêu chỉ nạp đúng bấy nhiêu từ 200.000đ. Xem trước trọn vẹn lập luận và số liệu trên trình duyệt rồi mới mở khóa thanh toán.",
+    eyebrow: "GIẢI QUYẾT NỖI LO CHUYỂN TIỀN BỊ BÙNG",
+    title: "Khách giữ quyền chủ động, xem kỹ mới trả tiền",
+    body: "Đặt bài với phí dịch vụ 0đ từ 200.000đ. Tiền nằm an toàn tại sàn, khách đọc kiểm tra trọn vẹn bản thảo có dấu mờ trên trình duyệt rồi mới mở khóa thanh toán.",
   },
   {
     icon: "clock-guard",
-    title: "Trễ hẹn tự động đền bù +15%",
-    body: "Người nhận bài bắt buộc khóa 15% khoản bảo chứng đúng giờ trước khi bắt đầu. Quá hạn bàn giao đã hẹn, hệ thống hoàn ngay 100% tiền gốc kèm 15% đền bù cho bạn.",
+    eyebrow: "GIẢI QUYẾT CẢNH TRỄ HẸN & QUỴT CÔNG",
+    title: "Cộng tác viên chắc chắn có tiền, khách đúng hạn",
+    body: "100% đơn mở nhận đã nạp sẵn đủ tiền tại sàn nên cộng tác viên không lo bị bùng công. Đổi lại, cộng tác viên đặt cọc 15% cam kết: trễ hạn hoàn 100% gốc kèm đền bù cho khách.",
   },
   {
     icon: "anon-vault",
-    title: "Giữ kín danh tính hai đầu tuyệt đối",
-    body: "Làm việc hoàn toàn qua bí danh #K-xxxx và #M-xxxx, tự động che số điện thoại cá nhân và làm sạch dấu vết tên người soạn bên trong tệp tài liệu.",
+    eyebrow: "GIẢI QUYẾT NỖI LO LỘ DANH TÍNH & THÔNG TIN",
+    title: "Ẩn danh hai chiều, tự làm sạch thông tin cá nhân",
+    body: "Trao đổi kín qua mã #K-xxxx và #M-xxxx, tự chặn SĐT/Zalo trong khung chat và tự xóa tên tác giả ẩn bên trong tệp Word, PowerPoint, PDF trước khi giao.",
   },
 ] as const;
 
@@ -28,18 +32,18 @@ export function MinimalValueCards() {
   return (
     <section
       className="v4-sec-white"
-      id="cam-ket-gia-tri"
+      id="giai-phap"
       aria-labelledby="v4-values-heading"
     >
       <div className="v4-wrap">
         <div className="v4-values-head">
-          <p className="v4-eyebrow">CAM KẾT BẢO VỆ HAI CHIỀU</p>
+          <p className="v4-eyebrow">GIẢI PHÁP CHO HAI CHIỀU</p>
           <h2 className="v4-sec-h2" id="v4-values-heading">
-            Khác hẳn cảnh thấp thỏm khi giao dịch tự phát qua nhóm chat.
+            AssignMart giải quyết trọn vẹn rủi ro khi thuê và nhận làm bài ngoài nhóm chat.
           </h2>
           <p className="v4-sec-lead">
-            Mỗi bài làm đều vận hành trên một chuẩn mực duy nhất: rõ ràng chất
-            lượng trước khi giải ngân, kỷ luật đúng hẹn và riêng tư trường lớp.
+            Khách hàng hết lo chuyển cọc xong bị chặn, nhận bài chép AI sơ sài.
+            Cộng tác viên hết cảnh thức trắng đêm làm xong rồi bị khách im lặng quỵt tiền công.
           </p>
         </div>
 
@@ -49,6 +53,9 @@ export function MinimalValueCards() {
               <span className="v4-min-ic" aria-hidden="true">
                 <V4Icon name={card.icon} />
               </span>
+              <p className="mt-3 text-[11px] font-bold tracking-wider text-[#2447E5] uppercase">
+                {card.eyebrow}
+              </p>
               <h3>{card.title}</h3>
               <p>{card.body}</p>
             </article>

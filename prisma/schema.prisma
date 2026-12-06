@@ -29,6 +29,7 @@ model User {
   savedBankName           String?
   savedBankAccountNo      String?
   savedBankAccountHolder  String?
+  withdrawalPinHash       String?
   onboardingCompleted     Boolean             @default(true)
   chatMutedUntil          DateTime?
   createdAt          DateTime            @default(now())
@@ -37,6 +38,7 @@ model User {
   mentorProfile      MentorProfile?
   kycDocuments       MentorKycDocument[]
   wallet             Wallet?
+  bankAccounts       UserBankAccount[]
   clientOrders       Order[]             @relation("ClientOrders")
   mentorOrders       Order[]             @relation("MentorOrders")
   paymentIntents     PaymentIntent[]
@@ -47,6 +49,21 @@ model User {
   chatMessages       ChatMessage[]
   dlpIncidents       DlpIncident[]
   activityLogs       UserActivityLog[]
+}
+
+model UserBankAccount {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankCode      String
+  bankBin       String
+  bankName      String
+  accountNumber String
+  accountHolder String
+  isPrimary     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model MentorProfile {

@@ -1,0 +1,653 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import {
+  Search,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
+  MessageSquareLock,
+  QrCode,
+  ChevronDown,
+  Copy,
+  Check,
+  FileText,
+  X,
+} from "lucide-react";
+import {
+  ENTRY_TYPE_LABELS,
+  formatDateTimeVi,
+  formatVndClient,
+  ORDER_STATUS_META,
+} from "./formatters";
+import { PortalPage } from "./PortalHero";
+
+export interface TrackedOrderLedgerItem {
+  id: string;
+  entryType: string;
+  direction: string;
+  amount: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface TrackedOrderItem {
+  id: string;
+  orderCode: string;
+  paymentCode: string;
+  title: string;
+  categoryName: string;
+  academicLevel: string;
+  status: string;
+  orderAmount: number;
+  escrowLockedAmount: number;
+  mentorBondAmount: number;
+  mentorBondLocked: boolean;
+  platformFeeBps: number;
+  estimatedNetPayout: number;
+  fulfilledInHouse: boolean;
+  clientAlias: string;
+  mentorAlias: string | null;
+  deadlineAt: string;
+  createdAt: string;
+  claimedAt: string | null;
+  heartbeat50DueAt: string | null;
+  heartbeat50DoneAt: string | null;
+  heartbeat50Note: string | null;
+  heartbeat80DueAt: string | null;
+  heartbeat80DoneAt: string | null;
+  heartbeat80Note: string | null;
+  deliveredAt: string | null;
+  acceptedAt: string | null;
+  warrantyEndsAt: string | null;
+  settledAt: string | null;
+  revisionCount: number;
+  promptFilesCount: number;
+  deliverableFilesCount: number;
+  ledgerEntries: TrackedOrderLedgerItem[];
+}
+
+type FilterTab = "ALL" | "PENDING" | "ACTIVE" | "REVIEW" | "CLOSED";
+
+const FILTER_TABS: Array<{ key: FilterTab; label: string }> = [
+  { key: "ALL", label: "Tất cả đơn" },
+  { key: "PENDING", label: "Chờ thanh toán / Duyệt" },
+  { key: "ACTIVE", label: "Đang thực hiện" },
+  { key: "REVIEW", label: "Chờ nghiệm thu / Sửa" },
+  { key: "CLOSED", label: "Hoàn tất / Đã hủy" },
+];
+
+function classifyStatus(status: string): Exclude<FilterTab, "ALL"> {
+  if (
+    status === "DRAFT_UNPAID" ||
+    status === "FUNDED_PENDING_APPROVAL" ||
+    status === "PUBLISHED_OPEN"
+  ) {
+    return "PENDING";
+  }
+  if (status === "IN_PROGRESS" || status === "DISPUTED_OR_REASSIGNING") {
+    return "ACTIVE";
+  }
+  if (
+    status === "SUBMITTED_QA_PENDING" ||
+    status === "DELIVERED_AWAITING_CLIENT" ||
+    status === "REVISION_REQUESTED" ||
+    status === "DISPUTED" ||
+    status === "COMPLETED_WARRANTY_HOLD"
+  ) {
+    return "REVIEW";
+  }
+  return "CLOSED";
+}
+
+function computeProgressStep(
+  status: string,
+  escrowLocked: boolean,
+  mentorBonded: boolean
+): number {
+  if (status === "SETTLED") return 5;
+  if (
+    status === "DELIVERED_AWAITING_CLIENT" ||
+    status === "COMPLETED_WARRANTY_HOLD" ||
+    status === "SUBMITTED_QA_PENDING"
+  ) {
+    return 4;
+  }
+  if (
+    status === "IN_PROGRESS" ||
+    status === "REVISION_REQUESTED" ||
+    status === "DISPUTED" ||
+    status === "DISPUTED_OR_REASSIGNING" ||
+    mentorBonded
+  ) {
+    return 3;
+  }
+  if (status === "PUBLISHED_OPEN") return 2;
+  if (status === "FUNDED_PENDING_APPROVAL" || escrowLocked) return 1;
+  return 0;
+}
+
+function formatRemainingTime(iso: string, status: string): string {
+  if (
+    status === "SETTLED" ||
+    status === "CANCELLED_REFUNDED" ||
+    status === "REJECTED_REFUNDED"
+  ) {
+    return "Đã kết thúc";
+  }
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(diffMs)) return "—";
+  if (diffMs <= 0) return "Đã tới / quá hạn giao";
+  const hours = Math.floor(diffMs / 3_600_000);
+  if (hours < 24) return `Còn ${Math.max(1, hours)} giờ`;
+  const days = Math.floor(hours / 24);
+  const remH = hours % 24;
+  return remH > 0 ? `Còn ${days} ngày ${remH} giờ` : `Còn ${days} ngày`;
+}
+
+const STEPS = [
+  { step: 1, label: "Giữ tiền hộ" },
+  { step: 2, label: "Mở sảnh đơn" },
+  { step: 3, label: "Đặt cọc 15%" },
+  { step: 4, label: "Xem trước bài" },
+  { step: 5, label: "Quyết toán" },
+];
+
+export function OrderTrackingClient({
+  viewerRole,
+  viewerAlias,
+  orders,
+}: {
+  viewerRole: "CLIENT" | "MENTOR" | "ADMIN";
+  viewerAlias: string;
+  orders: TrackedOrderItem[];
+}) {
+  const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+  const [query, setQuery] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const map: Record<FilterTab, number> = {
+      ALL: orders.length,
+      PENDING: 0,
+      ACTIVE: 0,
+      REVIEW: 0,
+      CLOSED: 0,
+    };
+    for (const o of orders) {
+      map[classifyStatus(o.status)] += 1;
+    }
+    return map;
+  }, [orders]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (activeTab !== "ALL" && classifyStatus(o.status) !== activeTab) {
+        return false;
+      }
+      if (q) {
+        const hay = `${o.orderCode} ${o.paymentCode} ${o.title} ${o.categoryName} ${o.clientAlias} ${o.mentorAlias || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, activeTab, query]);
+
+  function copyCode(code: string) {
+    navigator.clipboard?.writeText(code).catch(() => undefined);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 1600);
+  }
+
+  const primaryCta =
+    viewerRole === "MENTOR"
+      ? { href: "/mentor/market", label: "Tìm thêm đơn mới" }
+      : viewerRole === "ADMIN"
+        ? { href: "/admin", label: "Về điều hành sàn" }
+        : { href: "/client/orders/new", label: "Đăng bài mới" };
+
+  return (
+    <PortalPage
+      hero={{
+        crumbs: [{ label: "Theo dõi đơn hàng" }],
+        eyebrow: `${viewerAlias} · Theo dõi tiến độ trực tiếp`,
+        title: "Theo dõi đơn hàng",
+        accent: "minh bạch từng mốc & dòng tiền.",
+        description:
+          viewerRole === "MENTOR"
+            ? "Xem nhanh hạn giao bài, mốc kiểm tra 50% – 80%, tiền cọc cam kết và thù lao thực nhận của toàn bộ đơn bạn đang phụ trách."
+            : viewerRole === "ADMIN"
+              ? "Tra cứu tiến độ 5 bước, mốc bàn giao và dòng tiền giữ hộ trên toàn bộ đơn hàng của sàn."
+              : "Theo dõi toàn bộ trạng thái giữ tiền hộ, mốc tiến độ 50% – 80%, bản xem trước và thời hạn bảo hành của các đơn hàng của bạn.",
+        actions: (
+          <Link href={primaryCta.href} className="v4-btn-solid v4-btn-sm">
+            {primaryCta.label}
+          </Link>
+        ),
+      }}
+    >
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="subpage-card">
+          <div className="text-xs font-semibold text-slate-500">Tổng số đơn</div>
+          <div className="mt-1 font-mono text-2xl font-extrabold text-[#06162D]">
+            {counts.ALL}
+          </div>
+        </div>
+        <div className="subpage-card">
+          <div className="text-xs font-semibold text-slate-500">Đang thực hiện</div>
+          <div className="mt-1 font-mono text-2xl font-extrabold text-[#1D4ED8]">
+            {counts.ACTIVE}
+          </div>
+        </div>
+        <div className="subpage-card">
+          <div className="text-xs font-semibold text-slate-500">Chờ duyệt / Sửa</div>
+          <div className="mt-1 font-mono text-2xl font-extrabold text-amber-700">
+            {counts.REVIEW}
+          </div>
+        </div>
+        <div className="subpage-card">
+          <div className="text-xs font-semibold text-slate-500">Đã hoàn tất / Đóng</div>
+          <div className="mt-1 font-mono text-2xl font-extrabold text-emerald-700">
+            {counts.CLOSED}
+          </div>
+        </div>
+      </div>
+
+      {/* Search & Smooth Filter Tabs */}
+      <div className="space-y-3 rounded-2xl border border-[#DCE5FA] bg-white p-4 shadow-2xs">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm theo mã đơn (#UE-...), mã chuyển khoản (UEORD...) hoặc tên bài làm..."
+            className="w-full rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] py-2.5 pl-10 pr-9 text-sm text-[#06162D] placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none sm:text-xs"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Xóa tìm kiếm"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div
+          className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
+          role="tablist"
+          aria-label="Lọc trạng thái đơn hàng"
+        >
+          {FILTER_TABS.map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-[background-color,border-color,color] duration-150 ${
+                  active
+                    ? "bg-[#1D4ED8] text-white shadow-[0_2px_0_#1532B5]"
+                    : "border border-[#DCE5FA] bg-[#FAFBFD] text-slate-700 hover:bg-[#F3F7FE]"
+                }`}
+              >
+                <span>{t.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                    active ? "bg-white/20 text-white" : "bg-white text-slate-600"
+                  }`}
+                >
+                  {counts[t.key]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Animated Order Tracking List */}
+      <div key={activeTab} className="animate-panel-swap space-y-4">
+        {filtered.length === 0 ? (
+          <div className="rounded-2xl border border-[#DCE5FA] bg-white p-10 text-center text-sm text-slate-500">
+            {orders.length === 0
+              ? viewerRole === "MENTOR"
+                ? "Bạn chưa nhận đơn hàng nào. Vào Sảnh nhận bài để chọn đơn phù hợp chuyên môn."
+                : "Bạn chưa có đơn hàng nào. Bấm Đăng bài mới để tạo đơn đầu tiên với phí 0đ."
+              : "Không có đơn hàng nào phù hợp với bộ lọc hiện tại."}
+          </div>
+        ) : (
+          filtered.map((o) => {
+            const statusMeta = ORDER_STATUS_META[o.status] ?? {
+              label: o.status,
+              className: "border-slate-200 bg-slate-100 text-slate-700",
+            };
+            const stepReached = computeProgressStep(
+              o.status,
+              o.escrowLockedAmount >= o.orderAmount && o.orderAmount > 0,
+              o.mentorBondLocked || o.fulfilledInHouse
+            );
+            const isExpanded = expandedId === o.id;
+            const isCancelled =
+              o.status === "CANCELLED_REFUNDED" || o.status === "REJECTED_REFUNDED";
+
+            return (
+              <article
+                key={o.id}
+                className="rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-[0_8px_24px_-18px_rgba(6,22,45,0.14)] space-y-4"
+              >
+                {/* Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-extrabold text-[#0B2559]">
+                        #{o.orderCode}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyCode(o.orderCode)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-[#FAFBFD] px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                      >
+                        {copiedCode === o.orderCode ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-600" /> Đã chép
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" /> Chép mã
+                          </>
+                        )}
+                      </button>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.className}`}
+                      >
+                        {statusMeta.label}
+                      </span>
+                      <span className="rounded-md bg-[#F3F7FE] px-2 py-0.5 text-[11px] font-semibold text-[#12489B]">
+                        {o.categoryName}
+                      </span>
+                    </div>
+                    <h2 className="text-base font-extrabold text-[#06162D] break-words">
+                      {o.title}
+                    </h2>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {o.status === "DRAFT_UNPAID" && viewerRole !== "MENTOR" ? (
+                      <Link
+                        href={`/client/orders/${o.orderCode}/pay`}
+                        className="v4-btn-solid v4-btn-sm"
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Thanh toán VietQR</span>
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/orders/${o.orderCode}`}
+                        className="v4-btn-solid v4-btn-sm"
+                      >
+                        <MessageSquareLock className="h-3.5 w-3.5" />
+                        <span>Vào phòng làm việc</span>
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                {/* 5-Step Progress Bar */}
+                {!isCancelled && (
+                  <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {STEPS.map((s) => {
+                      const done = stepReached >= s.step;
+                      return (
+                        <li
+                          key={s.step}
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                            done
+                              ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+                              : "border-slate-200 bg-[#FAFBFD] text-slate-500"
+                          }`}
+                        >
+                          <span
+                            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
+                              done
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {done ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : (
+                              s.step
+                            )}
+                          </span>
+                          <span className="truncate font-bold">{s.label}</span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
+                {/* Essential Info Grid */}
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F7FAFF] p-3.5 text-xs md:grid-cols-4">
+                  <div>
+                    <div className="text-[11px] text-slate-500">
+                      {viewerRole === "MENTOR"
+                        ? "Thù lao thực nhận dự kiến"
+                        : "Giá trị đơn / Giữ hộ"}
+                    </div>
+                    <div className="mt-0.5 font-mono font-extrabold text-[#06162D] tabular-nums">
+                      {viewerRole === "MENTOR"
+                        ? formatVndClient(o.estimatedNetPayout)
+                        : formatVndClient(o.orderAmount)}
+                    </div>
+                    <div className="text-[10.5px] text-emerald-700">
+                      {o.escrowLockedAmount >= o.orderAmount
+                        ? "Đã giữ đủ 100% tại sàn"
+                        : "Chưa nạp đủ ngân sách"}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] text-slate-500">Cọc cam kết đúng hẹn</div>
+                    <div className="mt-0.5 font-mono font-bold text-[#0B2559] tabular-nums">
+                      {o.fulfilledInHouse
+                        ? "Đội ngũ sàn"
+                        : formatVndClient(o.mentorBondAmount)}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500">
+                      {o.mentorBondLocked
+                        ? "Đã khóa cọc 15%"
+                        : o.fulfilledInHouse
+                          ? "Sàn bảo đảm tiến độ"
+                          : "Chờ người nhận cọc"}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] text-slate-500">Hạn giao bài</div>
+                    <div className="mt-0.5 flex items-center gap-1 font-mono font-bold text-[#06162D]">
+                      <Clock className="h-3 w-3 text-[#1D4ED8]" />
+                      <span>{formatDateTimeVi(o.deadlineAt)}</span>
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-[#1D4ED8]">
+                      {formatRemainingTime(o.deadlineAt, o.status)}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] text-slate-500">
+                      {viewerRole === "MENTOR" ? "Khách đặt bài" : "Cộng tác viên phụ trách"}
+                    </div>
+                    <div className="mt-0.5 font-bold text-[#06162D]">
+                      {viewerRole === "MENTOR"
+                        ? o.clientAlias
+                        : o.mentorAlias || "Đang chờ nhận bài"}
+                    </div>
+                    <div className="flex items-center gap-2 text-[10.5px] text-slate-500">
+                      <span className="inline-flex items-center gap-0.5">
+                        <FileText className="h-3 w-3" /> {o.promptFilesCount} đề
+                      </span>
+                      <span>·</span>
+                      <span>{o.deliverableFilesCount} bài nộp</span>
+                      {o.revisionCount > 0 && (
+                        <>
+                          <span>·</span>
+                          <span>Sửa {o.revisionCount} lần</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Milestones 50% & 80% Strip */}
+                {(o.claimedAt || o.heartbeat50DueAt || o.heartbeat80DueAt) && (
+                  <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                    <div
+                      className={`rounded-xl border px-3.5 py-2.5 ${
+                        o.heartbeat50DoneAt
+                          ? "border-emerald-200 bg-emerald-50/60"
+                          : "border-[#DCE5FA] bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-bold text-[#06162D]">
+                        <span>Mốc kiểm tra 50% tiến độ</span>
+                        <span
+                          className={
+                            o.heartbeat50DoneAt
+                              ? "text-emerald-700"
+                              : "text-amber-700"
+                          }
+                        >
+                          {o.heartbeat50DoneAt ? "✓ Đã báo cáo" : "Chưa báo cáo"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-600">
+                        {o.heartbeat50DoneAt
+                          ? `Lúc ${formatDateTimeVi(o.heartbeat50DoneAt)}${o.heartbeat50Note ? ` — ${o.heartbeat50Note}` : ""}`
+                          : o.heartbeat50DueAt
+                            ? `Dự kiến: ${formatDateTimeVi(o.heartbeat50DueAt)}`
+                            : "Đang cập nhật"}
+                      </div>
+                    </div>
+
+                    <div
+                      className={`rounded-xl border px-3.5 py-2.5 ${
+                        o.heartbeat80DoneAt
+                          ? "border-emerald-200 bg-emerald-50/60"
+                          : "border-[#DCE5FA] bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-bold text-[#06162D]">
+                        <span>Mốc kiểm tra 80% tiến độ</span>
+                        <span
+                          className={
+                            o.heartbeat80DoneAt
+                              ? "text-emerald-700"
+                              : "text-amber-700"
+                          }
+                        >
+                          {o.heartbeat80DoneAt ? "✓ Đã báo cáo" : "Chưa báo cáo"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-600">
+                        {o.heartbeat80DoneAt
+                          ? `Lúc ${formatDateTimeVi(o.heartbeat80DoneAt)}${o.heartbeat80Note ? ` — ${o.heartbeat80Note}` : ""}`
+                          : o.heartbeat80DueAt
+                            ? `Dự kiến: ${formatDateTimeVi(o.heartbeat80DueAt)}`
+                            : "Đang cập nhật"}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Expandable Ledger History */}
+                <div className="border-t border-slate-100 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : o.id)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[#1D4ED8] hover:underline"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>
+                      {isExpanded
+                        ? "Thu gọn lịch sử đối soát dòng tiền"
+                        : `Xem lịch sử dòng tiền & mã đối soát (${o.ledgerEntries.length} bút toán)`}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        isExpanded ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {isExpanded && (
+                    <div className="animate-panel-swap mt-3 space-y-2 rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                        <span>
+                          Mã chuyển khoản:{" "}
+                          <strong className="font-mono text-[#06162D]">
+                            {o.paymentCode}
+                          </strong>
+                        </span>
+                        <span>Tạo đơn: {formatDateTimeVi(o.createdAt)}</span>
+                        {o.warrantyEndsAt && (
+                          <span>
+                            Bảo hành tới: {formatDateTimeVi(o.warrantyEndsAt)}
+                          </span>
+                        )}
+                      </div>
+
+                      {o.ledgerEntries.length === 0 ? (
+                        <div className="py-2 text-slate-500">
+                          Chưa có bút toán phát sinh cho đơn hàng này.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200/70">
+                          {o.ledgerEntries.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-2"
+                            >
+                              <div>
+                                <div className="font-bold text-[#06162D]">
+                                  {ENTRY_TYPE_LABELS[entry.entryType] ??
+                                    entry.entryType}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {formatDateTimeVi(entry.createdAt)}
+                                  {entry.note ? ` · ${entry.note}` : ""}
+                                </div>
+                              </div>
+                              <div
+                                className={`font-mono font-bold tabular-nums ${
+                                  entry.direction === "CREDIT"
+                                    ? "text-emerald-700"
+                                    : "text-[#0B2559]"
+                                }`}
+                              >
+                                {entry.direction === "CREDIT" ? "+" : "-"}
+                                {formatVndClient(entry.amount)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+    </PortalPage>
+  );
+}

@@ -5,8 +5,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import {
   authenticateOrCreateGoogleUser,
+  completeUserOnboarding,
   setUserUsername,
-  switchUserRole,
 } from "@/lib/auth";
 import {
   approveOrderForForum,
@@ -99,20 +99,20 @@ describe("Items 1–4 Feature Suite (Brief Upload, Telegram Reminder Cron, Open-
       });
       cleanupUserIds.push(client.id, verifiedMentorInit.id, pendingMentorInit.id);
 
-      const verifiedMentor = await switchUserRole({
+      const verifiedMentor = await completeUserOnboarding({
         userId: verifiedMentorInit.id,
         role: "MENTOR",
+        phone: "0912345671",
+        username: `ctvf${tag}`,
       });
-      const pendingMentor = await switchUserRole({
+      const pendingMentor = await completeUserOnboarding({
         userId: pendingMentorInit.id,
         role: "MENTOR",
+        phone: "0912345672",
+        username: `pctvf${tag}`,
       });
 
       await setUserUsername({ userId: client.id, username: `khachf${tag}` });
-      await setUserUsername({
-        userId: verifiedMentor.id,
-        username: `ctvf${tag}`,
-      });
 
       await prisma.user.update({
         where: { id: verifiedMentor.id },

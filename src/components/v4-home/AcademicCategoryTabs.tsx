@@ -234,7 +234,8 @@ export function AcademicCategoryTabs({
         </div>
 
         <div
-          className="v4-cat-showcase-frame"
+          key={currentSpec.id}
+          className="v4-cat-showcase-frame animate-panel-swap"
           role="tabpanel"
           id={`v4-panel-${currentSpec.id}`}
           aria-labelledby={`v4-tab-${currentSpec.id}`}

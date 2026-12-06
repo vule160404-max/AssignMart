@@ -69,6 +69,8 @@ export default async function ClientDashboardPage() {
       initialWallet={wallet}
       initialOrders={orderRows}
       initialLedger={ledger}
+      bankAccounts={user.bankAccounts ?? []}
+      hasWithdrawalPin={Boolean(user.hasWithdrawalPin)}
     />
   );
 }

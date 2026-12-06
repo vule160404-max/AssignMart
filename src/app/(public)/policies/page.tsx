@@ -1,27 +1,42 @@
 import type { Metadata } from "next";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
-import { LegalPoliciesContent } from "@/components/policies/LegalPoliciesContent";
+import {
+  LegalPoliciesContent,
+  type PolicyHighlight,
+} from "@/components/policies/LegalPoliciesContent";
 
 export const metadata: Metadata = {
-  title: "Trung tâm Chính sách, Bảo mật, Hoàn tiền & Miễn trừ Trách nhiệm",
+  title: "Quy tắc, Điều khoản & Chính sách AssignMart",
   description:
-    "Toàn bộ bộ quy chế pháp lý AssignMart: Điều khoản sử dụng, Chính sách liêm chính học thuật, Chính sách bảo mật & Thu thập dữ liệu theo Nghị định 13/2023/NĐ-CP, Chính sách hoàn tiền và Miễn trừ trách nhiệm.",
+    "Trọn bộ quy tắc vận hành, biểu phí cọc, điều khoản sử dụng, chính sách liêm chính học thuật, bảo mật dữ liệu, hoàn tiền và miễn trừ trách nhiệm trên AssignMart.",
   alternates: { canonical: "/policies" },
 };
 
-export default function PoliciesPage() {
+function resolveHighlight(raw: string | undefined): PolicyHighlight {
+  if (raw === "rules" || raw === "terms" || raw === "privacy" || raw === "refund") {
+    return raw;
+  }
+  return "all";
+}
+
+export default async function PoliciesPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
+  const sp = searchParams ? await searchParams : {};
   return (
     <SharedSubpageShell
-      eyebrow="Trung tâm Pháp lý & Tuân thủ"
-      title="Bộ Chính sách Pháp lý"
-      accentTitle="minh bạch, hợp pháp & bảo vệ toàn diện."
-      description="Quy định rõ định vị nền tảng kết nối gia sư/tài liệu tham khảo, bảo vệ dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP, quy chế hoàn tiền và giới hạn trách nhiệm trên AssignMart."
-      ctaLabel="Đồng ý & Đăng nhập với Google"
+      eyebrow="Quy định & Pháp lý hợp nhất"
+      title="Quy tắc, Điều khoản"
+      accentTitle="& Chính sách AssignMart."
+      description="Gộp trọn bộ quy chế khóa cọc 2 chiều, điều khoản sử dụng, bảo mật dữ liệu theo Nghị định 13/2023/NĐ-CP, chính sách hoàn tiền và miễn trừ trách nhiệm tại một nơi duy nhất."
+      ctaLabel="Đồng ý & Đăng nhập Google"
       ctaHref="/login"
       secondaryCtaLabel="Xem câu hỏi thường gặp"
       secondaryCtaHref="/hoi-dap"
     >
-      <LegalPoliciesContent highlight="all" />
+      <LegalPoliciesContent highlight={resolveHighlight(sp.tab)} />
     </SharedSubpageShell>
   );
 }

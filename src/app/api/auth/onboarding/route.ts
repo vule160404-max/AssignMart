@@ -36,13 +36,6 @@ export async function POST(request: Request) {
         typeof body.degreeLevel === "string" ? body.degreeLevel : undefined,
       bio: typeof body.bio === "string" ? body.bio : undefined,
       specialties,
-      bankCode: typeof body.bankCode === "string" ? body.bankCode : undefined,
-      bankAccountNo:
-        typeof body.bankAccountNo === "string" ? body.bankAccountNo : undefined,
-      bankAccountHolder:
-        typeof body.bankAccountHolder === "string"
-          ? body.bankAccountHolder
-          : undefined,
     });
 
     await setSessionCookie(updated.id);

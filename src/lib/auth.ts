@@ -11,6 +11,19 @@ export const SESSION_COOKIE_NAME = "uniescrow_session";
 
 export type UserRole = "CLIENT" | "MENTOR" | "ADMIN";
 
+export const MAX_LOCKED_BANK_ACCOUNTS = 2;
+
+export interface UserBankAccountDto {
+  id: string;
+  bankCode: string;
+  bankBin: string;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  isPrimary: boolean;
+  createdAt: string;
+}
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -27,6 +40,8 @@ export interface SessionUser {
   telegramConnected?: boolean;
   telegramUsername?: string | null;
   onboardingCompleted?: boolean;
+  hasWithdrawalPin?: boolean;
+  bankAccounts?: UserBankAccountDto[];
   savedBankCode?: string | null;
   savedBankBin?: string | null;
   savedBankName?: string | null;
@@ -237,12 +252,33 @@ function parseSpecialtiesJson(raw: string | null | undefined): string[] {
   }
 }
 
+export function validateWithdrawalPinFormat(raw: string): {
+  valid: boolean;
+  normalized?: string;
+  error?: string;
+} {
+  if (typeof raw !== "string") {
+    return { valid: false, error: "Vui lòng nhập mã PIN rút tiền gồm đúng 6 chữ số." };
+  }
+  const compact = raw.trim();
+  if (!/^\d{6}$/.test(compact)) {
+    return {
+      valid: false,
+      error: "Mã PIN rút tiền phải gồm đúng 6 chữ số (0–9), không chứa chữ cái hay khoảng trắng.",
+    };
+  }
+  return { valid: true, normalized: compact };
+}
+
 export async function getSessionUserById(userId: string): Promise<SessionUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
       wallet: true,
       mentorProfile: true,
+      bankAccounts: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      },
     },
   });
 
@@ -251,6 +287,16 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
   }
 
   const resolvedUsername = user.username ?? user.mentorProfile?.username ?? null;
+  const bankAccounts: UserBankAccountDto[] = user.bankAccounts.map((acc) => ({
+    id: acc.id,
+    bankCode: acc.bankCode,
+    bankBin: acc.bankBin,
+    bankName: acc.bankName,
+    accountNumber: acc.accountNumber,
+    accountHolder: acc.accountHolder,
+    isPrimary: acc.isPrimary,
+    createdAt: acc.createdAt.toISOString(),
+  }));
 
   return {
     id: user.id,
@@ -268,11 +314,14 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
     telegramConnected: Boolean(user.telegramChatId),
     telegramUsername: user.telegramUsername ?? null,
     onboardingCompleted: user.onboardingCompleted,
-    savedBankCode: user.savedBankCode ?? null,
-    savedBankBin: user.savedBankBin ?? null,
-    savedBankName: user.savedBankName ?? null,
-    savedBankAccountNo: user.savedBankAccountNo ?? null,
-    savedBankAccountHolder: user.savedBankAccountHolder ?? null,
+    hasWithdrawalPin: Boolean(user.withdrawalPinHash),
+    bankAccounts,
+    savedBankCode: bankAccounts[0]?.bankCode ?? user.savedBankCode ?? null,
+    savedBankBin: bankAccounts[0]?.bankBin ?? user.savedBankBin ?? null,
+    savedBankName: bankAccounts[0]?.bankName ?? user.savedBankName ?? null,
+    savedBankAccountNo: bankAccounts[0]?.accountNumber ?? user.savedBankAccountNo ?? null,
+    savedBankAccountHolder:
+      bankAccounts[0]?.accountHolder ?? user.savedBankAccountHolder ?? null,
     mentorUsername: resolvedUsername,
     availableBalance: toSafeVndNumber(user.wallet?.availableBalance ?? 0n),
     lockedClientEscrow: toSafeVndNumber(user.wallet?.lockedClientEscrow ?? 0n),
@@ -411,13 +460,6 @@ export async function setUserUsername(params: {
   userId: string;
   username: string;
 }): Promise<SessionUser> {
-  const uRes = validateMentorEnglishUsername(params.username ?? "");
-  if (!uRes.valid || !uRes.normalized) {
-    throw new AuthError(uRes.error || "Username không hợp lệ.", 400);
-  }
-
-  await assertUsernameAvailable(uRes.normalized, params.userId);
-
   const user = await prisma.user.findUnique({
     where: { id: params.userId },
     include: { mentorProfile: true },
@@ -425,6 +467,21 @@ export async function setUserUsername(params: {
   if (!user) {
     throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
   }
+
+  const existingUsername = user.username ?? user.mentorProfile?.username ?? null;
+  if (existingUsername) {
+    throw new AuthError(
+      "Username đã được thiết lập cố định và không thể thay đổi.",
+      403
+    );
+  }
+
+  const uRes = validateMentorEnglishUsername(params.username ?? "");
+  if (!uRes.valid || !uRes.normalized) {
+    throw new AuthError(uRes.error || "Username không hợp lệ.", 400);
+  }
+
+  await assertUsernameAvailable(uRes.normalized, params.userId);
 
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
@@ -444,7 +501,7 @@ export async function setUserUsername(params: {
     actorRole: user.role,
     actionType: "USERNAME_SET",
     title: `Đã đặt Username @${uRes.normalized}`,
-    detail: `Tài khoản #${user.publicCode} cập nhật Username thành @${uRes.normalized} để đồng bộ Web & Telegram.`,
+    detail: `Tài khoản #${user.publicCode} thiết lập Username cố định @${uRes.normalized}.`,
   });
 
   const updated = await getSessionUserById(user.id);
@@ -774,27 +831,43 @@ export async function completeUserOnboarding(params: {
   }
 
   const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
-  let cleanUsername: string | null = user.username ?? user.mentorProfile?.username ?? null;
+  if (
+    user.role !== "ADMIN" &&
+    user.onboardingCompleted &&
+    targetRole !== user.role
+  ) {
+    throw new AuthError(
+      "Vai trò tài khoản đã được khóa cố định ngay khi thiết lập ban đầu và không thể thay đổi.",
+      403
+    );
+  }
+
+  const existingUsername = user.username ?? user.mentorProfile?.username ?? null;
+  let cleanUsername: string | null = existingUsername;
 
   if (params.username !== undefined && params.username.trim() !== "") {
-    const uRes = validateMentorEnglishUsername(params.username);
-    if (!uRes.valid || !uRes.normalized) {
-      throw new AuthError(uRes.error || "Username không hợp lệ.", 400);
+    if (existingUsername) {
+      if (params.username.trim().toLowerCase() !== existingUsername.toLowerCase()) {
+        throw new AuthError(
+          "Username đã được thiết lập cố định và không thể thay đổi.",
+          403
+        );
+      }
+      cleanUsername = existingUsername;
+    } else {
+      const uRes = validateMentorEnglishUsername(params.username);
+      if (!uRes.valid || !uRes.normalized) {
+        throw new AuthError(uRes.error || "Username không hợp lệ.", 400);
+      }
+      await assertUsernameAvailable(uRes.normalized, user.id);
+      cleanUsername = uRes.normalized;
     }
-    await assertUsernameAvailable(uRes.normalized, user.id);
-    cleanUsername = uRes.normalized;
   } else if (!cleanUsername) {
     throw new AuthError(
       "Vui lòng đặt Username tiếng Anh (3–24 ký tự a-z, 0-9) trước khi tiếp tục.",
       400
     );
   }
-
-  const bankData = validateOptionalBankFields({
-    bankCode: params.bankCode,
-    bankAccountNo: params.bankAccountNo,
-    bankAccountHolder: params.bankAccountHolder,
-  });
 
   let nextPublicCode = user.publicCode;
   if (user.role !== "ADMIN") {
@@ -814,7 +887,6 @@ export async function completeUserOnboarding(params: {
         username: cleanUsername,
         phone: phoneRes.normalized,
         onboardingCompleted: true,
-        ...(bankData ?? {}),
       },
     });
 
@@ -847,8 +919,8 @@ export async function completeUserOnboarding(params: {
     userId: user.id,
     actorRole: user.role === "ADMIN" ? "ADMIN" : targetRole,
     actionType: "USERNAME_SET",
-    title: `Hoàn tất hồ sơ & đặt Username @${cleanUsername}`,
-    detail: `Vai trò: ${targetRole === "MENTOR" ? "Chuyên gia (Mentor)" : "Khách hàng (Client)"} — Mã #${nextPublicCode}`,
+    title: `Hoàn tất hồ sơ & khóa vai trò (${targetRole === "MENTOR" ? "Cộng tác viên" : "Khách đặt bài"})`,
+    detail: `Mã #${nextPublicCode} — Username cố định @${cleanUsername}`,
   });
 
   const updated = await getSessionUserById(user.id);
@@ -856,6 +928,135 @@ export async function completeUserOnboarding(params: {
     throw new AuthError("Không thể cập nhật hồ sơ.", 500);
   }
   return updated;
+}
+
+export async function addLockedBankAccount(params: {
+  userId: string;
+  bankCode: string;
+  accountNumber: string;
+  accountHolder: string;
+  pin: string;
+  confirmPin?: string;
+}): Promise<{ bankAccount: UserBankAccountDto; user: SessionUser }> {
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    include: {
+      bankAccounts: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+  if (!user) {
+    throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
+  }
+
+  if (user.bankAccounts.length >= MAX_LOCKED_BANK_ACCOUNTS) {
+    throw new AuthError(
+      `Mỗi tài khoản chỉ được lưu tối đa ${MAX_LOCKED_BANK_ACCOUNTS} tài khoản ngân hàng nhận tiền cố định.`,
+      400
+    );
+  }
+
+  const bankData = validateOptionalBankFields({
+    bankCode: params.bankCode,
+    bankAccountNo: params.accountNumber,
+    bankAccountHolder: params.accountHolder,
+  });
+  if (!bankData) {
+    throw new AuthError("Vui lòng nhập đầy đủ ngân hàng, số tài khoản và tên chủ tài khoản.", 400);
+  }
+
+  const duplicate = user.bankAccounts.find(
+    (acc) =>
+      acc.bankCode.toUpperCase() === bankData.savedBankCode.toUpperCase() &&
+      normalizeAccountNumber(acc.accountNumber) === bankData.savedBankAccountNo
+  );
+  if (duplicate) {
+    throw new AuthError("Tài khoản ngân hàng này đã được lưu cố định trước đó.", 409);
+  }
+
+  const pinCheck = validateWithdrawalPinFormat(params.pin);
+  if (!pinCheck.valid || !pinCheck.normalized) {
+    throw new AuthError(pinCheck.error || "Mã PIN rút tiền không hợp lệ.", 400);
+  }
+  const cleanPin = pinCheck.normalized;
+
+  let nextPinHashToSet: string | null = null;
+  const isFirstAccount = user.bankAccounts.length === 0;
+
+  if (isFirstAccount && !user.withdrawalPinHash) {
+    if (
+      params.confirmPin !== undefined &&
+      params.confirmPin.trim() !== cleanPin
+    ) {
+      throw new AuthError("Mã PIN xác nhận không khớp với mã PIN 6 số bạn vừa nhập.", 400);
+    }
+    nextPinHashToSet = await hashPassword(cleanPin);
+  } else {
+    if (!user.withdrawalPinHash) {
+      throw new AuthError(
+        "Tài khoản chưa có mã PIN rút tiền 6 số. Vui lòng liên hệ quản trị viên.",
+        400
+      );
+    }
+    const pinMatched = await verifyPassword(cleanPin, user.withdrawalPinHash);
+    if (!pinMatched) {
+      throw new AuthError("Mã PIN rút tiền 6 số không chính xác.", 403);
+    }
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const account = await tx.userBankAccount.create({
+      data: {
+        userId: user.id,
+        bankCode: bankData.savedBankCode,
+        bankBin: bankData.savedBankBin,
+        bankName: bankData.savedBankName,
+        accountNumber: bankData.savedBankAccountNo,
+        accountHolder: bankData.savedBankAccountHolder,
+        isPrimary: isFirstAccount,
+      },
+    });
+
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        ...(nextPinHashToSet ? { withdrawalPinHash: nextPinHashToSet } : {}),
+        ...(isFirstAccount ? bankData : {}),
+      },
+    });
+
+    return account;
+  });
+
+  await recordUserActivity({
+    userId: user.id,
+    actorRole: user.role,
+    actionType: "BANK_ACCOUNT_LOCKED",
+    title: isFirstAccount
+      ? `Khóa tài khoản nhận tiền #1 (${created.bankName}) & mã PIN vĩnh viễn`
+      : `Thêm & khóa tài khoản nhận tiền #2 (${created.bankName})`,
+    detail: `STK ${created.accountNumber} — ${created.accountHolder}`,
+  });
+
+  const updated = await getSessionUserById(user.id);
+  if (!updated) {
+    throw new AuthError("Không thể cập nhật thông tin ngân hàng.", 500);
+  }
+
+  return {
+    bankAccount: {
+      id: created.id,
+      bankCode: created.bankCode,
+      bankBin: created.bankBin,
+      bankName: created.bankName,
+      accountNumber: created.accountNumber,
+      accountHolder: created.accountHolder,
+      isPrimary: created.isPrimary,
+      createdAt: created.createdAt.toISOString(),
+    },
+    user: updated,
+  };
 }
 
 export async function updateUserProfileAndBankSettings(params: {
@@ -877,6 +1078,18 @@ export async function updateUserProfileAndBankSettings(params: {
     throw new AuthError("Không tìm thấy tài khoản.", 404);
   }
 
+  const hasBankAttempt = Boolean(
+    params.bankCode?.trim() ||
+      params.bankAccountNo?.trim() ||
+      params.bankAccountHolder?.trim()
+  );
+  if (hasBankAttempt) {
+    throw new AuthError(
+      "Tài khoản ngân hàng nhận tiền được khóa cố định. Vui lòng thiết lập hoặc thêm tài khoản nhận tiền thứ 2 kèm mã PIN rút tiền 6 số.",
+      403
+    );
+  }
+
   let normalizedPhone: string | undefined;
   if (params.phone !== undefined && params.phone.trim() !== "") {
     const pRes = validateVietnamesePhone(params.phone);
@@ -886,21 +1099,25 @@ export async function updateUserProfileAndBankSettings(params: {
     normalizedPhone = pRes.normalized;
   }
 
+  const existingUsername = user.username ?? user.mentorProfile?.username ?? null;
   let normalizedUsername: string | undefined;
-  if (params.username !== undefined && params.username !== "") {
-    const uRes = validateMentorEnglishUsername(params.username);
-    if (!uRes.valid || !uRes.normalized) {
-      throw new AuthError(uRes.error || "Biệt danh không hợp lệ.", 400);
+  if (params.username !== undefined && params.username.trim() !== "") {
+    if (existingUsername) {
+      if (params.username.trim().toLowerCase() !== existingUsername.toLowerCase()) {
+        throw new AuthError(
+          "Username đã được thiết lập cố định và không thể thay đổi.",
+          403
+        );
+      }
+    } else {
+      const uRes = validateMentorEnglishUsername(params.username);
+      if (!uRes.valid || !uRes.normalized) {
+        throw new AuthError(uRes.error || "Biệt danh không hợp lệ.", 400);
+      }
+      await assertUsernameAvailable(uRes.normalized, user.id);
+      normalizedUsername = uRes.normalized;
     }
-    await assertUsernameAvailable(uRes.normalized, user.id);
-    normalizedUsername = uRes.normalized;
   }
-
-  const bankData = validateOptionalBankFields({
-    bankCode: params.bankCode,
-    bankAccountNo: params.bankAccountNo,
-    bankAccountHolder: params.bankAccountHolder,
-  });
 
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
@@ -919,7 +1136,6 @@ export async function updateUserProfileAndBankSettings(params: {
         ...(params.disconnectTelegram
           ? { telegramChatId: null, telegramUsername: null }
           : {}),
-        ...(bankData ?? {}),
       },
     });
 
@@ -936,8 +1152,8 @@ export async function updateUserProfileAndBankSettings(params: {
       userId: user.id,
       actorRole: user.role,
       actionType: "USERNAME_SET",
-      title: `Cập nhật Username @${normalizedUsername}`,
-      detail: `Tài khoản #${user.publicCode} cập nhật cài đặt Username.`,
+      title: `Đã đặt Username cố định @${normalizedUsername}`,
+      detail: `Tài khoản #${user.publicCode} thiết lập Username cố định.`,
     });
   }
 
@@ -948,93 +1164,14 @@ export async function updateUserProfileAndBankSettings(params: {
   return updated;
 }
 
-export async function switchUserRole(params: {
+export async function switchUserRole(_params: {
   userId: string;
   role: "CLIENT" | "MENTOR";
 }): Promise<SessionUser> {
-  const user = await prisma.user.findUnique({
-    where: { id: params.userId },
-    include: { wallet: true, mentorProfile: true },
-  });
-  if (!user) {
-    throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
-  }
-  if (user.role === "ADMIN") {
-    throw new AuthError(
-      "Tài khoản Quản trị viên có toàn quyền cả hai khu vực, không cần đổi vai trò.",
-      400
-    );
-  }
-
-  const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
-  if (user.role === targetRole) {
-    const current = await getSessionUserById(user.id);
-    if (!current) throw new AuthError("Tài khoản không khả dụng.", 403);
-    return current;
-  }
-
-  if (
-    targetRole === "CLIENT" &&
-    user.wallet &&
-    user.wallet.lockedMentorBond > 0n
-  ) {
-    throw new AuthError(
-      "Bạn đang có bài nhận làm giữ tiền cọc cam kết, vui lòng hoàn tất bài trước khi đổi sang vai trò Khách đặt bài.",
-      409
-    );
-  }
-
-  let nextPublicCode = user.publicCode;
-  if (targetRole === "MENTOR" && !user.publicCode.startsWith("M-")) {
-    nextPublicCode = await generateUniquePublicCode("MENTOR");
-  } else if (targetRole === "CLIENT" && !user.publicCode.startsWith("K-")) {
-    nextPublicCode = await generateUniquePublicCode("CLIENT");
-  }
-
-  const resolvedUsername = user.username ?? user.mentorProfile?.username ?? null;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: user.id },
-      data: {
-        role: targetRole,
-        publicCode: nextPublicCode,
-        ...(resolvedUsername ? { username: resolvedUsername } : {}),
-      },
-    });
-
-    if (targetRole === "MENTOR") {
-      await tx.mentorProfile.upsert({
-        where: { userId: user.id },
-        update: {
-          ...(resolvedUsername ? { username: resolvedUsername } : {}),
-        },
-        create: {
-          userId: user.id,
-          username: resolvedUsername,
-          verificationStatus: "PENDING",
-          tier: "TIER_1_NOVICE",
-          degreeLevel: "Cử nhân",
-          verifiedBadgeLabel: "Chờ duyệt bằng cấp",
-          specialties: "[]",
-        },
-      });
-    }
-  });
-
-  await recordUserActivity({
-    userId: user.id,
-    actorRole: targetRole,
-    actionType: "USERNAME_SET",
-    title: `Chuyển đổi vai trò sang ${targetRole === "MENTOR" ? "Cộng tác viên nhận bài" : "Khách đặt bài"}`,
-    detail: `Mã mới #${nextPublicCode}${resolvedUsername ? ` — Username @${resolvedUsername}` : ""}`,
-  });
-
-  const updated = await getSessionUserById(user.id);
-  if (!updated) {
-    throw new AuthError("Không thể chuyển đổi vai trò.", 500);
-  }
-  return updated;
+  throw new AuthError(
+    "Mỗi tài khoản chỉ chọn 1 vai trò cố định ngay từ đầu (Khách đặt bài hoặc Cộng tác viên) và không thể chuyển đổi.",
+    403
+  );
 }
 
 export async function switchDemoPersonaByEmail(email: string): Promise<SessionUser> {

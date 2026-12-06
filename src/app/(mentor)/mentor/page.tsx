@@ -53,9 +53,8 @@ export default async function MentorDashboardPage() {
     <MentorPortalClient
       publicCode={user.publicCode}
       profile={user.mentorProfile}
-      savedBankName={user.savedBankName ?? ""}
-      savedBankAccountNo={user.savedBankAccountNo ?? ""}
-      savedBankAccountHolder={user.savedBankAccountHolder ?? ""}
+      bankAccounts={user.bankAccounts ?? []}
+      hasWithdrawalPin={Boolean(user.hasWithdrawalPin)}
       initialWallet={wallet}
       initialOrders={rows}
       initialLedger={ledger}

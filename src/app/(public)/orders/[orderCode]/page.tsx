@@ -195,11 +195,8 @@ export default async function PublicOrderDetailPage({
                   <span className="v4-btn-arrow" aria-hidden="true">&rarr;</span>
                 </Link>
               )}
-              <Link
-                href={`/escrow-verify?code=${encodeURIComponent(order.orderCode)}`}
-                className="v4-btn-outline"
-              >
-                Kiểm tra biên nhận khóa tiền
+              <Link href="/theo-doi-don" className="v4-btn-outline">
+                Theo dõi đơn hàng
               </Link>
             </div>
           </div>
@@ -438,11 +435,8 @@ export default async function PublicOrderDetailPage({
                       <span aria-hidden="true">&rarr;</span>
                     </Link>
                   ) : (
-                    <Link
-                      className="stamp-btn"
-                      href={`/escrow-verify?code=${encodeURIComponent(order.orderCode)}`}
-                    >
-                      <span>Xem biên nhận</span>
+                    <Link className="stamp-btn" href="/theo-doi-don">
+                      <span>Theo dõi đơn</span>
                       <span aria-hidden="true">&rarr;</span>
                     </Link>
                   )}

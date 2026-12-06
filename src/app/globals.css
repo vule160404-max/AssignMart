@@ -4024,7 +4024,12 @@ section[id],
 }
 
 @keyframes panel-crossfade {
-  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes popover-pop-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.96); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -4055,7 +4060,11 @@ section[id],
 }
 
 .animate-panel-swap {
-  animation: panel-crossfade 240ms var(--ease-out) both;
+  animation: panel-crossfade 190ms var(--ease-out) both;
+}
+
+.am-popover-enter {
+  animation: popover-pop-in 160ms var(--ease-out) both;
 }
 
 .marquee-track {
@@ -4090,11 +4099,16 @@ section[id],
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-panel-swap,
+  .am-popover-enter {
+    animation: fade-only-in 140ms ease-out both !important;
+    transform: none !important;
+  }
+
   .animate-hero-lead,
   .animate-hero-support,
   .animate-hero-stage,
   .animate-fade-only,
-  .animate-panel-swap,
   .reveal-item,
   .reveal-item.is-revealed {
     animation: none !important;

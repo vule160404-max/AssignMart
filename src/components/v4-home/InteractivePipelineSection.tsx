@@ -138,22 +138,22 @@ export function InteractivePipelineSection({
     >
       <div className="v4-wrap v4-split-45-55">
         <div>
-          <p className="v4-eyebrow">CƠ CHẾ ĐỐI SOÁT TỰ ĐỘNG</p>
+          <p className="v4-eyebrow">TÍNH NĂNG CỐT LÕI</p>
           <h2 className="v4-sec-h2" id="v4-pipeline-heading">
-            Ngân sách và bản thảo đi qua 4 chốt bảo vệ khép kín.
+            Tiền bạc và tiến độ được kiểm soát chặt qua 4 bước rõ ràng.
           </h2>
           <p className="v4-sec-lead">
-            Bấm chọn thử một đơn hàng mẫu bên phải để xem hệ thống tự động giữ
-            ngân sách, khóa khoản bảo chứng đúng hẹn 15% và mở quyền xem trước
-            bản thảo trước khi thanh toán.
+            Chọn thử một đơn mẫu bên cạnh để xem cách sàn giữ tiền hộ khách hàng,
+            khóa cọc cam kết 15% của cộng tác viên và mở bản xem trước trước khi
+            trả thù lao.
           </p>
           <div className="v4-pipe-cta-row">
             <Link href="/khoa-coc-hai-dau" className="v4-btn-solid">
-              <span>Mở bảng tính bảo chứng</span>
+              <span>Tính thử tiền giữ hộ &amp; cọc</span>
               <V4Icon name="arrow-right" className="v4-btn-arrow" />
             </Link>
             <Link href="/sanh-don" className="v4-btn-outline">
-              <span>Xem sảnh đơn</span>
+              <span>Xem sảnh đơn mẫu</span>
             </Link>
           </div>
         </div>
@@ -200,7 +200,11 @@ export function InteractivePipelineSection({
               })}
             </div>
 
-            <div className="v4-steps-rail-col" aria-live="polite">
+            <div
+              key={currentOrder.code}
+              className="v4-steps-rail-col animate-panel-swap"
+              aria-live="polite"
+            >
               {computed.steps.map((step) => (
                 <div key={step.stepCode} className="v4-pipe-step-card">
                   <div className="v4-pipe-step-top">

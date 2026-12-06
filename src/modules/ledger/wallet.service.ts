@@ -15,6 +15,11 @@ import {
   sendWithdrawalTelegramAlert,
 } from "@/modules/notifications/telegram.service";
 import { recordUserActivity } from "@/modules/activity/activity.service";
+import {
+  AuthError,
+  validateWithdrawalPinFormat,
+  verifyPassword,
+} from "@/lib/auth";
 
 export class AntiCheatBalanceError extends Error {
   public readonly statusCode: number = 409;
@@ -567,6 +572,72 @@ export async function createWithdrawalRequest(params: {
       availableBalanceAfter: txResult.availableBalanceAfter,
       createdAt: txResult.req.createdAt.toISOString(),
     };
+  });
+}
+
+/**
+ * Verifies the user's permanent 6-digit Withdrawal PIN and routes payout strictly
+ * to one of the user's locked `UserBankAccount` records (max 2).
+ */
+export async function createPinnedWithdrawalRequest(params: {
+  userId: string;
+  amount: bigint | number;
+  pin: string;
+  bankAccountId?: string;
+}) {
+  const pinRes = validateWithdrawalPinFormat(params.pin);
+  if (!pinRes.valid || !pinRes.normalized) {
+    throw new AuthError(
+      pinRes.error || "Vui lòng nhập mã PIN rút tiền 6 số hợp lệ.",
+      400
+    );
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: params.userId },
+    select: {
+      id: true,
+      withdrawalPinHash: true,
+      bankAccounts: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+
+  if (!user) {
+    throw new AuthError("Không tìm thấy tài khoản người dùng.", 404);
+  }
+
+  if (!user.withdrawalPinHash || user.bankAccounts.length === 0) {
+    throw new AuthError(
+      "Bạn cần thiết lập tài khoản ngân hàng nhận tiền cố định và mã PIN rút tiền 6 số trước khi tạo yêu cầu rút tiền.",
+      400
+    );
+  }
+
+  const pinOk = await verifyPassword(pinRes.normalized, user.withdrawalPinHash);
+  if (!pinOk) {
+    throw new AuthError("Mã PIN rút tiền 6 số không chính xác.", 403);
+  }
+
+  const targetAccount = params.bankAccountId?.trim()
+    ? user.bankAccounts.find((acc) => acc.id === params.bankAccountId?.trim())
+    : user.bankAccounts[0];
+
+  if (!targetAccount) {
+    throw new AuthError(
+      "Tài khoản ngân hàng nhận tiền được chọn không hợp lệ hoặc không thuộc tài khoản của bạn.",
+      403
+    );
+  }
+
+  return createWithdrawalRequest({
+    userId: params.userId,
+    amount: params.amount,
+    bankCode: targetAccount.bankCode,
+    bankName: targetAccount.bankName,
+    bankAccountNo: targetAccount.accountNumber,
+    bankAccountHolder: targetAccount.accountHolder,
   });
 }
 

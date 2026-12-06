@@ -3,9 +3,9 @@ import Link from "next/link";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
 export const metadata: Metadata = {
-  title: "Giải pháp cho Người đặt bài học thuật (Phí 0đ)",
+  title: "Giải pháp cho Khách hàng đặt bài (Phí 0đ)",
   description:
-    "Dành riêng cho sinh viên và học viên đặt bài trên AssignMart: phí dịch vụ 0đ từ 200.000đ, giấu kín trường lớp qua mã #K-xxxx, đọc bản đóng dấu mờ ưng ý mới trả tiền.",
+    "AssignMart giải quyết dứt điểm 3 nỗi lo của khách đặt bài: chuyển tiền xong bị bùng, nhận bài chép AI sơ sài và lộ thông tin cá nhân.",
   alternates: {
     canonical: "/nguoi-thue-bai",
   },
@@ -14,74 +14,75 @@ export const metadata: Metadata = {
 export default function NguoiThueBaiPage() {
   return (
     <SharedSubpageShell
-      eyebrow="Dành cho người đặt bài (#K-xxxx)"
-      title="Đặt bài học thuật an tâm"
-      accentTitle="phí dịch vụ 0đ, ưng bài mới trả."
-      description="Bạn chỉ nạp đúng ngân sách bài làm từ 200.000đ vào két trung gian của sàn. Trường lớp được giấu kín hoàn toàn, chất lượng được kiểm chứng trực tiếp qua rèm soi bản thảo trước khi mở khóa thanh toán."
+      eyebrow="Giải pháp cho Khách hàng đặt bài (#K-xxxx)"
+      title="Hết lo mất cọc, lộ thông tin"
+      accentTitle="xem kỹ bản thảo mới trả tiền."
+      description="Khi thuê làm bài tự phát trên nhóm chat, khách hàng thường gặp cảnh chuyển cọc xong bị chặn, nhận bài sơ sài sát giờ nộp hoặc bị lộ tên trường. AssignMart loại bỏ cả 3 rủi ro đó với phí đặt bài 0đ."
       ctaLabel="Đăng bài miễn phí ngay"
-      ctaHref="/login?vai-tro=khach"
-      secondaryCtaLabel="Xem 4 nhóm môn học"
-      secondaryCtaHref="/nhom-mon-hoc"
+      ctaHref="/client/orders/new"
+      secondaryCtaLabel="Xem sảnh đơn mẫu"
+      secondaryCtaHref="/sanh-don"
     >
       <section className="subpage-sec">
         <div className="wrap">
           <div className="subpage-sec-head">
-            <p className="subpage-sec-kicker">3 đặc quyền bảo vệ người thuê</p>
-            <h2>Loại bỏ trọn vẹn rủi ro mất cọc, lộ thông tin và bài viết sơ sài</h2>
+            <p className="subpage-sec-kicker">3 vấn đề lớn được giải quyết dứt điểm</p>
+            <h2>So sánh cảnh giao dịch tự phát và cách AssignMart bảo vệ bạn</h2>
             <p>
-              Mọi khâu từ lúc niêm yết đề bài tới khi tải tệp sạch về máy đều
-              được thiết kế ưu tiên sự an toàn của người học.
+              Mọi khoản tiền và tệp bài làm đều đi qua quy trình giữ hộ minh bạch,
+              đơn giản và dễ theo dõi từ lúc đăng bài tới khi tải tệp sạch về máy.
             </p>
           </div>
 
           <div className="subpage-grid-3">
             <article className="subpage-card subpage-card-featured">
               <div>
-                <span className="subpage-step-badge mono">Đặc quyền 01</span>
-                <h3>Phí dịch vụ 0đ cho mọi quy mô bài</h3>
+                <span className="subpage-step-badge mono">Vấn đề 01</span>
+                <h3>Sợ chuyển cọc trước rồi bị chặn hoặc bỏ ngang</h3>
                 <p>
-                  Dù bạn đặt chỉnh sửa slide 200.000đ hay khóa luận tốt nghiệp
-                  nhiều chương, báo giá đơn bao nhiêu bạn chỉ quét VietQR nạp
-                  đúng bấy nhiêu, không thu thêm bất kỳ đồng phụ phí nào.
+                  <strong>Cách sàn giải quyết:</strong> Tiền bạn nạp được giữ an toàn
+                  tại sàn (phí dịch vụ 0đ), chỉ giải ngân khi bạn bấm duyệt bài.
+                  Người nhận bài phải đặt cọc 15% cam kết: nếu trễ hạn hoặc bỏ dở,
+                  bạn nhận lại 100% tiền gốc cộng tiền đền bù ngay về ví.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Phí tạo đơn &amp; giữ két</span>
+                <span>Phí đặt bài cho khách</span>
                 <strong>0đ trọn đời</strong>
               </div>
             </article>
 
             <article className="subpage-card">
               <div>
-                <span className="subpage-step-badge mono">Đặc quyền 02</span>
-                <h3>Bảo mật tuyệt đối trường lớp &amp; tên thật</h3>
+                <span className="subpage-step-badge mono">Vấn đề 02</span>
+                <h3>Sợ nhận bài làm sơ sài, sai yêu cầu hoặc chép AI</h3>
                 <p>
-                  Hệ thống tự cấp bí danh <strong className="mono">#K-xxxx</strong>{" "}
-                  khi trao đổi trong phòng làm việc và tự động xóa sạch thông
-                  tin tên tác giả lưu ẩn bên trong tệp Word, Excel, PowerPoint
-                  trước khi bàn giao.
+                  <strong>Cách sàn giải quyết:</strong> Cộng tác viên nộp bản xem
+                  trước có dấu mờ ngay trên web. Bạn có trọn 72 giờ đọc kiểm tra từng
+                  bảng số liệu, lập luận và yêu cầu chỉnh sửa miễn phí nếu chưa khớp
+                  đề gốc rồi mới mở khóa thanh toán.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Định danh hiển thị</span>
-                <strong className="mono">#K-xxxx</strong>
+                <span>Thời gian kiểm tra bài</span>
+                <strong>72 giờ + 48 giờ bảo hành</strong>
               </div>
             </article>
 
             <article className="subpage-card">
               <div>
-                <span className="subpage-step-badge mono">Đặc quyền 03</span>
-                <h3>Kiểm duyệt bản đóng dấu mờ suốt 72 giờ</h3>
+                <span className="subpage-step-badge mono">Vấn đề 03</span>
+                <h3>Sợ lộ tên thật, số điện thoại và thông tin trường lớp</h3>
                 <p>
-                  Đọc kiểm tra trọn vẹn lập luận, công thức tính toán và nguồn
-                  trích dẫn ngay trên trình duyệt. Bài sơ sài hoặc chép máy móc
-                  từ AI đều bị phát hiện và yêu cầu sửa đúng đề trước khi trả
-                  tiền.
+                  <strong>Cách sàn giải quyết:</strong> Hai bên chỉ trao đổi qua mã
+                  ẩn danh <strong className="mono">#K-xxxx</strong> và Username tự
+                  đặt. Phòng chat tự chặn SĐT/Zalo và hệ thống tự xóa tên tác giả ẩn
+                  trong tệp Word, PowerPoint, PDF trước khi giao.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Thời gian đọc duyệt</span>
-                <strong>72 giờ thong thả</strong>
+                <span>Bảo mật danh tính</span>
+                <strong>Ẩn danh 2 chiều 100%</strong>
               </div>
             </article>
           </div>
@@ -92,14 +93,14 @@ export default function NguoiThueBaiPage() {
         <div className="wrap">
           <div className="subpage-callout">
             <div className="subpage-callout-copy">
-              <strong>Tạo đơn đầu tiên chỉ mất chưa đầy 60 giây</strong>
+              <strong>Đăng bài đầu tiên chỉ mất chưa đầy 60 giây</strong>
               <p>
-                Đăng ký tài khoản ẩn danh, nhập yêu cầu đề bài kèm hạn nộp và để
-                chuyên gia đặt cọc 15% nhận làm đúng tiến độ.
+                Đăng nhập 1 chạm bằng Google, chọn vai trò Khách hàng đặt bài và
+                theo dõi toàn bộ tiến độ mốc 50% – 80% ngay trên web lẫn Telegram.
               </p>
             </div>
-            <Link className="btn btn-primary" href="/login?vai-tro=khach">
-              Đăng nhập với vai trò Khách đặt bài
+            <Link className="btn btn-primary" href="/login">
+              Đăng nhập với Google ngay
             </Link>
           </div>
         </div>

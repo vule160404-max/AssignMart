@@ -1038,6 +1038,8 @@ export function AdminCommandClient() {
         </div>
       )}
 
+      {/* TAB CONTENT WITH SMOOTH TRANSITION */}
+      <div key={activeTab} className="animate-panel-swap">
       {/* TAB 1: ORDERS */}
       {activeTab === "orders" && (
         <div className="space-y-6">
@@ -3015,6 +3017,7 @@ export function AdminCommandClient() {
           </div>
         </div>
       )}
+      </div>
     </PortalPage>
   );
 }

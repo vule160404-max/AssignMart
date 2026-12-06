@@ -25,7 +25,9 @@ import {
   TIER_LABELS,
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
+import { QuickPinWithdrawCard } from "./QuickPinWithdrawCard";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
+import type { UserBankAccountDto } from "@/lib/auth";
 
 export interface MentorOrderRow {
   id: string;
@@ -47,9 +49,8 @@ export interface MentorOrderRow {
 export function MentorPortalClient({
   publicCode,
   profile,
-  savedBankName = "",
-  savedBankAccountNo = "",
-  savedBankAccountHolder = "",
+  bankAccounts = [],
+  hasWithdrawalPin = false,
   initialWallet,
   initialOrders,
   initialLedger,
@@ -66,9 +67,8 @@ export function MentorPortalClient({
     avgRating: number;
     reputationScore: number;
   } | null;
-  savedBankName?: string;
-  savedBankAccountNo?: string;
-  savedBankAccountHolder?: string;
+  bankAccounts?: UserBankAccountDto[];
+  hasWithdrawalPin?: boolean;
   initialWallet: WalletSummaryProps;
   initialOrders: MentorOrderRow[];
   initialLedger: LedgerRow[];
@@ -81,11 +81,6 @@ export function MentorPortalClient({
     paymentCode: string;
     expectedAmount: number;
   } | null>(null);
-
-  const [withdrawAmount, setWithdrawAmount] = useState("200000");
-  const [bankName, setBankName] = useState(savedBankName || "Vietcombank");
-  const [bankAcc, setBankAcc] = useState(savedBankAccountNo);
-  const [bankHolder, setBankHolder] = useState(savedBankAccountHolder);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
@@ -121,36 +116,6 @@ export function MentorPortalClient({
         paymentCode: data.intent.paymentCode,
         expectedAmount: data.intent.expectedAmount,
       });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function handleWithdraw(e: React.FormEvent) {
-    e.preventDefault();
-    setMsg(null);
-    setBusy("withdraw");
-    try {
-      const res = await fetch("/api/mentor/withdraw", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: Number(withdrawAmount),
-          bankName,
-          bankAccountNo: bankAcc,
-          bankAccountHolder: bankHolder,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ type: "err", text: data.error || "Không thể tạo yêu cầu rút tiền." });
-        return;
-      }
-      setMsg({
-        type: "ok",
-        text: `Đã tạo yêu cầu rút ${formatVndClient(data.withdrawal.amount)} về ${data.withdrawal.bankName}.`,
-      });
-      await refreshWallet();
     } finally {
       setBusy(null);
     }
@@ -298,76 +263,14 @@ export function MentorPortalClient({
           )}
         </div>
 
-        <form
-          onSubmit={handleWithdraw}
-          className="v4-double-bezel-window space-y-3.5 lg:col-span-5"
-        >
-          <div className="flex items-center gap-2 text-sm font-bold text-[#06162D]">
-            <Banknote className="h-4 w-4 text-emerald-700" />
-            <span>Rút tiền công về ngân hàng</span>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                Số tiền rút (VNĐ)
-              </label>
-              <input
-                type="number"
-                min={50000}
-                value={withdrawAmount}
-                onChange={(e) => setWithdrawAmount(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm font-bold sm:text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                Ngân hàng
-              </label>
-              <input
-                type="text"
-                required
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                placeholder="VD: Vietcombank, MB, Techcombank"
-                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm sm:text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                Số tài khoản
-              </label>
-              <input
-                type="text"
-                required
-                value={bankAcc}
-                onChange={(e) => setBankAcc(e.target.value)}
-                placeholder="Nhập số tài khoản nhận tiền"
-                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 font-mono text-sm sm:text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600">
-                Tên chủ tài khoản
-              </label>
-              <input
-                type="text"
-                required
-                value={bankHolder}
-                onChange={(e) => setBankHolder(e.target.value.toUpperCase())}
-                placeholder="VD: NGUYEN VAN A"
-                className="mt-1 w-full rounded-xl border border-[#DCE5FA] px-3 py-2 text-sm uppercase sm:text-xs"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={busy !== null}
-            className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] py-2.5 text-xs font-bold text-white transition-colors duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] disabled:opacity-50 active:translate-y-px"
-          >
-            {busy === "withdraw" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {busy === "withdraw" ? "Đang gửi yêu cầu..." : "Gửi yêu cầu rút tiền"}
-          </button>
-        </form>
+        <div className="lg:col-span-5">
+          <QuickPinWithdrawCard
+            availableBalance={wallet.availableBalance}
+            bankAccounts={bankAccounts}
+            hasWithdrawalPin={hasWithdrawalPin}
+            onSuccess={refreshWallet}
+          />
+        </div>
       </div>
 
       {/* Assigned Orders */}

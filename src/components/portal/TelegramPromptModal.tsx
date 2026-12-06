@@ -307,7 +307,7 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
                 value={usernameInput}
                 onChange={setUsernameInput}
                 required
-                label="Username của bạn"
+                label="Username cố định của bạn (không thể sửa sau khi lưu)"
               />
 
               <button

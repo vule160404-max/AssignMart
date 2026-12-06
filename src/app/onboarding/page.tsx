@@ -11,6 +11,12 @@ export default async function OnboardingPage() {
   if (!user) {
     redirect("/login?redirect=/onboarding");
   }
+  if (user.role === "ADMIN") {
+    redirect("/admin");
+  }
+  if (user.onboardingCompleted && user.username && user.phone) {
+    redirect(user.role === "MENTOR" ? "/mentor" : "/client");
+  }
 
   return (
     <div className="site-shell flex min-h-screen flex-col">

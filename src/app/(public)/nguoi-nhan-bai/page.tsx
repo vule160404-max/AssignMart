@@ -3,9 +3,9 @@ import Link from "next/link";
 import { SharedSubpageShell } from "@/components/subpage/SharedSubpageShell";
 
 export const metadata: Metadata = {
-  title: "Giải pháp cho Chuyên gia nhận bài (#M-xxxx)",
+  title: "Giải pháp cho Cộng tác viên / Cố vấn học tập (#M-xxxx)",
   description:
-    "Nhận làm bài học thuật văn minh trên AssignMart: 100% đơn từ 200.000đ đã nạp sẵn đủ tiền vào két sàn, hoàn 100% cọc 15% khi giao đúng hạn và tự mở khóa sau 72 giờ.",
+    "AssignMart giải quyết nỗi lo lớn nhất của cộng tác viên nhận bài: 100% đơn đã giữ sẵn đủ tiền thật, bản xem trước dấu mờ chống chép trộm và tự giải ngân sau 72 giờ.",
   alternates: {
     canonical: "/nguoi-nhan-bai",
   },
@@ -14,71 +14,72 @@ export const metadata: Metadata = {
 export default function NguoiNhanBaiPage() {
   return (
     <SharedSubpageShell
-      eyebrow="Dành cho chuyên gia thực hiện (#M-xxxx)"
-      title="Nhận bài kiếm thu nhập"
-      accentTitle="trên những đơn đã giữ sẵn tiền thật."
-      description="Chấm dứt hoàn toàn cảnh thức trắng đêm hoàn thành bài tập rồi bị khách chặn liên lạc quỵt công. Trên AssignMart, bạn chỉ làm những đơn từ 200.000đ đã nạp đủ 100% ngân sách vào két sàn và được bảo vệ bằng mốc tự giải ngân 72 giờ."
-      ctaLabel="Đăng ký nhận bài (#M-xxxx)"
-      ctaHref="/login?vai-tro=nguoi-lam"
-      secondaryCtaLabel="Xem sảnh đơn đang mở"
+      eyebrow="Giải pháp cho Cộng tác viên / Cố vấn học tập (#M-xxxx)"
+      title="Làm bài đúng chuyên môn,"
+      accentTitle="chắc chắn nhận đủ tiền công."
+      description="Chấm dứt cảnh thức đêm hoàn thành bài xong rồi bị khách chặn liên lạc, chê bai vô lý để quỵt công hoặc hẹn trả tiền mãi không thấy. Trên AssignMart, mọi đơn hàng đều đã có sẵn tiền thật tại sàn."
+      ctaLabel="Đăng nhập làm Cộng tác viên"
+      ctaHref="/login"
+      secondaryCtaLabel="Xem sảnh đơn mẫu"
       secondaryCtaHref="/sanh-don"
     >
       <section className="subpage-sec">
         <div className="wrap">
           <div className="subpage-sec-head">
-            <p className="subpage-sec-kicker">3 cam kết bảo vệ chất xám</p>
-            <h2>Làm đúng đề, giao đúng giờ là chắc chắn nhận đủ thù lao</h2>
+            <p className="subpage-sec-kicker">3 vấn đề của cộng tác viên được giải quyết tận gốc</p>
+            <h2>Tập trung 100% vào chất lượng bài làm thay vì lo đi đòi tiền</h2>
             <p>
-              Cơ chế khóa tiền trước và tự động quyết toán giúp người làm bài
-              tập trung tối đa vào chuyên môn thay vì lo đòi nợ.
+              Từ lúc bạn nhận đơn cho tới lúc rút tiền công về tài khoản ngân hàng,
+              mọi quyền lợi của cộng tác viên đều được bảo vệ tự động bằng quy chế rõ ràng.
             </p>
           </div>
 
           <div className="subpage-grid-3">
             <article className="subpage-card subpage-card-featured">
               <div>
-                <span className="subpage-step-badge mono">Bảo vệ 01</span>
-                <h3>Chỉ niêm yết đơn đã nạp đủ tiền từ 200.000đ</h3>
+                <span className="subpage-step-badge mono">Vấn đề 01</span>
+                <h3>Sợ nhận bài làm xong nhưng khách không trả tiền</h3>
                 <p>
-                  Đơn chưa quét VietQR nạp đủ 100% học phí sẽ không bao giờ xuất
-                  hiện trên sảnh công khai. Khi bạn bấm nhận bài, tiền công của
-                  đơn đó đã nằm sẵn an toàn trong két sàn.
+                  <strong>Cách sàn giải quyết:</strong> Đơn chưa nạp đủ 100% ngân
+                  sách không bao giờ được mở nhận. Khi bạn nhận đơn, toàn bộ tiền
+                  công đã nằm khóa sẵn tại sàn — hoàn toàn không có rủi ro bị bùng.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Rủi ro bị bùng tiền</span>
+                <span>Rủi ro bị quỵt công</span>
                 <strong>0% tuyệt đối</strong>
               </div>
             </article>
 
             <article className="subpage-card">
               <div>
-                <span className="subpage-step-badge mono">Bảo vệ 02</span>
-                <h3>Cọc uy tín 15% được hoàn lại nguyên vẹn 100%</h3>
+                <span className="subpage-step-badge mono">Vấn đề 02</span>
+                <h3>Sợ gửi bài xem thử rồi bị khách lấy mất nội dung</h3>
                 <p>
-                  Khoản cọc 15% chỉ đóng vai trò giữ chữ tín tiến độ. Ngay khi
-                  đơn hàng nghiệm thu hoàn tất, 100% tiền cọc này cộng cùng 80%
-                  thù lao ròng được trả thẳng về ví cá nhân của bạn.
+                  <strong>Cách sàn giải quyết:</strong> Tệp bài bạn nộp được sàn tự
+                  động đóng dấu mờ chống sao chép. Tệp gốc hoàn chỉnh chỉ mở khóa tải
+                  về sau khi khách bấm xác nhận nghiệm thu và tiền công chuyển vào ví bạn.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Hoàn trả tiền cọc</span>
-                <strong>100% khi xong đơn</strong>
+                <span>Bảo vệ chất xám</span>
+                <strong>Đóng dấu mờ tự động</strong>
               </div>
             </article>
 
             <article className="subpage-card">
               <div>
-                <span className="subpage-step-badge mono">Bảo vệ 03</span>
-                <h3>Tự động mở khóa thù lao sau mốc 72 giờ</h3>
+                <span className="subpage-step-badge mono">Vấn đề 03</span>
+                <h3>Sợ khách nhận bài xong im lặng kéo dài không chịu duyệt</h3>
                 <p>
-                  Bản thảo bạn nộp được sàn tự phủ dấu mờ chống sao chép trộm.
-                  Quá 72 giờ kể từ lúc nộp đúng hạn mà khách quên bấm duyệt và
-                  không gửi yêu cầu sửa bài, hệ thống tự động giải ngân đủ tiền.
+                  <strong>Cách sàn giải quyết:</strong> Quá 72 giờ kể từ khi bạn nộp
+                  bài đúng hạn mà khách không bấm yêu cầu chỉnh sửa theo đề gốc, hệ
+                  thống tự động hoàn lại 100% tiền cọc 15% cộng đủ tiền công về ví để
+                  bạn rút về ngân hàng bằng mã PIN 6 số.
                 </p>
               </div>
               <div className="subpage-meta-row">
-                <span>Mốc tự quyết toán</span>
+                <span>Tự giải ngân khi khách im lặng</span>
                 <strong>Sau 72 giờ</strong>
               </div>
             </article>
@@ -90,18 +91,14 @@ export default function NguoiNhanBaiPage() {
         <div className="wrap">
           <div className="subpage-callout">
             <div className="subpage-callout-copy">
-              <strong>Chọn đơn đúng chuyên ngành của bạn ngay hôm nay</strong>
+              <strong>Đăng ký làm Cộng tác viên / Cố vấn học tập ngay hôm nay</strong>
               <p>
-                Tạo tài khoản nhận bí danh #M-xxxx miễn phí để mở quyền nhận đơn
-                từ chỉnh sửa slide lẻ 200.000đ, chạy SPSS, Stata tới đồ án chuyên
-                sâu.
+                Đăng nhập Google, chọn vai trò Cộng tác viên và gửi bằng cấp xác
+                minh để nhận đơn từ bài tập lẻ 200.000đ đến đồ án, SPSS, luận văn.
               </p>
             </div>
-            <Link
-              className="btn btn-primary"
-              href="/login?vai-tro=nguoi-lam"
-            >
-              Đăng nhập nhận đơn ngay
+            <Link className="btn btn-primary" href="/login">
+              Đăng nhập với Google ngay
             </Link>
           </div>
         </div>
