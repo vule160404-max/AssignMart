@@ -1,8 +1,4 @@
 import { redirect } from "next/navigation";
-import { Navbar } from "@/components/forum/Navbar";
-import { Footer } from "@/components/forum/Footer";
-import { TelegramPromptModal } from "@/components/portal/TelegramPromptModal";
-import { PageTransitionShell } from "@/components/portal/PageTransitionShell";
 import {
   OrderTrackingClient,
   type TrackedOrderItem,
@@ -117,19 +113,10 @@ export default async function OrderTrackingPage() {
   });
 
   return (
-    <div className="site-shell flex min-h-screen flex-col">
-      <Navbar initialUser={user} />
-      <main id="main-content" className="flex-1">
-        <TelegramPromptModal user={user} />
-        <PageTransitionShell userId={user.id}>
-          <OrderTrackingClient
-            viewerRole={user.role}
-            viewerAlias={user.displayAlias}
-            orders={orders}
-          />
-        </PageTransitionShell>
-      </main>
-      <Footer />
-    </div>
+    <OrderTrackingClient
+      viewerRole={user.role}
+      viewerAlias={user.displayAlias}
+      orders={orders}
+    />
   );
 }

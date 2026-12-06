@@ -1,5 +1,5 @@
 import { WorkspaceRouteSkeleton } from "@/components/portal/WorkspaceRouteSkeleton";
 
-export default function AdminPortalLoading() {
+export default function UnifiedPortalLoading() {
   return <WorkspaceRouteSkeleton />;
 }

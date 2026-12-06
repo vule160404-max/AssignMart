@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import { OrderPayClient } from "@/components/portal/OrderPayClient";
@@ -11,11 +11,16 @@ export default async function ClientOrderPayPage({
 }: {
   params: Promise<{ orderCode: string }>;
 }) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-
   const { orderCode } = await params;
   const cleanCode = orderCode.trim().toUpperCase();
+
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect(`/login?redirect=/client/orders/${encodeURIComponent(cleanCode)}/pay`);
+  }
+  if (!isUserOnboardingComplete(user)) {
+    redirect("/onboarding");
+  }
 
   const order = await prisma.order.findUnique({
     where: { orderCode: cleanCode },

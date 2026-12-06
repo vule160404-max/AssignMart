@@ -1,5 +1,5 @@
 import { WorkspaceRouteSkeleton } from "@/components/portal/WorkspaceRouteSkeleton";
 
-export default function ClientPortalLoading() {
+export default function PublicRouteLoading() {
   return <WorkspaceRouteSkeleton />;
 }

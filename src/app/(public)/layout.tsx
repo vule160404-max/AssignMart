@@ -14,9 +14,11 @@ export default async function PublicLayout({
 
   return (
     <LiveMetricsProvider>
-      <div className="site-shell" id="top">
+      <div className="site-shell flex min-h-screen flex-col" id="top">
         <MegaNavbar initialUser={user} />
-        <main id="main-content">{children}</main>
+        <main id="main-content" className="flex flex-1 flex-col">
+          {children}
+        </main>
         <SiteFooter />
       </div>
     </LiveMetricsProvider>

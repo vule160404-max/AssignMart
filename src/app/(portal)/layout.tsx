@@ -7,14 +7,15 @@ import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export default async function MentorPortalLayout({
+export default async function UnifiedPortalLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login?redirect=/mentor");
+    // Allow child page/sub-layout to execute its exact `/login?redirect=<path>` redirect
+    return <>{children}</>;
   }
   if (!isUserOnboardingComplete(user)) {
     redirect("/onboarding");
@@ -23,7 +24,7 @@ export default async function MentorPortalLayout({
   return (
     <div className="site-shell flex min-h-screen flex-col">
       <Navbar initialUser={user} />
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="flex flex-1 flex-col">
         <TelegramPromptModal user={user} />
         <PageTransitionShell userId={user.id}>{children}</PageTransitionShell>
       </main>

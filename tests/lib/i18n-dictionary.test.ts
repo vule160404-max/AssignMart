@@ -13,6 +13,9 @@ describe("VI -> EN Bilingual Dictionary & Translator", () => {
       "inspect every detail before you pay."
     );
     expect(translateViToEn("184 ĐƠN ĐANG HƯỚNG DẪN")).toBe("184 ACTIVE GUIDES");
+    expect(translateViToEn("Đang tải không gian làm việc")).toBe(
+      "Loading workspace"
+    );
   });
 
   it("translates dynamic runtime counts, role badges, and escrow steps cleanly", () => {

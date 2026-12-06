@@ -96,7 +96,7 @@ export function PageTransitionShell({
   }, [userId]);
 
   return (
-    <div key={pathname} className="am-page-enter">
+    <div key={pathname} className="am-page-enter flex flex-1 flex-col">
       {children}
     </div>
   );

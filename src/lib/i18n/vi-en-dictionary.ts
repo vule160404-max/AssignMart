@@ -72,6 +72,9 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
   "Nạp & Rút tiền": "Deposit & Withdraw",
   "Đăng xuất": "Sign out",
   "Đang thoát...": "Signing out...",
+  "Đang tải không gian làm việc": "Loading workspace",
+  "Đồng bộ phiên bảo mật & dữ liệu đơn hàng...":
+    "Syncing secure session & order data...",
 
   // --- Mega Menu Items & Footer ---
   "Thiết kế đơn giản, rõ ràng quyền lợi cho cả Khách hàng đặt bài và Cộng tác viên.":

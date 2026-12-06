@@ -12,8 +12,6 @@ import {
   UserCheck,
   Wallet,
 } from "lucide-react";
-import { Navbar } from "@/components/forum/Navbar";
-import { Footer } from "@/components/forum/Footer";
 import {
   ENTRY_TYPE_LABELS,
   ORDER_STATUS_META,
@@ -136,10 +134,7 @@ export default async function AdminUserActivityPage({
         : "Khách đặt bài";
 
   return (
-    <div className="site-shell flex min-h-screen flex-col">
-      <Navbar initialUser={session} />
-      <main id="main-content" className="flex-1">
-        <div className="wrap space-y-6 py-8">
+    <div className="wrap space-y-6 py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
@@ -570,9 +565,6 @@ export default async function AdminUserActivityPage({
           </div>
         )}
       </div>
-        </div>
-      </main>
-      <Footer />
     </div>
   );
 }
