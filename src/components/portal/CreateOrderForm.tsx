@@ -340,22 +340,46 @@ export function CreateOrderForm({
         </span>
       </div>
 
-      <div className="rounded-xl border border-[#DCE5FA] bg-[#F6F9FF] px-4 py-3 text-[11.5px] leading-relaxed text-slate-600">
-        Bằng việc bấm tạo đơn và khóa ngân sách, bạn xác nhận:{" "}
-        <strong className="text-[#06162D]">(1)</strong> phạm vi nghiệm thu chỉ
-        căn cứ theo đề bài gốc &amp; tệp đính kèm lúc mở đơn;{" "}
-        <strong className="text-[#06162D]">(2)</strong> ủy quyền không hủy ngang
-        cho Ban Trọng Tài Sàn phân xử dựa trên chứng cứ nội sàn; và{" "}
-        <strong className="text-[#06162D]">(3)</strong> không hoàn tiền sau khi
-        đã bấm mở khóa tệp gốc hoặc quá 72 giờ tự động nghiệm thu theo{" "}
-        <Link
-          href="/policies?tab=dispute#dispute-matrix"
-          target="_blank"
-          className="font-bold text-[#1D4ED8] hover:underline"
-        >
-          Quy chế Trọng tài &amp; Miễn trừ Trách nhiệm
-        </Link>
-        .
+      <div className="rounded-xl border border-[#DCE5FA] bg-[#F6F9FF] px-4 py-3 text-xs leading-relaxed text-slate-600 space-y-1.5">
+        <div className="font-bold text-[#06162D]">
+          Lưu ý nhanh trước khi gửi đơn:
+        </div>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>
+            Sàn đối chiếu bài làm theo đúng{" "}
+            <strong className="text-[#06162D]">
+              đề bài &amp; tệp bạn gửi lúc tạo đơn
+            </strong>
+            .
+          </li>
+          <li>
+            Nếu có tranh chấp,{" "}
+            <strong className="text-[#06162D]">
+              Sàn sẽ phân xử công bằng
+            </strong>{" "}
+            dựa trên trao đổi và tệp trong phòng làm việc.
+          </li>
+          <li>
+            Sau khi bạn{" "}
+            <strong className="text-[#06162D]">
+              bấm đồng ý mở khóa file gốc
+            </strong>{" "}
+            (hoặc quá <strong className="text-[#06162D]">72 giờ</strong> không
+            phản hồi kể từ khi nhận bản xem trước), đơn sẽ tự hoàn tất và không
+            hoàn tiền.
+          </li>
+        </ul>
+        <p className="pt-0.5 text-[11.5px] text-slate-500">
+          Bằng việc bấm tiếp tục, bạn đồng ý với{" "}
+          <Link
+            href="/policies?tab=dispute#dispute-matrix"
+            target="_blank"
+            className="font-bold text-[#1D4ED8] hover:underline"
+          >
+            Điều khoản &amp; Quy chế xử lý tranh chấp
+          </Link>
+          .
+        </p>
       </div>
 
       <div className="flex justify-end">
