@@ -23,6 +23,7 @@ import {
 } from "./formatters";
 import { IconCushion, PortalPage, ProgressRing } from "./PortalHero";
 import { openSettingsModal } from "./PageTransitionShell";
+import { BlueVerifiedTick } from "./VerifiedCtvBadge";
 import type { LedgerRow, WalletSummaryProps } from "./ClientDashboardClient";
 import type { UserBankAccountDto } from "@/lib/auth";
 
@@ -94,13 +95,15 @@ export function MentorPortalClient({
       window.removeEventListener("uniescrow:wallet-sync", onWalletSync);
   }, [refreshWallet]);
 
-  const verStatus = profile?.verificationStatus ?? "PENDING";
+  const verStatus = profile?.verificationStatus ?? "NONE";
   const verLabel =
     verStatus === "VERIFIED"
-      ? "Đã duyệt bằng cấp"
+      ? "CTV đã xác thực"
       : verStatus === "REJECTED"
-        ? "Chưa đạt duyệt bằng cấp"
-        : "Đang chờ duyệt bằng cấp";
+        ? "Chưa đạt duyệt CTV"
+        : verStatus === "PENDING"
+          ? "Đang chờ duyệt"
+          : "Chưa đăng ký CTV";
 
   return (
     <PortalPage
@@ -120,7 +123,21 @@ export function MentorPortalClient({
               <Settings className="h-4 w-4" /> Cài đặt &amp; Rút tiền
             </button>
             <Link href="/mentor/kyc" className="v4-btn-outline v4-btn-sm">
-              <FileBadge2 className="h-4 w-4" /> Nộp bằng cấp
+              {verStatus === "VERIFIED" ? (
+                <>
+                  <BlueVerifiedTick size="sm" />
+                  <span className="text-[#0B3B8C]">CTV đã xác thực</span>
+                </>
+              ) : verStatus === "PENDING" ? (
+                <>
+                  <FileBadge2 className="h-4 w-4 text-amber-600" />
+                  <span className="text-amber-800">Đang chờ duyệt</span>
+                </>
+              ) : (
+                <>
+                  <FileBadge2 className="h-4 w-4" /> Nộp hồ sơ CTV
+                </>
+              )}
             </Link>
             <Link href="/mentor/market" className="v4-btn-solid">
               <Briefcase className="h-4 w-4" /> Tìm bài đang mở nhận
@@ -141,7 +158,7 @@ export function MentorPortalClient({
             href="/mentor/kyc"
             className="rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-800"
           >
-            Nộp / Cập nhật bằng cấp ngay
+            {verStatus === "PENDING" ? "Xem trạng thái hồ sơ" : "Nộp hồ sơ CTV ngay"}
           </Link>
         </div>
       )}
@@ -269,12 +286,21 @@ export function MentorPortalClient({
                           {formatDateTimeVi(o.deadlineAt)}
                         </td>
                         <td className="px-5 py-3.5 text-right">
-                          <Link
-                            href={`/workspace/${o.orderCode}`}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
-                          >
-                            Vào phòng làm việc <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Link>
+                          {o.status === "SETTLED" ? (
+                            <Link
+                              href={`/theo-doi-don?settled=${encodeURIComponent(o.orderCode)}`}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              Đã hoàn tất · Xem tệp
+                            </Link>
+                          ) : (
+                            <Link
+                              href={`/workspace/${o.orderCode}`}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
+                            >
+                              Vào phòng làm việc <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Link>
+                          )}
                         </td>
                       </tr>
                     );
@@ -310,12 +336,21 @@ export function MentorPortalClient({
                         Cọc: {formatVndClient(o.mentorBondAmount)}
                       </span>
                     </div>
-                    <Link
-                      href={`/workspace/${o.orderCode}`}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-xl bg-[#2447E5] py-2.5 font-bold text-white"
-                    >
-                      Vào phòng làm việc <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
+                    {o.status === "SETTLED" ? (
+                      <Link
+                        href={`/theo-doi-don?settled=${encodeURIComponent(o.orderCode)}`}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 font-bold text-emerald-800"
+                      >
+                        Đã hoàn tất · Xem tệp
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/workspace/${o.orderCode}`}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-xl bg-[#2447E5] py-2.5 font-bold text-white"
+                      >
+                        Vào phòng làm việc <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
                   </div>
                 );
               })}

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 import { autoAcceptExpiredDeliverables } from "@/modules/orders/order.service";
+import { purgeExpiredSettledOrderFiles } from "@/modules/chat/chat.service";
 import { sendMentorMilestoneReminderTelegram } from "@/modules/notifications/telegram.service";
 import { isVirtualSeedEmail } from "@/modules/community/seed-orders.service";
 
@@ -110,6 +111,7 @@ export async function scanOverdueHeartbeats(
 export interface ScheduledSweepResult {
   settledCount: number;
   settledCodes: string[];
+  purgedExpiredFilesCount: number;
   remindersTriggeredCount: number;
   reminders: Array<{
     orderCode: string;
@@ -126,7 +128,13 @@ const DEADLINE_OVERDUE_CUTOFF_MS = 24 * 60 * 60 * 1000;
 export async function runScheduledOrderSweep(
   referenceNow: Date = new Date()
 ): Promise<ScheduledSweepResult> {
-  const settled = await autoAcceptExpiredDeliverables(referenceNow);
+  const [settled, purgeRes] = await Promise.all([
+    autoAcceptExpiredDeliverables(referenceNow),
+    purgeExpiredSettledOrderFiles(referenceNow).catch(() => ({
+      purgedFilesCount: 0,
+      affectedOrdersCount: 0,
+    })),
+  ]);
 
   const activeOrders = await prisma.order.findMany({
     where: {
@@ -234,6 +242,7 @@ export async function runScheduledOrderSweep(
   return {
     settledCount: settled.count,
     settledCodes: settled.settledCodes,
+    purgedExpiredFilesCount: purgeRes.purgedFilesCount,
     remindersTriggeredCount: reminders.length,
     reminders,
   };

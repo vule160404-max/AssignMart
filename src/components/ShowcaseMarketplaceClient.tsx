@@ -19,10 +19,7 @@ const STATUS_FILTERS: Array<{
   key: "ALL" | ShowcaseOrderStatus;
   label: string;
 }> = [
-  { key: "ALL", label: "Mọi trạng thái" },
-  { key: "open", label: "Đang mở nhận" },
-  { key: "working", label: "Đang thực hiện" },
-  { key: "review", label: "Chờ xem trước" },
+  { key: "ALL", label: "Đang tìm cố vấn" },
 ];
 
 export function ShowcaseMarketplaceClient({

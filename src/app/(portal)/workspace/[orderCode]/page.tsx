@@ -59,6 +59,11 @@ export default async function OrderWorkspacePage({
     redirect(`/client/orders/${order.orderCode}/pay`);
   }
 
+  // Once settled, close workspace for Clients & Mentors — only Admin retains access to chat history for disputes
+  if (order.status === "SETTLED" && user.role !== "ADMIN") {
+    redirect(`/theo-doi-don?settled=${encodeURIComponent(order.orderCode)}`);
+  }
+
   const thread = await getOrderChatMessages({
     orderCode: order.orderCode,
     requesterId: user.id,

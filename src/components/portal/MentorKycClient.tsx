@@ -5,7 +5,6 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileBadge2,
-  CheckCircle2,
   Clock,
   Upload,
   Loader2,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatDateTimeVi } from "./formatters";
 import { IconCushion, PortalPage } from "./PortalHero";
+import { BlueVerifiedTick, VerifiedCtvPill } from "./VerifiedCtvBadge";
 
 interface KycDocRow {
   id: string;
@@ -205,13 +205,15 @@ export function MentorKycClient({
     }
   }
 
+  const showRegistrationForm = status !== "VERIFIED" && status !== "PENDING";
+
   const statusText =
     status === "VERIFIED"
-      ? "Cộng tác viên Đã duyệt"
+      ? "CTV đã xác thực"
       : status === "REJECTED"
         ? "Chưa đạt — vui lòng bổ sung"
         : status === "PENDING"
-          ? "Đang chờ Quản trị viên xét duyệt"
+          ? "Đang chờ duyệt"
           : "Chưa đăng ký Cộng tác viên";
 
   return (
@@ -220,33 +222,52 @@ export function MentorKycClient({
       hero={{
         crumbs: [
           { label: "Đơn của tôi", href: "/client" },
-          { label: "Đăng ký Cộng tác viên" },
+          {
+            label:
+              status === "VERIFIED"
+                ? "CTV đã xác thực"
+                : status === "PENDING"
+                  ? "Đang chờ duyệt CTV"
+                  : "Đăng ký Cộng tác viên",
+          },
         ],
         eyebrow: `#${publicCode} · @${username.replace(/^@/, "")} · ${statusText}`,
-        title: "Đăng ký xét duyệt",
-        accent: "Cộng tác viên / Cố vấn học thuật.",
+        title:
+          status === "VERIFIED"
+            ? "Hồ sơ Cộng tác viên"
+            : status === "PENDING"
+              ? "Hồ sơ Cộng tác viên"
+              : "Đăng ký xét duyệt",
+        accent:
+          status === "VERIFIED"
+            ? "đã xác thực chính thức."
+            : status === "PENDING"
+              ? "đang chờ xét duyệt."
+              : "Cộng tác viên / Cố vấn học thuật.",
         description:
-          "Vẫn giữ nguyên quyền đăng bài trên tài khoản này — sau khi Ban Quản Trị đối chiếu xong hồ sơ định danh & năng lực, bạn sẽ mở khóa thêm Sảnh nhận bài để nhận hướng dẫn và kiếm thu nhập.",
+          status === "VERIFIED"
+            ? "Tài khoản của bạn đã được xác thực Cộng tác viên và có thể nhận đơn ngay trên Sảnh nhận bài."
+            : status === "PENDING"
+              ? "Hồ sơ đăng ký Cộng tác viên của bạn đã được ghi nhận và đang chờ Quản trị viên xét duyệt."
+              : "Vẫn giữ nguyên quyền đăng bài trên tài khoản này — sau khi Ban Quản Trị đối chiếu xong hồ sơ định danh & năng lực, bạn sẽ mở khóa thêm Sảnh nhận bài.",
         actions: (
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold ${
-                status === "VERIFIED"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                  : status === "REJECTED"
+            {status === "VERIFIED" ? (
+              <VerifiedCtvPill label="CTV đã xác thực" />
+            ) : (
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold ${
+                  status === "REJECTED"
                     ? "border-rose-200 bg-rose-50 text-rose-700"
                     : status === "PENDING"
                       ? "border-amber-200 bg-amber-50 text-amber-800"
                       : "border-[#DCE5FA] bg-white text-[#1D4ED8]"
-              }`}
-            >
-              {status === "VERIFIED" ? (
-                <CheckCircle2 className="h-4 w-4" />
-              ) : (
+                }`}
+              >
                 <Clock className="h-4 w-4" />
-              )}
-              <span>{statusText}</span>
-            </div>
+                <span>{statusText}</span>
+              </div>
+            )}
 
             {status === "VERIFIED" && (
               <Link href="/mentor/market" className="v4-btn-solid v4-btn-sm">
@@ -270,7 +291,94 @@ export function MentorKycClient({
         </div>
       )}
 
+      {/* Official Verified CTV Hero Certificate with Animated Blue Tick */}
+      {status === "VERIFIED" && (
+        <div className="relative overflow-hidden rounded-3xl border border-[#BAE6FD] bg-gradient-to-br from-[#F0F8FF] via-white to-[#EEF4FF] p-6 shadow-[0_18px_44px_-24px_rgba(29,155,240,0.35)] sm:p-8">
+          <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-start sm:text-left">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-[#BAE6FD]/80 bg-white shadow-[0_12px_28px_-14px_rgba(29,155,240,0.45)]">
+              <BlueVerifiedTick size="lg" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <h2 className="text-xl font-extrabold tracking-tight text-[#06162D]">
+                  CTV đã xác thực
+                </h2>
+                <VerifiedCtvPill label="Tích xanh chính thức" />
+              </div>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Tài khoản <strong className="font-mono text-[#06162D]">#{publicCode}</strong>{" "}
+                (<strong className="text-[#1D4ED8]">@{username.replace(/^@/, "")}</strong>) đã vượt qua kiểm duyệt định danh &amp; năng lực chuyên môn. Bạn có toàn quyền xem yêu cầu chi tiết và nhận đơn ngay trên Sảnh nhận bài.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px] sm:justify-start">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-[#DCE5FA] bg-white px-2.5 py-1 font-bold text-[#0B2559]">
+                  <GraduationCap className="h-3.5 w-3.5 text-[#1D9BF0]" />
+                  {initialDegree || "Cử nhân"}
+                </span>
+                {initialSpecialties.slice(0, 4).map((sp) => (
+                  <span
+                    key={sp}
+                    className="rounded-lg border border-[#DCE5FA] bg-[#F7FAFF] px-2.5 py-1 font-semibold text-slate-700"
+                  >
+                    {sp}
+                  </span>
+                ))}
+              </div>
+
+              {initialBio && (
+                <p className="rounded-xl border border-[#DCE5FA]/80 bg-white/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                  {initialBio}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2 sm:justify-start">
+                <Link href="/mentor/market" className="v4-btn-solid v4-btn-sm">
+                  <span>Vào Sảnh nhận bài ngay</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link href="/mentor" className="v4-btn-outline v4-btn-sm">
+                  <span>Đơn đang nhận làm</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Review Card (hides all empty registration inputs while awaiting approval) */}
+      {status === "PENDING" && (
+        <div className="rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 p-6 shadow-[0_14px_36px_-22px_rgba(180,83,9,0.28)] sm:p-8">
+          <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-center sm:text-left">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-200 bg-amber-100/80 text-amber-700">
+              <Clock className="h-8 w-8" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-900">
+                <Clock className="h-3.5 w-3.5" />
+                <span>Đang chờ duyệt</span>
+              </div>
+              <h2 className="text-lg font-extrabold text-[#06162D]">
+                Hồ sơ Cộng tác viên của bạn đang chờ xét duyệt
+              </h2>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Quản trị viên đang đối chiếu hồ sơ bạn đã nộp. Khi được duyệt, tài khoản sẽ tự động hiển thị{" "}
+                <strong className="text-[#0B3B8C]">CTV đã xác thực</strong> kèm tích xanh và mở khóa Sảnh nhận bài.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2 sm:justify-start">
+                <Link href="/client/sanh-don" className="v4-btn-outline v4-btn-sm">
+                  <span>Xem Sảnh đơn cộng đồng</span>
+                </Link>
+                <Link href="/client" className="v4-btn-outline v4-btn-sm">
+                  <span>Về Đơn tôi đăng</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Privacy & Anti-Forgery Assurance Banner */}
+      {showRegistrationForm && (
       <div className="rounded-2xl border border-[#1D4ED8]/20 bg-[#F3F7FE]/80 p-4 text-xs text-slate-700">
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
@@ -290,7 +398,9 @@ export function MentorKycClient({
           </div>
         </div>
       </div>
+      )}
 
+      {showRegistrationForm && (
       <form
         onSubmit={handleSubmit}
         className="v4-double-bezel-window space-y-6"
@@ -665,8 +775,10 @@ export function MentorKycClient({
           </button>
         </div>
       </form>
+      )}
 
-      {/* Submitted Documents List */}
+      {/* Submitted Documents List (only shown when form is active or documents exist) */}
+      {(showRegistrationForm || initialDocs.length > 0) && (
       <div className="board-frame">
         <div className="board-toolbar text-sm font-bold text-[#06162D]">
           <span>Lịch sử hồ sơ &amp; minh chứng đã gửi ({initialDocs.length})</span>
@@ -720,6 +832,7 @@ export function MentorKycClient({
           </div>
         )}
       </div>
+      )}
 
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Shield className="h-4 w-4 text-emerald-600" />

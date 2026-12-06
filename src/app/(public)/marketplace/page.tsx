@@ -85,7 +85,7 @@ export default async function MarketplaceBoardPage({
     statusLabel: item.statusLabelVi,
     progressPct: item.progressPct,
     buyerAlias: `${item.buyerUsername ? `${item.buyerUsername} · ` : ""}${item.buyerPublicCode} (${item.buyerTierBadgeVi})`,
-    workerAlias: item.workerAlias ?? "#M-208",
+    workerAlias: item.boardStatus === "open" ? undefined : (item.workerAlias ?? undefined),
   }));
 
   return (

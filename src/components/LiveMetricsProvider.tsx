@@ -11,11 +11,12 @@ import {
   type ReactNode,
 } from "react";
 import {
-  applyLiveEvent,
+  applyTenMinuteOrderJitter,
   computeInitialLiveState,
   DEFAULT_SSR_LIVE_STATE,
   INITIAL_TAPE_EVENT,
   LIVE_FEED_EVENTS,
+  LIVE_ORDERS_TICK_INTERVAL_MS,
   type LiveDirection,
   type LiveFeedEvent,
   type LiveState,
@@ -85,7 +86,8 @@ export function LiveMetricsProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const intervalId = setInterval(() => {
+    // Rotate live activity tape every 5s without altering activeOrders count
+    const tapeIntervalId = setInterval(() => {
       const nextEvent =
         LIVE_FEED_EVENTS[eventIndexRef.current % LIVE_FEED_EVENTS.length];
       eventIndexRef.current += 1;
@@ -97,26 +99,30 @@ export function LiveMetricsProvider({ children }: { children: ReactNode }) {
       }
       switchTimerRef.current = setTimeout(() => {
         switchTimerRef.current = null;
-        const updated = applyLiveEvent(stateRef.current, nextEvent);
-        stateRef.current = updated;
-
         setCurrentEvent(nextEvent);
-        setState(updated);
         setIsSwitching(false);
-        setFlashDirection(updated.lastDirection);
-
-        if (flashTimerRef.current !== null) {
-          clearTimeout(flashTimerRef.current);
-        }
-        flashTimerRef.current = setTimeout(() => {
-          flashTimerRef.current = null;
-          setFlashDirection(null);
-        }, 650);
       }, 240);
     }, 5000);
 
+    // Fluctuate activeOrders randomly by ±1..3 orders around 50 every 10 minutes
+    const orderTickIntervalId = setInterval(() => {
+      const updated = applyTenMinuteOrderJitter(stateRef.current);
+      stateRef.current = updated;
+      setState(updated);
+      setFlashDirection(updated.lastDirection);
+
+      if (flashTimerRef.current !== null) {
+        clearTimeout(flashTimerRef.current);
+      }
+      flashTimerRef.current = setTimeout(() => {
+        flashTimerRef.current = null;
+        setFlashDirection(null);
+      }, 650);
+    }, LIVE_ORDERS_TICK_INTERVAL_MS);
+
     return () => {
-      clearInterval(intervalId);
+      clearInterval(tapeIntervalId);
+      clearInterval(orderTickIntervalId);
       clearPendingTimers();
     };
   }, [paused, reducedMotion, clearPendingTimers]);

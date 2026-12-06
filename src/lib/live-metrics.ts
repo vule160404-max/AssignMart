@@ -2,8 +2,10 @@ import { formatVnd } from "@/config/brand";
 
 export const LIVE_AVG_MIN_VND = 850_000;
 export const LIVE_AVG_MAX_VND = 1_180_000;
-export const LIVE_ORDERS_MIN = 155;
-export const LIVE_ORDERS_MAX = 260;
+export const LIVE_ORDERS_BASE = 50;
+export const LIVE_ORDERS_MIN = 47;
+export const LIVE_ORDERS_MAX = 53;
+export const LIVE_ORDERS_TICK_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 
 export type LiveDirection = "up" | "down";
 
@@ -126,12 +128,12 @@ export const LIVE_FEED_EVENTS: readonly LiveFeedEvent[] = [
 
 /**
  * Giá trị mặc định cố định cho bước SSR để khớp 100% với lần hydrate đầu tiên trên trình duyệt.
- * Ngay sau khi mount, client cập nhật sang computeInitialLiveState(new Date()).
+ * Mốc chuẩn 50 đơn đang hướng dẫn; mỗi 10 phút biến động ngẫu nhiên lên/xuống 1-3 đơn.
  */
 export const DEFAULT_SSR_LIVE_STATE: LiveState = {
-  activeOrders: 207,
-  totalPoolVnd: 204_950_000,
-  avgPerOrderVnd: Math.round(204_950_000 / 207),
+  activeOrders: 50,
+  totalPoolVnd: 49_500_000,
+  avgPerOrderVnd: Math.round(49_500_000 / 50),
   lastDirection: null,
 };
 
@@ -149,23 +151,19 @@ function clampPoolToAvgBand(activeOrders: number, candidatePoolVnd: number): num
 }
 
 /**
- * Tính trạng thái khởi tạo theo khung giờ thực tế trong ngày:
- * - Khuya / sáng sớm (02h - 08h): ~172 - 188 đơn
- * - Ban ngày (09h - 18h): ~196 - 212 đơn
- * - Cao điểm tối (19h - 01h): ~224 - 240 đơn
- * Đơn giá trung bình luôn nằm gọn trong biên [850.000đ, 1.180.000đ].
+ * Tính trạng thái khởi tạo xoay quanh mốc 50 đơn theo từng khung 10 phút (biên 47 - 53 đơn).
  */
 export function computeInitialLiveState(now: Date): LiveState {
-  const hour = now.getHours();
-  const min = now.getMinutes();
-  const day = now.getDate();
+  const bucket10Min = Math.floor(now.getTime() / LIVE_ORDERS_TICK_INTERVAL_MS);
+  // Deterministic pseudo-random offset in [-3, +3] changing every 10 minutes
+  const hash = Math.abs((bucket10Min * 2654435761) >>> 0);
+  const offset = (hash % 7) - 3; // -3..+3 around 50 => 47..53
+  const activeOrders = Math.max(
+    LIVE_ORDERS_MIN,
+    Math.min(LIVE_ORDERS_MAX, LIVE_ORDERS_BASE + offset)
+  );
 
-  const hourCurve =
-    hour >= 19 || hour <= 1 ? 232 : hour >= 9 && hour <= 18 ? 204 : 180;
-  const wave = ((min * 7 + day * 13) % 17) - 8;
-  const activeOrders = hourCurve + wave;
-
-  const targetAvgK = 955 + ((min * 11 + hour * 5) % 125);
+  const targetAvgK = 955 + (hash % 125);
   const rawPoolVnd = Math.round((activeOrders * targetAvgK) / 50) * 50 * 1_000;
   const totalPoolVnd = clampPoolToAvgBand(activeOrders, rawPoolVnd);
   const avgPerOrderVnd = Math.round(totalPoolVnd / activeOrders);
@@ -175,6 +173,51 @@ export function computeInitialLiveState(now: Date): LiveState {
     totalPoolVnd,
     avgPerOrderVnd,
     lastDirection: null,
+  };
+}
+
+/**
+ * Biến động ngẫu nhiên lên/xuống 1–3 đơn mỗi 10 phút quanh mốc 50 đơn (giữ trong [47, 53]).
+ */
+export function applyTenMinuteOrderJitter(
+  state: LiveState,
+  randDelta1To3?: number,
+  randDir?: LiveDirection
+): LiveState {
+  const step =
+    typeof randDelta1To3 === "number"
+      ? Math.max(1, Math.min(3, Math.round(randDelta1To3)))
+      : 1 + Math.floor(Math.random() * 3);
+
+  let dir: LiveDirection = randDir ?? (Math.random() < 0.5 ? "up" : "down");
+  if (dir === "up" && state.activeOrders >= LIVE_ORDERS_MAX) {
+    dir = "down";
+  } else if (dir === "down" && state.activeOrders <= LIVE_ORDERS_MIN) {
+    dir = "up";
+  }
+
+  let nextOrders =
+    dir === "up"
+      ? Math.min(LIVE_ORDERS_MAX, state.activeOrders + step)
+      : Math.max(LIVE_ORDERS_MIN, state.activeOrders - step);
+
+  if (nextOrders === state.activeOrders) {
+    dir = dir === "up" ? "down" : "up";
+    nextOrders =
+      dir === "up"
+        ? Math.min(LIVE_ORDERS_MAX, state.activeOrders + 1)
+        : Math.max(LIVE_ORDERS_MIN, state.activeOrders - 1);
+  }
+
+  const deltaOrders = nextOrders - state.activeOrders;
+  const candidatePool = state.totalPoolVnd + deltaOrders * state.avgPerOrderVnd;
+  const nextPool = clampPoolToAvgBand(nextOrders, candidatePool);
+
+  return {
+    activeOrders: nextOrders,
+    totalPoolVnd: nextPool,
+    avgPerOrderVnd: Math.round(nextPool / nextOrders),
+    lastDirection: dir,
   };
 }
 

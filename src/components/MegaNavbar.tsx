@@ -22,6 +22,7 @@ import {
   AccountSettingsModal,
   type SettingsModalTab,
 } from "@/components/portal/AccountSettingsModal";
+import { BlueVerifiedTick } from "@/components/portal/VerifiedCtvBadge";
 import {
   readUserUiPreferences,
   type UserUiPreferences,
@@ -594,13 +595,17 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                                 setPendingHref(item.href);
                               }
                             }}
-                            className={`relative z-10 inline-flex items-center whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[13.5px] font-semibold transition-colors duration-150 ${
+                            className={`relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors duration-150 ${
                               isActive
                                 ? "text-[#1D4ED8]"
                                 : "text-[#36415C] hover:text-[#0B2559]"
                             }`}
                             aria-current={isActive ? "page" : undefined}
                           >
+                            {isVerifiedContributor &&
+                              item.href === "/mentor/kyc" && (
+                                <BlueVerifiedTick size="sm" />
+                              )}
                             <span>{item.label}</span>
                           </Link>
                         );
@@ -689,12 +694,26 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                                 onClick={closeAllMenus}
                                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#06162D] transition-colors hover:bg-[#F3F7FE] hover:text-[#1D4ED8]"
                               >
-                                <Award className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
-                                <span>
-                                  {isVerifiedContributor
-                                    ? "Hồ sơ Cộng tác viên ✓"
-                                    : "Đăng ký Cộng tác viên"}
-                                </span>
+                                {isVerifiedContributor ? (
+                                  <>
+                                    <BlueVerifiedTick size="sm" />
+                                    <span className="font-bold text-[#0B3B8C]">
+                                      CTV đã xác thực
+                                    </span>
+                                  </>
+                                ) : currentUser.mentorProfile?.verificationStatus === "PENDING" ? (
+                                  <>
+                                    <Award className="h-4 w-4 shrink-0 text-amber-600" />
+                                    <span className="font-semibold text-amber-800">
+                                      CTV · Đang chờ duyệt
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Award className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                                    <span>Đăng ký Cộng tác viên</span>
+                                  </>
+                                )}
                               </Link>
                             )}
                             <div className="my-1 border-t border-slate-100" />
@@ -1039,7 +1058,18 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             : "text-[#06162D] hover:bg-[#F6F9FF]"
                         }`}
                       >
-                        <span>{item.label}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          {isVerifiedContributor &&
+                            item.href === "/mentor/kyc" && (
+                              <BlueVerifiedTick size="sm" />
+                            )}
+                          <span>
+                            {isVerifiedContributor &&
+                            item.href === "/mentor/kyc"
+                              ? "CTV đã xác thực"
+                              : item.label}
+                          </span>
+                        </span>
                         <span aria-hidden="true" className="text-xs opacity-60">
                           &rarr;
                         </span>

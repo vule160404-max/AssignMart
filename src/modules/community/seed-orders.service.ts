@@ -754,18 +754,6 @@ export async function generateBatchNaturalSeedOrders(count: number) {
     .slice()
     .sort(() => Math.random() - 0.5);
 
-  const statusWeights: Array<
-    "PUBLISHED_OPEN" | "IN_PROGRESS" | "DELIVERED_AWAITING_CLIENT" | "SETTLED"
-  > = [
-    "PUBLISHED_OPEN",
-    "PUBLISHED_OPEN",
-    "PUBLISHED_OPEN",
-    "IN_PROGRESS",
-    "IN_PROGRESS",
-    "DELIVERED_AWAITING_CLIENT",
-    "SETTLED",
-  ];
-
   const created = [];
   for (let i = 0; i < safeCount; i++) {
     const tpl = pool[i % pool.length];
@@ -775,7 +763,7 @@ export async function generateBatchNaturalSeedOrders(count: number) {
         ? 0
         : (crypto.randomInt(-2, 3) * 20_000);
     const amount = Math.max(200_000, tpl.orderAmount + jitter);
-    const pickedStatus = statusWeights[i % statusWeights.length];
+    const pickedStatus = "PUBLISHED_OPEN" as const;
     const minutesAgo = 14 + i * crypto.randomInt(28, 75);
 
     const item = await createSeedCommunityOrder({
@@ -796,6 +784,70 @@ export async function generateBatchNaturalSeedOrders(count: number) {
 }
 
 let initialSeedPromise: Promise<void> | null = null;
+let convertedLegacySeedStatuses = false;
+
+/**
+ * Converts any legacy unclaimed virtual showcase orders (SETTLED / IN_PROGRESS / DELIVERED_AWAITING_CLIENT)
+ * into active PUBLISHED_OPEN ("Đang tìm cố vấn") orders so Sảnh đơn only displays open opportunities.
+ * Never touches real orders or virtual orders currently claimed by a real CTV (`mentorId !== null`).
+ */
+export async function convertUnclaimedNonOpenSeedOrdersToOpen(): Promise<number> {
+  const nonOpenSeeds = await prisma.order.findMany({
+    where: {
+      client: { email: { endsWith: COMMUNITY_SEED_EMAIL_SUFFIX } },
+      mentorId: null,
+      status: {
+        in: [
+          "IN_PROGRESS",
+          "SUBMITTED_QA_PENDING",
+          "DELIVERED_AWAITING_CLIENT",
+          "REVISION_REQUESTED",
+          "COMPLETED_WARRANTY_HOLD",
+          "SETTLED",
+        ],
+      },
+    },
+    select: {
+      id: true,
+      approvalNote: true,
+      deadlineAt: true,
+    },
+  });
+
+  if (nonOpenSeeds.length === 0) {
+    return 0;
+  }
+
+  const now = Date.now();
+  await Promise.all(
+    nonOpenSeeds.map((ord) => {
+      const existingMeta = decodeSeedMeta(ord.approvalNote);
+      const nextMeta: SeedOrderMetaJson | null = existingMeta
+        ? { ...existingMeta, simulatedMentorCode: null }
+        : null;
+      const needsFutureDeadline = ord.deadlineAt.getTime() < now + 18 * 60 * 60 * 1000;
+      const nextDeadline = needsFutureDeadline
+        ? new Date(now + crypto.randomInt(2, 7) * 24 * 60 * 60 * 1000)
+        : ord.deadlineAt;
+
+      return prisma.order.update({
+        where: { id: ord.id },
+        data: {
+          status: "PUBLISHED_OPEN",
+          mentorBondLocked: false,
+          claimedAt: null,
+          deliveredAt: null,
+          acceptedAt: null,
+          settledAt: null,
+          deadlineAt: nextDeadline,
+          ...(nextMeta ? { approvalNote: encodeSeedMeta(nextMeta) } : {}),
+        },
+      });
+    })
+  );
+
+  return nonOpenSeeds.length;
+}
 
 /**
  * Ensures at least 10 natural community orders exist on first load so Sảnh đơn
@@ -804,6 +856,10 @@ let initialSeedPromise: Promise<void> | null = null;
 export async function ensureInitialCommunitySeedOrders(): Promise<void> {
   if (process.env.NODE_ENV === "test") {
     return;
+  }
+  if (!convertedLegacySeedStatuses) {
+    convertedLegacySeedStatuses = true;
+    await convertUnclaimedNonOpenSeedOrdersToOpen().catch(() => undefined);
   }
   const count = await prisma.order.count({
     where: {
@@ -840,7 +896,7 @@ function resolveBoardStatusMeta(status: string): {
   if (status === "PUBLISHED_OPEN") {
     return {
       boardStatus: "open",
-      statusLabelVi: "Đã khóa 100% tiền · Đang tìm cố vấn",
+      statusLabelVi: "Đang tìm cố vấn",
       progressPct: 0,
     };
   }
@@ -866,7 +922,7 @@ function resolveBoardStatusMeta(status: string): {
 }
 
 /**
- * Returns anonymized live + community orders for Sảnh đơn (both `/client/sanh-don` and `/sanh-don`).
+ * Returns anonymized open orders seeking mentors for Sảnh đơn (`/client/sanh-don`, `/sanh-don`, `/marketplace`).
  * Never exposes privateInstructions or prompt attachment files.
  */
 export async function listCommunityBoardOrders(
@@ -876,15 +932,7 @@ export async function listCommunityBoardOrders(
 
   const rows = await prisma.order.findMany({
     where: {
-      status: {
-        in: [
-          "PUBLISHED_OPEN",
-          "IN_PROGRESS",
-          "DELIVERED_AWAITING_CLIENT",
-          "REVISION_REQUESTED",
-          "SETTLED",
-        ],
-      },
+      status: "PUBLISHED_OPEN",
     },
     include: {
       category: true,

@@ -567,7 +567,9 @@ export function ClientDashboardClient({
                       "FUNDED_PENDING_APPROVAL",
                       "PUBLISHED_OPEN",
                     ].includes(ord.status);
-                    const canWorkspace = ord.status !== "DRAFT_UNPAID";
+                    const canWorkspace =
+                      ord.status !== "DRAFT_UNPAID" && ord.status !== "SETTLED";
+                    const isSettled = ord.status === "SETTLED";
                     const isAwaitingDeposit = ord.status === "DRAFT_UNPAID";
                     const missingInWallet = Math.max(
                       0,
@@ -687,7 +689,17 @@ export function ClientDashboardClient({
                                 className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#2447E5] border border-[#2447E5] shadow-[0_3px_0_#1532B5] px-3 py-1.5 text-[11px] font-bold text-white transition-transform duration-150 hover:bg-[#1D3ED4] hover:-translate-y-px active:scale-[0.98] active:translate-y-px"
                               >
                                 <MessageSquareLock className="h-3.5 w-3.5" />
-                                Phòng làm việc kín
+                                Phòng làm việc
+                                <ArrowUpRight className="h-3 w-3" />
+                              </Link>
+                            )}
+
+                            {isSettled && (
+                              <Link
+                                href={`/theo-doi-don?settled=${encodeURIComponent(ord.orderCode)}`}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+                              >
+                                Xem &amp; tải tệp (7 ngày)
                                 <ArrowUpRight className="h-3 w-3" />
                               </Link>
                             )}
@@ -774,7 +786,9 @@ export function ClientDashboardClient({
                   "FUNDED_PENDING_APPROVAL",
                   "PUBLISHED_OPEN",
                 ].includes(ord.status);
-                const canWorkspace = ord.status !== "DRAFT_UNPAID";
+                const canWorkspace =
+                  ord.status !== "DRAFT_UNPAID" && ord.status !== "SETTLED";
+                const isSettled = ord.status === "SETTLED";
                 const isAwaitingDeposit = ord.status === "DRAFT_UNPAID";
                 const missingInWallet = Math.max(
                   0,
@@ -869,6 +883,14 @@ export function ClientDashboardClient({
                         >
                           <MessageSquareLock className="h-3.5 w-3.5" />
                           Phòng làm việc
+                        </Link>
+                      )}
+                      {isSettled && (
+                        <Link
+                          href={`/theo-doi-don?settled=${encodeURIComponent(ord.orderCode)}`}
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 text-xs font-bold text-emerald-800"
+                        >
+                          Xem &amp; tải tệp (7 ngày)
                         </Link>
                       )}
                       {canCancel && !ord.mentorAlias && (

@@ -150,6 +150,7 @@ export function WorkspaceClient({
 
   const [revisionReason, setRevisionReason] = useState("");
   const [disputeReason, setDisputeReason] = useState("");
+  const [showAcceptConfirm, setShowAcceptConfirm] = useState(false);
   const [showRevisionBox, setShowRevisionBox] = useState(false);
   const [showDisputeBox, setShowDisputeBox] = useState(false);
   const [reviewStars, setReviewStars] = useState(5);
@@ -530,18 +531,16 @@ export function WorkspaceClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setShowAcceptConfirm(false);
         setActionMsg({
           type: "err",
           text: data.error || "Không thể xác nhận nhận bài.",
         });
         return;
       }
-      setActionMsg({
-        type: "ok",
-        text: "Đã đồng ý nhận bài! File gốc đã được mở khóa và sàn đã chuyển tiền cho người làm.",
-      });
+      setShowAcceptConfirm(false);
       window.dispatchEvent(new Event("uniescrow:wallet-sync"));
-      await pollWorkspace();
+      router.push(`/theo-doi-don?settled=${encodeURIComponent(order.orderCode)}`);
       router.refresh();
     } finally {
       setBusyAction(null);
@@ -1577,6 +1576,12 @@ export function WorkspaceClient({
             </div>
           </div>
 
+          {order.isViewerAdmin && order.status === "SETTLED" && (
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-xs font-semibold text-indigo-950">
+              Đơn đã hoàn tất: Phòng chat đã đóng với Khách hàng và CTV. Chỉ Quản trị viên xem được toàn bộ lịch sử trao đổi này để đối chiếu tranh chấp.
+            </div>
+          )}
+
           {/* CLIENT CONTROLS */}
           {order.isViewerClient &&
             ["DELIVERED_AWAITING_CLIENT", "COMPLETED_WARRANTY_HOLD"].includes(
@@ -1588,7 +1593,7 @@ export function WorkspaceClient({
                     Nghiệm thu &amp; Mở tải bản hoàn chỉnh
                   </div>
                   <p className="text-[11px] leading-relaxed text-slate-600">
-                    Xem kỹ bản PDF xem trước ở mục 1 phía trên. Khi bấm đồng ý, nút <strong>Tải bản hoàn chỉnh</strong> ở mục 2 sẽ mở ngay.
+                    Xem kỹ bản PDF xem trước ở mục 1 phía trên. Khi bấm đồng ý, phòng chat sẽ đóng và chuyển sang trang Theo dõi đơn để bạn tải bản hoàn chỉnh (lưu giữ 7 ngày).
                   </p>
                 </div>
                 {order.deliveryNote && (
@@ -1599,7 +1604,7 @@ export function WorkspaceClient({
                 <button
                   type="button"
                   disabled={busyAction !== null}
-                  onClick={handleAcceptDeliverable}
+                  onClick={() => setShowAcceptConfirm(true)}
                   className="v4-btn-solid w-full text-xs disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {busyAction === "accept" ? (
@@ -1609,7 +1614,7 @@ export function WorkspaceClient({
                   )}
                   {busyAction === "accept"
                     ? "Đang hoàn tất..."
-                    : "Đồng ý nhận bài & Mở tải bản hoàn chỉnh"}
+                    : "Đồng ý nhận bài & Thanh toán"}
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -2060,6 +2065,82 @@ export function WorkspaceClient({
           )}
         </div>
       </div>
+
+      {/* Irreversible Acceptance Confirmation Modal */}
+      {showAcceptConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#06162D]/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="accept-confirm-title"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-amber-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <ShieldAlert className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3
+                  id="accept-confirm-title"
+                  className="text-base font-extrabold text-[#06162D]"
+                >
+                  Xác nhận đồng ý &amp; thanh toán?
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-600">
+                  Bạn có chắc chắn đã kiểm tra kỹ bản xem trước của đơn{" "}
+                  <strong className="font-mono text-[#06162D]">
+                    #{order.orderCode}
+                  </strong>
+                  ?
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs leading-relaxed text-rose-950">
+              <div className="font-bold text-rose-900">
+                Lưu ý quan trọng — Thao tác này không thể hoàn tác:
+              </div>
+              <div>• Tiền đơn hàng sẽ được thanh toán ngay cho người làm bài.</div>
+              <div>
+                • Phòng chat sẽ đóng lại và đưa bạn về trang{" "}
+                <strong>Theo dõi đơn</strong> để tải lại tệp nháp &amp; bản hoàn chỉnh.
+              </div>
+              <div>
+                • Các tệp đã bàn giao được lưu để tải lại trong vòng{" "}
+                <strong>7 ngày</strong> rồi tự động xóa khỏi hệ thống.
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busyAction === "accept"}
+                onClick={() => setShowAcceptConfirm(false)}
+                className="v4-btn-outline v4-btn-sm cursor-pointer"
+              >
+                Hủy, kiểm tra lại
+              </button>
+              <button
+                type="button"
+                disabled={busyAction === "accept"}
+                onClick={handleAcceptDeliverable}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white shadow-[0_3px_0_#065F46] transition-colors hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {busyAction === "accept" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {busyAction === "accept"
+                    ? "Đang thanh toán..."
+                    : "Chắc chắn — Đồng ý & Thanh toán"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PortalPage>
   );
 }

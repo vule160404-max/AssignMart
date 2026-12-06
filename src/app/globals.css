@@ -4306,8 +4306,100 @@ html[data-reduced-motion="true"] .am-success-card {
   .am-loader-bar,
   .am-success-halo,
   .am-confetti-spark,
-  .am-check-stroke {
+  .am-check-stroke,
+  .am-blue-tick-pulse,
+  .am-blue-tick-pulse-slow,
+  .am-blue-tick-badge,
+  .am-blue-tick-check,
+  .am-blue-tick-shine {
     animation: none !important;
     transform: none !important;
   }
+}
+
+/* Official Verified CTV Blue Tick (GPU-composited transform & opacity + SVG draw) */
+@keyframes am-blue-tick-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.07) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes am-blue-tick-ring {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.84);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.52);
+  }
+}
+
+@keyframes am-blue-tick-stroke {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes am-blue-tick-glint {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(360%) skewX(-22deg);
+  }
+}
+
+.am-blue-tick-badge {
+  animation: am-blue-tick-pop 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.am-blue-tick-pulse {
+  animation: am-blue-tick-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.am-blue-tick-pulse-slow {
+  animation: am-blue-tick-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) 0.55s infinite;
+}
+
+.am-blue-tick-check {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: am-blue-tick-stroke 460ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.am-blue-tick-shine {
+  animation: am-blue-tick-glint 4.2s ease-in-out infinite;
+}
+
+html[data-reduced-motion="true"] .am-blue-tick-pulse,
+html[data-reduced-motion="true"] .am-blue-tick-pulse-slow,
+html[data-reduced-motion="true"] .am-blue-tick-badge,
+html[data-reduced-motion="true"] .am-blue-tick-check,
+html[data-reduced-motion="true"] .am-blue-tick-shine {
+  animation: none !important;
+  transform: none !important;
+  stroke-dashoffset: 0 !important;
 }

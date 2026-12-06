@@ -9,7 +9,11 @@ import { toSafeVndNumber } from "@/lib/codes";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrderTrackingPage() {
+export default async function OrderTrackingPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ settled?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login?redirect=/theo-doi-don");
@@ -17,6 +21,10 @@ export default async function OrderTrackingPage() {
   if (!isUserOnboardingComplete(user)) {
     redirect("/onboarding");
   }
+
+  const sp = searchParams ? await searchParams : {};
+  const highlightedSettledCode =
+    typeof sp.settled === "string" ? sp.settled.trim().toUpperCase() : "";
 
   const whereClause =
     user.role === "ADMIN"
@@ -33,11 +41,26 @@ export default async function OrderTrackingPage() {
       mentor: {
         select: {
           publicCode: true,
-          mentorProfile: { select: { verifiedBadgeLabel: true } },
         },
       },
       files: {
-        select: { fileStage: true },
+        select: {
+          id: true,
+          fileStage: true,
+          sanitizedFilename: true,
+          mimeType: true,
+          byteSize: true,
+          isUnlockedForClient: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "asc" },
+      },
+      review: {
+        select: {
+          stars: true,
+          publicComment: true,
+          createdAt: true,
+        },
       },
       ledgerEntries: {
         orderBy: { createdAt: "desc" },
@@ -77,9 +100,9 @@ export default async function OrderTrackingPage() {
       fulfilledInHouse: o.fulfilledInHouse,
       clientAlias: `Khách hàng #${o.client.publicCode.replace(/^#+/, "")}`,
       mentorAlias: o.fulfilledInHouse
-        ? `Cố vấn #${inHouseCode} · Ban Chuyên Môn`
+        ? `Chuyên gia #${inHouseCode} · Ban Chuyên Môn`
         : o.mentor
-          ? `Cộng tác viên #${rawMentorCode}${o.mentor.mentorProfile?.verifiedBadgeLabel ? ` · ${o.mentor.mentorProfile.verifiedBadgeLabel}` : ""}`
+          ? `Chuyên gia #${rawMentorCode}`
           : null,
       deadlineAt: o.deadlineAt.toISOString(),
       createdAt: o.createdAt.toISOString(),
@@ -101,6 +124,21 @@ export default async function OrderTrackingPage() {
       deliverableFilesCount: o.files.filter(
         (f) => f.fileStage === "FINAL_DELIVERABLE"
       ).length,
+      files: o.files.map((f) => ({
+        id: f.id,
+        fileStage: f.fileStage,
+        sanitizedFilename: f.sanitizedFilename,
+        mimeType: f.mimeType,
+        byteSize: f.byteSize,
+        createdAt: f.createdAt.toISOString(),
+      })),
+      review: o.review
+        ? {
+            stars: o.review.stars,
+            publicComment: o.review.publicComment,
+            createdAt: o.review.createdAt.toISOString(),
+          }
+        : null,
       ledgerEntries: o.ledgerEntries.map((e) => ({
         id: e.id,
         entryType: e.entryType,
@@ -117,6 +155,7 @@ export default async function OrderTrackingPage() {
       viewerRole={user.role}
       viewerAlias={user.displayAlias}
       initialWalletBalance={user.availableBalance}
+      initialHighlightedCode={highlightedSettledCode}
       orders={orders}
     />
   );

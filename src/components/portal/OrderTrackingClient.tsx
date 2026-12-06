@@ -17,6 +17,8 @@ import {
   X,
   Wallet,
   Loader2,
+  Download,
+  Star,
 } from "lucide-react";
 import {
   ENTRY_TYPE_LABELS,
@@ -34,6 +36,21 @@ export interface TrackedOrderLedgerItem {
   direction: string;
   amount: number;
   note: string | null;
+  createdAt: string;
+}
+
+export interface TrackedOrderFileItem {
+  id: string;
+  fileStage: string;
+  sanitizedFilename: string;
+  mimeType: string;
+  byteSize: number;
+  createdAt: string;
+}
+
+export interface TrackedOrderReviewItem {
+  stars: number;
+  publicComment: string;
   createdAt: string;
 }
 
@@ -71,6 +88,8 @@ export interface TrackedOrderItem {
   revisionCount: number;
   promptFilesCount: number;
   deliverableFilesCount: number;
+  files?: TrackedOrderFileItem[];
+  review?: TrackedOrderReviewItem | null;
   ledgerEntries: TrackedOrderLedgerItem[];
 }
 
@@ -169,15 +188,40 @@ const STEPS = [
   { step: 5, label: "Quyết toán" },
 ];
 
+const RETENTION_DAYS = 7;
+const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+const REVIEW_STAR_LABELS: Record<number, string> = {
+  1: "Rất tệ",
+  2: "Chưa đạt",
+  3: "Bình thường",
+  4: "Hài lòng",
+  5: "Rất hài lòng",
+};
+
+function formatFileSizeCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(0.1, bytes / 1024).toFixed(1)} KB`;
+}
+
+function fileExtBadge(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  if (dot < 0 || dot >= filename.length - 1) return "FILE";
+  return filename.slice(dot + 1).toUpperCase().slice(0, 6);
+}
+
 export function OrderTrackingClient({
   viewerRole,
   viewerAlias,
   initialWalletBalance = 0,
+  initialHighlightedCode = "",
   orders: initialOrders,
 }: {
   viewerRole: "CLIENT" | "MENTOR" | "ADMIN";
   viewerAlias: string;
   initialWalletBalance?: number;
+  initialHighlightedCode?: string;
   orders: TrackedOrderItem[];
 }) {
   const router = useRouter();
@@ -188,10 +232,23 @@ export function OrderTrackingClient({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [fundingCode, setFundingCode] = useState<string | null>(null);
+  const [reviewDrafts, setReviewDrafts] = useState<
+    Record<string, { stars: number; hover: number | null; comment: string }>
+  >({});
+  const [submittingReviewCode, setSubmittingReviewCode] = useState<string | null>(
+    null
+  );
   const [fundNotice, setFundNotice] = useState<{
     type: "ok" | "err";
     text: string;
-  } | null>(null);
+  } | null>(() =>
+    initialHighlightedCode
+      ? {
+          type: "ok",
+          text: `Đã hoàn tất nghiệm thu & thanh toán đơn #${initialHighlightedCode}! Phòng chat đã đóng — bạn có thể tải lại các tệp nháp và bản hoàn chỉnh bên dưới trong vòng 7 ngày và đánh giá người làm bài.`,
+        }
+      : null
+  );
 
   useEffect(() => {
     setOrders(initialOrders);
@@ -249,6 +306,61 @@ export function OrderTrackingClient({
       router.refresh();
     } finally {
       setFundingCode(null);
+    }
+  }
+
+  async function handleSubmitSettledReview(
+    e: React.FormEvent,
+    orderCode: string
+  ) {
+    e.preventDefault();
+    const draft = reviewDrafts[orderCode] ?? {
+      stars: 5,
+      hover: null,
+      comment: "",
+    };
+    setFundNotice(null);
+    setSubmittingReviewCode(orderCode);
+    try {
+      const res = await fetch(`/api/orders/${orderCode}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stars: draft.stars,
+          qualityScore: draft.stars,
+          timelinessScore: draft.stars,
+          publicComment: draft.comment.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFundNotice({
+          type: "err",
+          text: data.error || "Không thể gửi đánh giá.",
+        });
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((item) =>
+          item.orderCode === orderCode
+            ? {
+                ...item,
+                review: {
+                  stars: draft.stars,
+                  publicComment: draft.comment.trim(),
+                  createdAt: new Date().toISOString(),
+                },
+              }
+            : item
+        )
+      );
+      setFundNotice({
+        type: "ok",
+        text: `Cảm ơn bạn đã đánh giá ${draft.stars}.0★ cho đơn #${orderCode}!`,
+      });
+      router.refresh();
+    } finally {
+      setSubmittingReviewCode(null);
     }
   }
 
@@ -529,9 +641,24 @@ export function OrderTrackingClient({
                           </Link>
                         </>
                       )
+                    ) : o.status === "SETTLED" ? (
+                      viewerRole === "ADMIN" ? (
+                        <Link
+                          href={`/workspace/${o.orderCode}`}
+                          className="v4-btn-outline v4-btn-sm"
+                        >
+                          <MessageSquareLock className="h-3.5 w-3.5" />
+                          <span>Nhật ký chat (Admin)</span>
+                        </Link>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Đã đóng phòng chat</span>
+                        </span>
+                      )
                     ) : (
                       <Link
-                        href={`/orders/${o.orderCode}`}
+                        href={`/workspace/${o.orderCode}`}
                         className="v4-btn-solid v4-btn-sm"
                       >
                         <MessageSquareLock className="h-3.5 w-3.5" />
@@ -766,6 +893,253 @@ export function OrderTrackingClient({
                     </div>
                   </div>
                 )}
+
+                {/* Settled Order 7-Day File Archive (Drafts + Final Deliverables) & Review */}
+                {o.status === "SETTLED" && (() => {
+                  const settledBaseMs = o.settledAt
+                    ? new Date(o.settledAt).getTime()
+                    : new Date(o.acceptedAt || o.createdAt).getTime();
+                  const expiresAtMs = settledBaseMs + RETENTION_MS;
+                  const remainingMs = expiresAtMs - Date.now();
+                  const isExpired = remainingMs <= 0 && viewerRole !== "ADMIN";
+                  const remainingDays = Math.max(
+                    1,
+                    Math.ceil(remainingMs / (24 * 60 * 60 * 1000))
+                  );
+                  const orderFiles = o.files ?? [];
+                  const finalFiles = orderFiles.filter(
+                    (f) => f.fileStage === "FINAL_DELIVERABLE"
+                  );
+                  const draftFiles = orderFiles.filter(
+                    (f) => f.fileStage !== "FINAL_DELIVERABLE"
+                  );
+                  const draftReview = reviewDrafts[o.orderCode] ?? {
+                    stars: 5,
+                    hover: null,
+                    comment: "",
+                  };
+
+                  return (
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 text-xs space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-bold text-emerald-950">
+                            <Download className="h-3.5 w-3.5 text-emerald-700" />
+                            <span>Tệp bài làm đã hoàn thành (Nháp &amp; Bản hoàn chỉnh)</span>
+                          </div>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                              isExpired
+                                ? "bg-slate-200 text-slate-700"
+                                : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            <Clock className="h-3 w-3" />
+                            {isExpired
+                              ? "Đã hết hạn lưu trữ 7 ngày"
+                              : `Tự xóa sau 7 ngày · Còn ~${remainingDays} ngày (${formatDateTimeVi(new Date(expiresAtMs).toISOString())})`}
+                          </span>
+                        </div>
+
+                        {isExpired ? (
+                          <div className="rounded-lg bg-white/80 px-3 py-2 text-[11px] text-slate-600">
+                            Các tệp bàn giao của đơn hàng này đã quá hạn lưu trữ 7 ngày và đã tự động xóa khỏi hệ thống.
+                          </div>
+                        ) : orderFiles.length === 0 ? (
+                          <div className="rounded-lg bg-white/80 px-3 py-2 text-[11px] text-slate-500">
+                            Không có tệp đính kèm nào được lưu trên đơn này.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {finalFiles.map((f, idx) => (
+                              <div
+                                key={f.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2.5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 font-bold text-[#06162D]">
+                                    <span className="rounded bg-emerald-700 px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-white">
+                                      .{fileExtBadge(f.sanitizedFilename)}
+                                    </span>
+                                    <span className="truncate">
+                                      Bản hoàn chỉnh{finalFiles.length > 1 ? ` #${idx + 1}` : ""}
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 truncate font-mono text-[10.5px] text-slate-500">
+                                    {f.sanitizedFilename} · {formatFileSizeCompact(f.byteSize)}
+                                  </div>
+                                </div>
+                                <a
+                                  href={`/api/orders/${o.orderCode}/files/${f.id}`}
+                                  download={f.sanitizedFilename}
+                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-emerald-800"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  <span>Tải bản hoàn chỉnh</span>
+                                </a>
+                              </div>
+                            ))}
+
+                            {draftFiles.map((f) => {
+                              const stageBadge =
+                                f.fileStage === "WATERMARKED_PREVIEW"
+                                  ? "Bản xem trước PDF"
+                                  : f.fileStage === "PROMPT_ATTACHMENT"
+                                    ? "Tệp đề bài"
+                                    : "Tệp nháp / Trao đổi";
+                              return (
+                                <div
+                                  key={f.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE5FA] bg-white px-3 py-2"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="rounded bg-[#EEF3FF] px-1.5 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
+                                        {stageBadge}
+                                      </span>
+                                      <span className="truncate font-mono text-[11px] font-semibold text-[#06162D]">
+                                        {f.sanitizedFilename}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                                      {formatFileSizeCompact(f.byteSize)}
+                                    </div>
+                                  </div>
+                                  <a
+                                    href={`/api/orders/${o.orderCode}/files/${f.id}`}
+                                    download={f.sanitizedFilename}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#DCE5FA] bg-[#F7FAFF] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#EAF1FF]"
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    <span>Tải lại</span>
+                                  </a>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* High-Contrast 5-Star Review Box right inside settled order card for Client */}
+                      {o.viewerSide === "CLIENT" && !o.review && (
+                        <form
+                          onSubmit={(e) =>
+                            void handleSubmitSettledReview(e, o.orderCode)
+                          }
+                          className="space-y-3 rounded-xl border border-[#DCE5FA] bg-white p-4 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-bold text-[#06162D]">
+                              <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                              <span>Đánh giá người làm bài</span>
+                            </div>
+                            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                              {draftReview.hover ?? draftReview.stars}/5 ·{" "}
+                              {REVIEW_STAR_LABELS[draftReview.hover ?? draftReview.stars]}
+                            </span>
+                          </div>
+                          <div
+                            className="flex items-center gap-2"
+                            onMouseLeave={() =>
+                              setReviewDrafts((prev) => ({
+                                ...prev,
+                                [o.orderCode]: { ...draftReview, hover: null },
+                              }))
+                            }
+                          >
+                            {[1, 2, 3, 4, 5].map((s) => {
+                              const active =
+                                (draftReview.hover ?? draftReview.stars) >= s;
+                              const isSelected = draftReview.stars === s;
+                              return (
+                                <button
+                                  key={s}
+                                  type="button"
+                                  onClick={() =>
+                                    setReviewDrafts((prev) => ({
+                                      ...prev,
+                                      [o.orderCode]: { ...draftReview, stars: s },
+                                    }))
+                                  }
+                                  onMouseEnter={() =>
+                                    setReviewDrafts((prev) => ({
+                                      ...prev,
+                                      [o.orderCode]: { ...draftReview, hover: s },
+                                    }))
+                                  }
+                                  aria-label={`Chọn ${s} sao`}
+                                  className={`inline-flex h-10 flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border transition-all duration-150 active:scale-[0.95] ${
+                                    active
+                                      ? isSelected
+                                        ? "border-amber-500 bg-amber-50 ring-2 ring-amber-400/40"
+                                        : "border-amber-300 bg-amber-50/80"
+                                      : "border-slate-200 bg-slate-50 hover:border-amber-300"
+                                  }`}
+                                >
+                                  <Star
+                                    className={`h-4 w-4 ${
+                                      active
+                                        ? "fill-amber-400 text-amber-500"
+                                        : "fill-transparent text-slate-300"
+                                    }`}
+                                  />
+                                  <span
+                                    className={`mt-0.5 font-mono text-[10px] font-bold leading-none ${
+                                      active ? "text-amber-900" : "text-slate-400"
+                                    }`}
+                                  >
+                                    {s}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-col gap-2 sm:flex-row">
+                            <input
+                              type="text"
+                              required
+                              minLength={5}
+                              value={draftReview.comment}
+                              onChange={(e) =>
+                                setReviewDrafts((prev) => ({
+                                  ...prev,
+                                  [o.orderCode]: {
+                                    ...draftReview,
+                                    comment: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="Nhận xét về chất lượng bài làm và sự đúng hẹn..."
+                              className="min-w-0 flex-1 rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] px-3 py-2 text-xs text-[#06162D] focus:border-[#2447E5] focus:bg-white focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={submittingReviewCode === o.orderCode}
+                              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#2447E5] px-4 py-2 text-xs font-bold text-white shadow-[0_2px_0_#1532B5] hover:bg-[#1D3ED4] disabled:opacity-60"
+                            >
+                              {submittingReviewCode === o.orderCode && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              <span>Gửi đánh giá</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {o.review && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
+                          <span className="inline-flex items-center gap-1 font-extrabold text-amber-700">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                            {o.review.stars}.0★
+                          </span>
+                          <span className="text-slate-700">
+                            “{o.review.publicComment}”
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Expandable Ledger History */}
                 <div className="border-t border-slate-100 pt-2.5">

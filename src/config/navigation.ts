@@ -280,6 +280,7 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
     { href: "/mentor", label: "Đơn nhận làm", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn" },
+    { href: "/mentor/kyc", label: "CTV", matchExact: true },
   ],
   ADMIN: [
     { href: "/admin", label: "Điều hành sàn", matchExact: true },
@@ -298,6 +299,11 @@ export function getUnifiedWorkspaceNav(user: {
   }
   if (user.mentorProfile?.verificationStatus === "VERIFIED") {
     return WORKSPACE_NAV_BY_ROLE.MENTOR;
+  }
+  if (user.mentorProfile?.verificationStatus === "PENDING") {
+    return WORKSPACE_NAV_BY_ROLE.CLIENT.map((item) =>
+      item.href === "/mentor/kyc" ? { ...item, label: "CTV · Chờ duyệt" } : item
+    );
   }
   return WORKSPACE_NAV_BY_ROLE.CLIENT;
 }

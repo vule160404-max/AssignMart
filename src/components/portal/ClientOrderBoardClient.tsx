@@ -37,11 +37,7 @@ const STATUS_FILTERS: Array<{
   key: "ALL" | CommunityBoardOrderDto["boardStatus"];
   label: string;
 }> = [
-  { key: "ALL", label: "Mọi trạng thái" },
-  { key: "open", label: "Đang mở nhận" },
-  { key: "working", label: "Đang thực hiện" },
-  { key: "review", label: "Chờ xem trước" },
-  { key: "settled", label: "Đã nghiệm thu" },
+  { key: "ALL", label: "Đang tìm cố vấn" },
 ];
 
 function clampPrefillAmount50k(amount: number): number {
@@ -95,9 +91,6 @@ export function ClientOrderBoardClient({
   }, [orders, group, status, query]);
 
   const openCount = orders.filter((o) => o.boardStatus === "open").length;
-  const activeCount = orders.filter(
-    (o) => o.boardStatus === "working" || o.boardStatus === "review"
-  ).length;
 
   return (
     <PortalPage
@@ -145,16 +138,16 @@ export function ClientOrderBoardClient({
 
         <div className="subpage-card !p-4">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Đang hướng dẫn &amp; xem trước</span>
+            <span>Nhóm chuyên ngành</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50 text-[#2447E5]">
               <Lock className="h-3.5 w-3.5" />
             </span>
           </div>
           <div className="mt-1 font-mono text-xl font-extrabold text-[#06162D]">
-            {activeCount} đơn
+            4 nhóm môn
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500">
-            Cố vấn khóa cọc 15% cam kết đúng hẹn
+            Slide, Kinh tế, SPSS/Python, Essay &amp; NCKH
           </div>
         </div>
 

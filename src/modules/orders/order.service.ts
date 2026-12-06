@@ -1810,12 +1810,16 @@ export async function acceptDeliverable(params: {
 
     const room = await tx.chatRoom.findUnique({ where: { orderId: order.id } });
     if (room) {
+      await tx.chatRoom.update({
+        where: { id: room.id },
+        data: { isLocked: true },
+      });
       await tx.chatMessage.create({
         data: {
           roomId: room.id,
           senderId: params.clientId,
           senderRole: "ADMIN_SYSTEM",
-          content: `Khách đã nghiệm thu đơn #${order.orderCode}. File gốc đã mở khóa và hoàn tất thanh toán.`,
+          content: `Khách đã nghiệm thu đơn #${order.orderCode}. Phòng chat đã đóng và hoàn tất thanh toán. Các tệp bài làm lưu tải lại trong 7 ngày tại mục Theo dõi đơn.`,
         },
       });
     }

@@ -469,12 +469,17 @@ export default async function PublicOrderDetailPage({
                       <span>Nạp cọc ngay</span>
                       <span aria-hidden="true">&rarr;</span>
                     </Link>
-                  ) : order.canOpenWorkspace ? (
+                  ) : order.canOpenWorkspace &&
+                    (order.status !== "SETTLED" || user?.role === "ADMIN") ? (
                     <Link
                       className="stamp-btn"
                       href={`/workspace/${order.orderCode}`}
                     >
-                      <span>Mở phòng làm việc</span>
+                      <span>
+                        {order.status === "SETTLED"
+                          ? "Nhật ký chat (Admin)"
+                          : "Mở phòng làm việc"}
+                      </span>
                       <span aria-hidden="true">&rarr;</span>
                     </Link>
                   ) : order.canClaimAsMentor ? (

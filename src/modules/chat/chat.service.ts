@@ -14,9 +14,14 @@ import {
 } from "@/modules/dlp";
 import { submitDeliverable } from "@/modules/orders/order.service";
 import {
+  deleteStorageObject,
   getStorageObject,
   putStorageObject,
 } from "@/modules/storage/r2-storage.service";
+
+export const SETTLED_FILE_RETENTION_DAYS = 7;
+export const SETTLED_FILE_RETENTION_MS =
+  SETTLED_FILE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 const MUTE_DURATION_MS = 15 * 60 * 1000;
 const STRIKE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -1069,6 +1074,7 @@ export async function streamProtectedOrderFile(params: {
       clientId: true,
       mentorId: true,
       fulfilledInHouse: true,
+      settledAt: true,
     },
   });
 
@@ -1153,6 +1159,18 @@ export async function streamProtectedOrderFile(params: {
     );
   }
 
+  if (
+    !isAdmin &&
+    order.status === "SETTLED" &&
+    order.settledAt &&
+    Date.now() - order.settledAt.getTime() > SETTLED_FILE_RETENTION_MS
+  ) {
+    throw new ChatAccessError(
+      `Tệp của đơn #${order.orderCode} đã quá thời hạn lưu trữ ${SETTLED_FILE_RETENTION_DAYS} ngày sau khi hoàn tất và đã bị xóa.`,
+      410
+    );
+  }
+
   let buffer: Buffer;
   try {
     buffer = await getStorageObject(file.storageKey);
@@ -1170,5 +1188,52 @@ export async function streamProtectedOrderFile(params: {
     mimeType: file.mimeType,
     byteSize: buffer.length,
     buffer,
+  };
+}
+
+/**
+ * Deletes stored files (R2 / disk) and OrderFile records for SETTLED orders older than 7 days.
+ * Preserves all ChatMessage records intact for Admin dispute audit.
+ */
+export async function purgeExpiredSettledOrderFiles(
+  referenceNow: Date = new Date()
+): Promise<{ purgedFilesCount: number; affectedOrdersCount: number }> {
+  const cutoff = new Date(referenceNow.getTime() - SETTLED_FILE_RETENTION_MS);
+  const expiredFiles = await prisma.orderFile.findMany({
+    where: {
+      order: {
+        status: "SETTLED",
+        settledAt: { not: null, lt: cutoff },
+      },
+    },
+    select: {
+      id: true,
+      orderId: true,
+      storageKey: true,
+    },
+    take: 200,
+  });
+
+  if (expiredFiles.length === 0) {
+    return { purgedFilesCount: 0, affectedOrdersCount: 0 };
+  }
+
+  await Promise.all(
+    expiredFiles.map((f) => deleteStorageObject(f.storageKey).catch(() => undefined))
+  );
+
+  const fileIds = expiredFiles.map((f) => f.id);
+  await prisma.chatMessage.updateMany({
+    where: { attachmentFileId: { in: fileIds } },
+    data: { attachmentFileId: null },
+  });
+  await prisma.orderFile.deleteMany({
+    where: { id: { in: fileIds } },
+  });
+
+  const orderIds = new Set(expiredFiles.map((f) => f.orderId));
+  return {
+    purgedFilesCount: expiredFiles.length,
+    affectedOrdersCount: orderIds.size,
   };
 }
