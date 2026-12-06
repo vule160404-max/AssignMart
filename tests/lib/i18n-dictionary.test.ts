@@ -8,7 +8,11 @@ describe("VI -> EN Bilingual Dictionary & Translator", () => {
     expect(translateViToEn("Cài đặt tài khoản")).toBe("Account Settings");
     expect(translateViToEn("Nạp & Rút tiền")).toBe("Deposit & Withdraw");
     expect(translateViToEn("Cài đặt chưa được lưu!")).toBe("Unsaved Changes!");
-    expect(translateViToEn("Tri thức đúng hẹn,")).toBe("On-time scholarship,");
+    expect(translateViToEn("Không lo scam,")).toBe("Zero deposit scams,");
+    expect(translateViToEn("kiểm tra kỹ nội dung mới trả phí.")).toBe(
+      "inspect every detail before you pay."
+    );
+    expect(translateViToEn("184 ĐƠN ĐANG HƯỚNG DẪN")).toBe("184 ACTIVE GUIDES");
   });
 
   it("translates dynamic runtime counts, role badges, and escrow steps cleanly", () => {

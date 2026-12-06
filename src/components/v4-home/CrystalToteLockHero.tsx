@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLiveMetrics } from "@/components/LiveMetricsProvider";
-import { DEFAULT_SSR_LIVE_STATE } from "@/lib/live-metrics";
+import {
+  DEFAULT_SSR_LIVE_STATE,
+  LIVE_ORDERS_MAX,
+  LIVE_ORDERS_MIN,
+} from "@/lib/live-metrics";
 import { FiveStarsSvg, V4Icon } from "./v4-icons";
 
 export interface DocPlacement {
@@ -291,11 +295,38 @@ export function computeCase1Frame(
 }
 
 function useSafeActiveOrders(): number {
+  let providerCount: number | null = null;
   try {
-    return useLiveMetrics().state.activeOrders;
+    providerCount = useLiveMetrics().state.activeOrders;
   } catch {
-    return DEFAULT_SSR_LIVE_STATE.activeOrders;
+    providerCount = null;
   }
+
+  const [randomCount, setRandomCount] = useState<number>(
+    DEFAULT_SSR_LIVE_STATE.activeOrders
+  );
+
+  useEffect(() => {
+    if (providerCount !== null) return;
+    const initial =
+      Math.floor(Math.random() * (LIVE_ORDERS_MAX - LIVE_ORDERS_MIN + 1)) +
+      LIVE_ORDERS_MIN;
+    setRandomCount(initial);
+
+    const timer = window.setInterval(() => {
+      setRandomCount((prev) => {
+        const delta = Math.random() < 0.5 ? -1 : 1;
+        const next = prev + delta;
+        if (next < LIVE_ORDERS_MIN) return LIVE_ORDERS_MIN + 1;
+        if (next > LIVE_ORDERS_MAX) return LIVE_ORDERS_MAX - 1;
+        return next;
+      });
+    }, 9000);
+
+    return () => window.clearInterval(timer);
+  }, [providerCount]);
+
+  return providerCount ?? randomCount;
 }
 
 export function CrystalToteLockHero() {
@@ -461,12 +492,13 @@ export function CrystalToteLockHero() {
   return (
     <section className="v4-hero-minimal" id="hero-v4" aria-labelledby="v4-hero-heading">
       <h1 className="v4-hero-h1" id="v4-hero-heading">
-        Tri thức đúng hẹn, <em>giá trị trao tay.</em>
+        Không lo scam, <em>kiểm tra kỹ nội dung mới trả phí.</em>
       </h1>
 
       <p className="v4-hero-sub">
-        Cam kết thời gian bằng khoản bảo chứng thực tế, xem trước trọn vẹn bản
-        thảo đạt chuẩn rồi mới mở khóa thanh toán.
+        Hết cảnh chuyển cọc trên mạng bị chặn nick hay sát giờ nhận bài do AI
+        viết. Tiền khóa an toàn tại sàn, đọc kiểm tra kỹ trên web đạt chuẩn mới
+        thanh toán.
       </p>
 
       <div className="v4-quiet-pill-row">
@@ -475,9 +507,9 @@ export function CrystalToteLockHero() {
             <V4Icon name="shield-seal" />
           </span>
           <span className="v4-quiet-pill-text">
-            BẢO VỆ HAI CHIỀU{" "}
-            <strong>{activeOrders} ĐƠN ĐANG THỰC HIỆN</strong> · TỪ{" "}
-            <strong>200.000đ</strong>
+            CỐ VẤN ĐÃ ĐƯỢC XÁC MINH ·{" "}
+            <strong>{activeOrders} ĐƠN ĐANG HƯỚNG DẪN</strong> - CHỈ TỪ{" "}
+            <strong>200K</strong>
           </span>
           <span className="v4-min-ic v4-sz-xs" aria-hidden="true">
             <V4Icon name="dual-lock" />

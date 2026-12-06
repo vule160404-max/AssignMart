@@ -171,7 +171,7 @@
 
 .v4-hero-minimal {
   width: 100%;
-  max-width: 1040px;
+  max-width: 1140px;
   margin: 0 auto;
   padding: 36px max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left));
   text-align: center;
@@ -192,13 +192,14 @@
 
 .v4-hero-h1 {
   margin: 0 auto;
-  max-width: 900px;
+  max-width: 1060px;
   font-family: var(--v4-sans);
-  font-size: clamp(32px, 4.3vw, 56px);
+  font-size: clamp(30px, 3.6vw, 48px);
   font-weight: 800;
-  line-height: 1.13;
+  line-height: 1.15;
   letter-spacing: -0.032em;
   color: #06162D;
+  text-wrap: balance;
   animation: v4HeroRise 520ms var(--v4-ease) both;
 }
 
@@ -211,11 +212,12 @@
 
 .v4-hero-sub {
   margin: 14px auto 0;
-  max-width: 690px;
-  font-size: clamp(14.5px, 1.3vw, 17.5px);
+  max-width: 760px;
+  font-size: clamp(14.5px, 1.25vw, 17px);
   font-weight: 500;
   color: var(--v4-blue);
   line-height: 1.56;
+  text-wrap: balance;
   animation: v4HeroRise 520ms 70ms var(--v4-ease) both;
 }
 
@@ -1363,18 +1365,18 @@
   }
 
   .v4-hero-minimal {
-    max-width: 1240px;
+    max-width: 1320px;
     min-height: min(calc(100svh - 92px), 1220px);
   }
 
   .v4-hero-h1 {
-    max-width: 1060px;
-    font-size: 62px;
+    max-width: 1240px;
+    font-size: 56px;
   }
 
   .v4-hero-sub {
-    max-width: 780px;
-    font-size: 19px;
+    max-width: 840px;
+    font-size: 18.5px;
   }
 
   .v4-sec-white,
@@ -1398,18 +1400,18 @@
   }
 
   .v4-hero-minimal {
-    max-width: 1420px;
+    max-width: 1480px;
     min-height: min(calc(100svh - 98px), 1360px);
   }
 
   .v4-hero-h1 {
-    max-width: 1200px;
-    font-size: 68px;
+    max-width: 1380px;
+    font-size: 62px;
   }
 
   .v4-hero-sub {
-    max-width: 880px;
-    font-size: 20.5px;
+    max-width: 920px;
+    font-size: 20px;
   }
 
   .v4-c1-stage {

@@ -134,6 +134,16 @@ const RAW_EXACT_VI_EN: Record<string, string> = {
     "2026 AssignMart · Transparent academic ecosystem powered by AssignTrack.",
 
   // --- Homepage Hero ---
+  "Không lo scam,": "Zero deposit scams,",
+  "kiểm tra kỹ nội dung mới trả phí.": "inspect every detail before you pay.",
+  "Không lo scam, kiểm tra kỹ nội dung mới trả phí.":
+    "Zero deposit scams, inspect every detail before you pay.",
+  "Hết cảnh chuyển cọc trên mạng bị chặn nick hay sát giờ nhận bài do AI viết. Tiền khóa an toàn tại sàn, đọc kiểm tra kỹ trên web đạt chuẩn mới thanh toán.":
+    "No more getting blocked after sending deposits online or receiving last-minute AI-generated slop. Funds stay locked safely in escrow — review everything in your browser and pay only when it meets the standard.",
+  "CỐ VẤN ĐÃ ĐƯỢC XÁC MINH ·": "VERIFIED ADVISORS ·",
+  "CỐ VẤN ĐÃ ĐƯỢC XÁC MINH": "VERIFIED ADVISORS",
+  "- CHỈ TỪ": "- FROM ONLY",
+  "CHỈ TỪ": "FROM ONLY",
   "Tri thức đúng hẹn,": "On-time scholarship,",
   "giá trị trao tay.": "trusted value delivered.",
   "Tri thức đúng hẹn, giá trị trao tay.":
@@ -613,6 +623,10 @@ const DYNAMIC_PATTERNS: ReadonlyArray<{
   {
     regex: /^Nhắc trước hạn nộp (\d+) giờ$/i,
     replace: (_m, h) => `Remind ${h}h before deadline`,
+  },
+  {
+    regex: /^(\d+)\s*ĐƠN ĐANG HƯỚNG DẪN$/i,
+    replace: (_m, n) => `${n} ACTIVE GUIDES`,
   },
   {
     regex: /^(\d+)\s*ĐƠN ĐANG THỰC HIỆN$/i,
