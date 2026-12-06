@@ -17,7 +17,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const role = body.role === "MENTOR" ? "MENTOR" : "CLIENT";
+    const explicitRole =
+      body.role === "MENTOR"
+        ? ("MENTOR" as const)
+        : body.role === "CLIENT"
+          ? ("CLIENT" as const)
+          : undefined;
     const specialties = Array.isArray(body.specialties)
       ? body.specialties.filter((s: unknown): s is string => typeof s === "string")
       : typeof body.specialties === "string"
@@ -29,7 +34,7 @@ export async function POST(request: Request) {
 
     const updated = await completeUserOnboarding({
       userId: session.id,
-      role,
+      role: explicitRole,
       phone: body.phone,
       username: typeof body.username === "string" ? body.username : undefined,
       degreeLevel:
@@ -43,7 +48,7 @@ export async function POST(request: Request) {
     const redirectTo =
       updated.role === "ADMIN"
         ? "/admin"
-        : updated.role === "MENTOR"
+        : explicitRole === "MENTOR"
           ? "/mentor/kyc"
           : "/client";
 

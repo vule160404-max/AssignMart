@@ -72,12 +72,17 @@ export async function GET() {
       }),
       scanOverdueHeartbeats(),
       prisma.user.findMany({
-        where: { role: "MENTOR" },
+        where: {
+          OR: [
+            { role: "MENTOR" },
+            { mentorProfile: { isNot: null } },
+          ],
+        },
         include: {
           mentorProfile: true,
           kycDocuments: {
             orderBy: { createdAt: "desc" },
-            take: 3,
+            take: 10,
           },
         },
         orderBy: { createdAt: "desc" },
@@ -224,32 +229,64 @@ export async function GET() {
         deadlineAt: o.deadlineAt.toISOString(),
       })),
       overdueHeartbeats,
-      mentors: mentors.map((m) => ({
-        userId: m.id,
-        publicCode: m.publicCode,
-        username: m.username ?? m.mentorProfile?.username ?? null,
-        verificationStatus: m.mentorProfile?.verificationStatus ?? "PENDING",
-        tier: m.mentorProfile?.tier ?? "TIER_1_NOVICE",
-        degreeLevel: m.mentorProfile?.degreeLevel ?? "",
-        verifiedBadgeLabel: m.mentorProfile?.verifiedBadgeLabel ?? "",
-        bio: m.mentorProfile?.bio ?? "",
-        specialties: (() => {
+      mentors: mentors.map((m) => {
+        const dossierDoc = m.kycDocuments.find(
+          (d) => d.docType === "KYC_DOSSIER"
+        );
+        let kycDossier: {
+          fullName?: string;
+          maskedIdNumber?: string;
+          university?: string;
+          degreeSerialNo?: string;
+          credentialLookupUrl?: string;
+          eduEmail?: string;
+          verificationVideoUrl?: string;
+          livenessCode?: string;
+          note?: string;
+        } | null = null;
+        if (dossierDoc?.note) {
           try {
-            return JSON.parse(m.mentorProfile?.specialties ?? "[]");
+            const parsed = JSON.parse(dossierDoc.note);
+            if (parsed && typeof parsed === "object") {
+              kycDossier = parsed;
+            }
           } catch {
-            return [];
+            kycDossier = null;
           }
-        })(),
-        completedOrdersCount: m.mentorProfile?.completedOrdersCount ?? 0,
-        reputationScore: m.mentorProfile?.reputationScore ?? 100,
-        documents: m.kycDocuments.map((d) => ({
-          id: d.id,
-          docType: d.docType,
-          note: d.note,
-          status: d.status,
-          createdAt: d.createdAt.toISOString(),
-        })),
-      })),
+        }
+        return {
+          userId: m.id,
+          publicCode: m.publicCode,
+          username: m.username ?? m.mentorProfile?.username ?? null,
+          verificationStatus: m.mentorProfile?.verificationStatus ?? "PENDING",
+          tier: m.mentorProfile?.tier ?? "TIER_1_NOVICE",
+          degreeLevel: m.mentorProfile?.degreeLevel ?? "",
+          verifiedBadgeLabel: m.mentorProfile?.verifiedBadgeLabel ?? "",
+          bio: m.mentorProfile?.bio ?? "",
+          specialties: (() => {
+            try {
+              return JSON.parse(m.mentorProfile?.specialties ?? "[]");
+            } catch {
+              return [];
+            }
+          })(),
+          completedOrdersCount: m.mentorProfile?.completedOrdersCount ?? 0,
+          reputationScore: m.mentorProfile?.reputationScore ?? 100,
+          kycDossier,
+          documents: m.kycDocuments
+            .filter((d) => d.docType !== "KYC_DOSSIER")
+            .map((d) => ({
+              id: d.id,
+              docType: d.docType,
+              note: d.note,
+              status: d.status,
+              hasFile: Boolean(
+                d.privateStorageKey && !d.privateStorageKey.endsWith(".txt")
+              ),
+              createdAt: d.createdAt.toISOString(),
+            })),
+        };
+      }),
       dlpIncidents: dlpIncidents.map((inc) => ({
         id: inc.id,
         orderCode: inc.order?.orderCode ?? "N/A",

@@ -861,8 +861,11 @@ export async function claimOrderAsMentor(params: {
         }),
       ]);
 
-      if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
-        throw new OrderDomainError("Tài khoản không phải là Chuyên gia hợp lệ.", 403);
+      if (!mentor || !mentor.mentorProfile) {
+        throw new OrderDomainError(
+          "Bạn cần hoàn tất đăng ký và được duyệt hồ sơ Cộng tác viên trước khi nhận đơn.",
+          403
+        );
       }
 
       if (mentor.status !== "ACTIVE") {
@@ -1256,8 +1259,8 @@ export async function assignOrderToMentorByAdmin(params: {
       if (!admin || admin.role !== "ADMIN") {
         throw new OrderDomainError("Chỉ Admin mới có quyền điều phối gán đơn.", 403);
       }
-      if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
-        throw new OrderDomainError("Tài khoản được gán không phải Chuyên gia hợp lệ.", 400);
+      if (!mentor || !mentor.mentorProfile) {
+        throw new OrderDomainError("Tài khoản được gán chưa có hồ sơ Cộng tác viên hợp lệ.", 400);
       }
       if (mentor.status !== "ACTIVE" || mentor.mentorProfile.verificationStatus !== "VERIFIED") {
         throw new OrderDomainError(

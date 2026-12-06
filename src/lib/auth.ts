@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cache } from "react";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
@@ -345,18 +346,36 @@ export async function getSessionUserById(userId: string): Promise<SessionUser | 
   };
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
-  try {
-    const cookieStore = await cookies();
-    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    const userId = verifySignedSessionToken(rawToken);
-    if (!userId) {
+export function isUserOnboardingComplete(
+  user: Pick<
+    SessionUser,
+    "role" | "onboardingCompleted" | "username" | "mentorUsername" | "phone"
+  > | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === "ADMIN") return true;
+  const uname = user.username ?? user.mentorUsername ?? null;
+  return Boolean(user.onboardingCompleted && uname && user.phone);
+}
+
+const getRequestScopedCurrentUser = cache(
+  async (): Promise<SessionUser | null> => {
+    try {
+      const cookieStore = await cookies();
+      const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+      const userId = verifySignedSessionToken(rawToken);
+      if (!userId) {
+        return null;
+      }
+      return await getSessionUserById(userId);
+    } catch {
       return null;
     }
-    return await getSessionUserById(userId);
-  } catch {
-    return null;
   }
+);
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  return getRequestScopedCurrentUser();
 }
 
 export async function requireRole(
@@ -807,7 +826,7 @@ function validateOptionalBankFields(params: {
 
 export async function completeUserOnboarding(params: {
   userId: string;
-  role: "CLIENT" | "MENTOR";
+  role?: "CLIENT" | "MENTOR";
   phone: string;
   username?: string;
   degreeLevel?: string;
@@ -830,8 +849,16 @@ export async function completeUserOnboarding(params: {
     throw new AuthError(phoneRes.error || "Số điện thoại không hợp lệ.", 400);
   }
 
-  const targetRole = params.role === "MENTOR" ? "MENTOR" : "CLIENT";
+  const targetRole: "CLIENT" | "MENTOR" =
+    params.role === "MENTOR"
+      ? "MENTOR"
+      : params.role === "CLIENT"
+        ? "CLIENT"
+        : user.role === "MENTOR"
+          ? "MENTOR"
+          : "CLIENT";
   if (
+    params.role &&
     user.role !== "ADMIN" &&
     user.onboardingCompleted &&
     targetRole !== user.role

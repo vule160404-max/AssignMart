@@ -233,12 +233,14 @@ export function LegalPoliciesContent({
               </div>
 
               <p className="text-xs leading-relaxed text-slate-600">
-                <strong>Quy định tài khoản cố định &amp; bảo mật rút tiền:</strong>{" "}
-                Mỗi tài khoản Google chỉ chọn <strong>1 vai trò duy nhất</strong>{" "}
-                (Khách hàng hoặc Cộng tác viên) và <strong>1 Username cố định</strong>{" "}
-                ngay từ đầu. Tài khoản ngân hàng nhận tiền (tối đa 2) được khóa cố
-                định và mọi lệnh rút tiền đều xác thực bằng{" "}
-                <strong>Mã PIN 6 số vĩnh viễn</strong>.
+                <strong>Quy định tài khoản hợp nhất &amp; bảo mật rút tiền:</strong>{" "}
+                Mỗi tài khoản Google gắn <strong>1 Username cố định</strong>{" "}
+                không thể thay đổi. Thành viên có thể vừa đăng yêu cầu tư vấn học
+                thuật vừa nộp hồ sơ xét duyệt năng lực để trở thành{" "}
+                <strong>Cộng tác viên / Cố vấn đã xác minh</strong> (nghiêm cấm
+                tự nhận yêu cầu do chính mình đăng). Tài khoản ngân hàng nhận
+                tiền (tối đa 2, phải trùng tên thật trên CCCD đối với CTV) được
+                khóa cố định và xác thực bằng <strong>Mã PIN 6 số vĩnh viễn</strong>.
               </p>
             </article>
           )}
@@ -280,8 +282,19 @@ export function LegalPoliciesContent({
                     <strong>3. Điều kiện tài khoản:</strong> Người dùng từ đủ 18
                     tuổi (hoặc có sự đồng ý của người đại diện hợp pháp theo Bộ
                     luật Dân sự 2015), đăng nhập duy nhất qua{" "}
-                    <strong>tài khoản Google chính chủ</strong>, chọn 1 vai trò cố
-                    định và đặt 1 Username duy nhất không thay đổi.
+                    <strong>tài khoản Google chính chủ</strong> và đặt 1 Username
+                    cố định không thay đổi. Thành viên chỉ được kích hoạt quyền
+                    Cộng tác viên sau khi vượt qua quy trình thẩm định danh tính
+                    &amp; năng lực chuyên môn của Ban Quản Trị.
+                  </p>
+                  <p>
+                    <strong>4. Nghĩa vụ thuế &amp; hóa đơn:</strong> Cộng tác viên
+                    cung cấp dịch vụ tư vấn độc lập tự chịu trách nhiệm kê khai
+                    và thực hiện nghĩa vụ thuế thu nhập cá nhân (TNCN) theo Thông
+                    tư 40/2021/TT-BTC và pháp luật quản lý thuế hiện hành. Nền
+                    tảng cung cấp sao kê đối soát minh bạch và thực hiện khấu trừ
+                    thuế tại nguồn (nếu thuộc diện bắt buộc theo quy định pháp
+                    luật tại thời điểm chi trả).
                   </p>
                 </div>
               </article>
@@ -386,18 +399,37 @@ export function LegalPoliciesContent({
                 </div>
                 <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-700">
                   <p>
-                    AssignMart chỉ thu thập dữ liệu tối thiểu phục vụ vận hành và
-                    chống gian lận: Email Google, Username ẩn danh, SĐT liên hệ kín,
-                    tài khoản Telegram tự nguyện liên kết, tài khoản ngân hàng nhận
-                    tiền cố định và bằng cấp xác minh (đối với Cộng tác viên).
+                    AssignMart áp dụng nguyên tắc thu thập dữ liệu tối thiểu phục
+                    vụ vận hành và phòng chống gian lận:
                   </p>
-                  <p>
-                    <strong>Cam kết không thương mại hóa:</strong> Không bán, không
-                    cho thuê, không chia sẻ dữ liệu cá nhân cho bên thứ ba quảng
-                    cáo. Bạn có quyền xem dữ liệu, ngắt Telegram hoặc gửi yêu cầu
-                    xóa dữ liệu từ chính email Google đã đăng ký tới{" "}
-                    <code>vule160404@gmail.com</code> (xử lý tối đa trong 72 giờ).
-                  </p>
+                  <ul className="list-disc space-y-1 pl-5">
+                    <li>
+                      <strong>Dữ liệu cá nhân cơ bản (mọi thành viên):</strong>{" "}
+                      Email Google, Username ẩn danh cố định, SĐT liên hệ kín, tài
+                      khoản Telegram tự nguyện liên kết và tài khoản ngân hàng nhận
+                      tiền cố định.
+                    </li>
+                    <li>
+                      <strong>
+                        Dữ liệu cá nhân nhạy cảm (chỉ thu thập khi thành viên tự
+                        nguyện đăng ký Cộng tác viên):
+                      </strong>{" "}
+                      Ảnh CCCD gắn chip, ảnh chân dung cầm CCCD + mã viết tay
+                      (Liveness Proof) và bằng cấp/bảng điểm. Dữ liệu nhạy cảm chỉ
+                      được tiếp nhận sau khi có xác nhận đồng ý rõ ràng (Opt-in),
+                      lưu tách biệt chỉ Quản trị viên có quyền đối chiếu chống giả
+                      mạo (số CCCD được băm SHA-256 chống lập tài khoản ảo) và{" "}
+                      <strong>tuyệt đối không hiển thị công khai hay cho đối tác xem</strong>.
+                    </li>
+                    <li>
+                      <strong>Quyền của chủ thể dữ liệu &amp; thời hạn lưu giữ:</strong>{" "}
+                      Không bán, không cho thuê hay chia sẻ cho bên thứ ba quảng
+                      cáo. Bạn có quyền xem dữ liệu, ngắt Telegram hoặc gửi yêu cầu
+                      xóa ảnh CCCD/dữ liệu cá nhân sau khi đối soát hoặc ngừng hợp
+                      tác từ chính email Google đã đăng ký tới{" "}
+                      <code>vule160404@gmail.com</code> (xử lý trong tối đa 72 giờ).
+                    </li>
+                  </ul>
                 </div>
               </article>
 

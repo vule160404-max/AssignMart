@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import {
+  Award,
   ChevronDown,
   LogOut,
   Settings,
@@ -26,13 +27,13 @@ import {
   type UserUiPreferences,
 } from "@/components/portal/PageTransitionShell";
 import {
+  getUnifiedWorkspaceNav,
   MEGA_MENU_GROUPS,
   MEGA_MENU_ORDER,
   type MegaMenuKey,
   NAV_CTA_LINKS,
   NAV_LIVE_LINKS,
   PORTAL_LINKS,
-  WORKSPACE_NAV_BY_ROLE,
 } from "@/config/navigation";
 import type { SessionUser } from "@/lib/auth";
 
@@ -46,10 +47,12 @@ function stripLeadingHash(code: string): string {
   return code.replace(/^#+/, "");
 }
 
-function roleLabelVi(role: SessionUser["role"]): string {
-  if (role === "ADMIN") return "Quản trị viên";
-  if (role === "MENTOR") return "Cộng tác viên";
-  return "Khách hàng";
+function memberBadgeLabelVi(user: SessionUser): string {
+  if (user.role === "ADMIN") return "Quản trị viên";
+  if (user.mentorProfile?.verificationStatus === "VERIFIED") {
+    return "CTV Đã duyệt";
+  }
+  return "Thành viên";
 }
 
 function isWorkspaceNavActive(
@@ -223,21 +226,50 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
     setPendingHref(null);
     const isFirstMount = prevPathnameRef.current === null;
     prevPathnameRef.current = pathname;
-    if (isFirstMount && resolvedInitial !== undefined) {
+
+    // Auto-open Settings modal when redirected via ?open_settings=withdraw|profile|topup|preferences
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      const openTab = url.searchParams.get("open_settings");
+      if (
+        openTab === "profile" ||
+        openTab === "preferences" ||
+        openTab === "withdraw" ||
+        openTab === "topup" ||
+        openTab === "bank"
+      ) {
+        setSettingsModalTab(openTab);
+        setSettingsModalOpen(true);
+        url.searchParams.delete("open_settings");
+        window.history.replaceState({}, "", url.pathname + url.search);
+      }
+    }
+
+    // Skip redundant /api/auth/me on route change when Server Layout already provided fresh initialUser
+    if (resolvedInitial !== undefined) {
       return;
     }
-    void fetchMe();
+    if (!isFirstMount || resolvedInitial === undefined) {
+      void fetchMe();
+    }
   }, [pathname, resolvedInitial, closeAllMenus, fetchMe]);
 
+  const lastFocusSyncRef = useRef(0);
   useEffect(() => {
     const handleSync = () => {
       void fetchMe();
     };
+    const handleFocusSync = () => {
+      const now = Date.now();
+      if (now - lastFocusSyncRef.current < 15_000) return;
+      lastFocusSyncRef.current = now;
+      void fetchMe();
+    };
     window.addEventListener("uniescrow:wallet-sync", handleSync);
-    window.addEventListener("focus", handleSync);
+    window.addEventListener("focus", handleFocusSync);
     return () => {
       window.removeEventListener("uniescrow:wallet-sync", handleSync);
-      window.removeEventListener("focus", handleSync);
+      window.removeEventListener("focus", handleFocusSync);
     };
   }, [fetchMe]);
 
@@ -295,9 +327,20 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
     closeAllMenus,
   ]);
 
-  const workspaceLinks = currentUser
-    ? WORKSPACE_NAV_BY_ROLE[currentUser.role]
-    : [];
+  const activeUsername =
+    currentUser?.username ??
+    currentUser?.mentorUsername ??
+    currentUser?.mentorProfile?.username ??
+    null;
+
+  const isSetupComplete = Boolean(
+    currentUser &&
+      (currentUser.role === "ADMIN" ||
+        (currentUser.onboardingCompleted && activeUsername && currentUser.phone))
+  );
+
+  const workspaceLinks =
+    currentUser && isSetupComplete ? getUnifiedWorkspaceNav(currentUser) : [];
 
   const activeWorkspaceHref = (() => {
     if (!currentUser) return null;
@@ -421,15 +464,17 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
   const currentMegaGroup =
     !currentUser && activeMega ? MEGA_MENU_GROUPS[activeMega] : null;
   const cleanCode = currentUser ? stripLeadingHash(currentUser.publicCode) : "";
-  const activeUsername =
-    currentUser?.username ??
-    currentUser?.mentorUsername ??
-    currentUser?.mentorProfile?.username ??
-    null;
+  const isVerifiedContributor = Boolean(
+    currentUser?.mentorProfile?.verificationStatus === "VERIFIED"
+  );
   const ownPortal =
-    currentUser && currentUser.role in PORTAL_LINKS
-      ? PORTAL_LINKS[currentUser.role]
-      : null;
+    currentUser && !isSetupComplete
+      ? { href: "/onboarding", label: "Thiết lập tài khoản" }
+      : currentUser && currentUser.role === "ADMIN"
+        ? PORTAL_LINKS.ADMIN
+        : currentUser
+          ? PORTAL_LINKS.CLIENT
+          : null;
 
   const displayedBalance = currentUser
     ? hideBalance
@@ -479,6 +524,25 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
               {/* DESKTOP RIGHT AREA */}
               <div className="am-nav-right">
                 {currentUser ? (
+                  !isSetupComplete ? (
+                    <div className="flex items-center gap-2.5">
+                      <Link
+                        href="/onboarding"
+                        className="v4-btn-solid v4-btn-sm whitespace-nowrap"
+                      >
+                        <span>Hoàn tất đặt Username →</span>
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={loggingOut}
+                        onClick={handleLogout}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Đăng xuất</span>
+                      </button>
+                    </div>
+                  ) : (
                   <>
                     {/* DEDICATED WORKSPACE NAV BAR WITH HARDWARE-ACCELERATED SLIDING PILL */}
                     <div
@@ -585,7 +649,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           <div className="border-b border-slate-100 bg-[#FAFBFD] px-4 py-3">
                             <div className="flex items-center justify-between gap-2">
                               <span className="rounded-full bg-[#E8F1FE] px-2 py-0.5 text-[10.5px] font-bold text-[#12489B]">
-                                {roleLabelVi(currentUser.role)} · #{cleanCode}
+                                {memberBadgeLabelVi(currentUser)} · #{cleanCode}
                               </span>
                               <span className="inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
                                 <Wallet className="h-3.5 w-3.5" />
@@ -621,6 +685,21 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                               <Wallet className="h-4 w-4 shrink-0 text-slate-500" />
                               <span>Nạp &amp; Rút tiền</span>
                             </button>
+                            {currentUser.role !== "ADMIN" && (
+                              <Link
+                                href="/mentor/kyc"
+                                role="menuitem"
+                                onClick={closeAllMenus}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#06162D] transition-colors hover:bg-[#F3F7FE] hover:text-[#1D4ED8]"
+                              >
+                                <Award className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                                <span>
+                                  {isVerifiedContributor
+                                    ? "Hồ sơ Cộng tác viên ✓"
+                                    : "Đăng ký Cộng tác viên"}
+                                </span>
+                              </Link>
+                            )}
                             <div className="my-1 border-t border-slate-100" />
                             <button
                               type="button"
@@ -639,6 +718,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       )}
                     </div>
                   </>
+                  )
                 ) : (
                   <>
                     {/* PUBLIC HOMEPAGE NAV BAR (LOGGED OUT) */}
@@ -924,7 +1004,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                 <div className="rounded-xl border border-[#12489B]/18 bg-[#F3F7FE] p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#12489B]">
-                      {roleLabelVi(currentUser.role)} · #{cleanCode}
+                      {memberBadgeLabelVi(currentUser)} · #{cleanCode}
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums text-[#059669]">
                       <Wallet className="h-3.5 w-3.5" />
@@ -1112,7 +1192,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
       </header>
 
       {/* UNIFIED SETTINGS & WALLET MODAL WITH DIMMED BACKDROP + SAVE/DISCARD GUARDS */}
-      {currentUser && (
+      {currentUser && isSetupComplete && (
         <AccountSettingsModal
           open={settingsModalOpen}
           initialTab={settingsModalTab}

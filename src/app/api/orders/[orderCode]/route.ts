@@ -111,7 +111,7 @@ export async function PATCH(
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["CLIENT", "ADMIN"]);
+    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
     const { orderCode } = await context.params;
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {

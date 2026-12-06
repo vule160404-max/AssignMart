@@ -7,7 +7,7 @@ import {
   OrderTrackingClient,
   type TrackedOrderItem,
 } from "@/components/portal/OrderTrackingClient";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { toSafeVndNumber } from "@/lib/codes";
 
@@ -18,13 +18,16 @@ export default async function OrderTrackingPage() {
   if (!user) {
     redirect("/login?redirect=/theo-doi-don");
   }
+  if (!isUserOnboardingComplete(user)) {
+    redirect("/onboarding");
+  }
 
   const whereClause =
     user.role === "ADMIN"
       ? {}
-      : user.role === "MENTOR"
-        ? { mentorId: user.id }
-        : { clientId: user.id };
+      : {
+          OR: [{ clientId: user.id }, { mentorId: user.id }],
+        };
 
   const rawOrders = await prisma.order.findMany({
     where: whereClause,
@@ -58,6 +61,12 @@ export default async function OrderTrackingPage() {
     return {
       id: o.id,
       orderCode: o.orderCode,
+      viewerSide:
+        o.mentorId === user.id
+          ? ("MENTOR" as const)
+          : o.clientId === user.id
+            ? ("CLIENT" as const)
+            : ("ADMIN" as const),
       paymentCode: o.paymentCode,
       title: o.title,
       categoryName: o.category.name,

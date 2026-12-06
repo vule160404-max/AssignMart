@@ -8,7 +8,7 @@ export async function POST(
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["MENTOR"]);
+    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
     const { orderCode } = await context.params;
     const result = await claimOrderAsMentor({
       orderCode: orderCode.trim().toUpperCase(),

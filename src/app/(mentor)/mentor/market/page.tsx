@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 export default async function MentorMarketPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?redirect=/mentor/market");
-  if (user.role !== "MENTOR" && user.role !== "ADMIN") return null;
 
   const isVerified =
     user.role === "ADMIN" ||

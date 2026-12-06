@@ -9,7 +9,7 @@ export async function POST(
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["MENTOR", "ADMIN"]);
+    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
     const { orderCode } = await context.params;
     const cleanCode = orderCode.trim().toUpperCase();
     const contentType = request.headers.get("content-type") || "";

@@ -272,7 +272,7 @@ export function toPublicOrderDetailDto(
   const isAdmin = Boolean(viewer && viewer.role === "ADMIN");
   const isVerifiedMentor = Boolean(
     viewer &&
-      viewer.role === "MENTOR" &&
+      viewer.status === "ACTIVE" &&
       viewer.mentorProfile?.verificationStatus === "VERIFIED"
   );
 
@@ -348,13 +348,18 @@ export function toMaskedWorkspaceOrderDto(
     : orderAmount - platformFeeAmount;
 
   const clientCode = normalizePublicCode(order.client?.publicCode, "K-0000");
-  const isViewerClient =
-    viewerRole === "CLIENT" ||
-    Boolean(viewerUserId && viewerUserId === order.clientId);
-  const isViewerMentor =
-    viewerRole === "MENTOR" ||
-    Boolean(viewerUserId && order.mentorId && viewerUserId === order.mentorId);
   const isViewerAdmin = viewerRole === "ADMIN";
+  const isViewerClient = viewerUserId
+    ? viewerUserId === order.clientId
+    : viewerRole === "CLIENT";
+  const isViewerMentor = viewerUserId
+    ? Boolean(
+        (order.mentorId && viewerUserId === order.mentorId) ||
+          (order.fulfilledInHouse &&
+            isViewerAdmin &&
+            viewerUserId !== order.clientId)
+      )
+    : viewerRole === "MENTOR";
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const files: MaskedOrderFileDto[] = (order.files ?? []).map((f: any) => {

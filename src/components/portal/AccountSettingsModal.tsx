@@ -8,7 +8,6 @@ import {
   SlidersHorizontal,
   Wallet,
   QrCode,
-  Landmark,
   Lock,
   ShieldCheck,
   KeyRound,
@@ -51,6 +50,12 @@ export type SettingsModalTab =
   | "topup"
   | "bank";
 
+function normalizeSettingsTab(
+  tab: SettingsModalTab
+): Exclude<SettingsModalTab, "bank"> {
+  return tab === "bank" ? "withdraw" : tab;
+}
+
 interface TopupQrState {
   qrImageUrl: string;
   qrPayload: string;
@@ -70,10 +75,15 @@ interface SavedSettingsSnapshot {
   uiPrefs: UserUiPreferences;
 }
 
-function roleDisplayVi(role: SessionUser["role"]): string {
-  if (role === "ADMIN") return "Quản trị viên";
-  if (role === "MENTOR") return "Cộng tác viên / Cố vấn học tập";
-  return "Khách hàng đặt bài";
+function memberStatusDisplayVi(user: SessionUser): string {
+  if (user.role === "ADMIN") return "Quản trị viên";
+  if (user.mentorProfile?.verificationStatus === "VERIFIED") {
+    return "Thành viên · Cộng tác viên Đã duyệt";
+  }
+  if (user.mentorProfile?.verificationStatus === "PENDING") {
+    return "Thành viên · Đang chờ duyệt CTV";
+  }
+  return "Thành viên Hợp nhất";
 }
 
 export function AccountSettingsModal({
@@ -90,7 +100,9 @@ export function AccountSettingsModal({
   onUserUpdated?: (user: SessionUser) => void;
 }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<Exclude<SettingsModalTab, "bank">>(
+    () => normalizeSettingsTab(initialTab)
+  );
   const [user, setUser] = useState<SessionUser>(initialUser);
   const [wallet, setWallet] = useState<UserWalletSummaryDto>({
     userId: initialUser.id,
@@ -243,7 +255,7 @@ export function AccountSettingsModal({
   // Sync active tab if caller requests a specific section while opening
   useEffect(() => {
     if (!open) return;
-    setActiveTab(initialTab);
+    setActiveTab(normalizeSettingsTab(initialTab));
   }, [open, initialTab]);
 
   // Reset transient drafts and fetch fresh server state ONLY when modal opens
@@ -642,7 +654,7 @@ export function AccountSettingsModal({
   const navGroups: Array<{
     heading: string;
     items: Array<{
-      key: SettingsModalTab;
+      key: Exclude<SettingsModalTab, "bank">;
       label: string;
       icon: React.ReactNode;
     }>;
@@ -667,18 +679,13 @@ export function AccountSettingsModal({
       items: [
         {
           key: "withdraw",
-          label: "Rút tiền (Mã PIN)",
+          label: "Rút tiền & Ngân hàng",
           icon: <Wallet className="h-4 w-4 shrink-0" />,
         },
         {
           key: "topup",
           label: "Nạp tiền VietQR",
           icon: <QrCode className="h-4 w-4 shrink-0" />,
-        },
-        {
-          key: "bank",
-          label: "Ngân hàng & Mã PIN",
-          icon: <Landmark className="h-4 w-4 shrink-0" />,
         },
       ],
     },
@@ -848,7 +855,7 @@ export function AccountSettingsModal({
               </span>
             </div>
             <p className="mt-0.5 truncate text-xs text-slate-500">
-              {roleDisplayVi(user.role)} · {user.email}
+              {memberStatusDisplayVi(user)} · {user.email}
             </p>
           </div>
 
@@ -985,7 +992,7 @@ export function AccountSettingsModal({
                         <Lock className="h-3 w-3 text-[#1D4ED8]" />
                       </div>
                       <div className="mt-1 font-bold text-[#06162D]">
-                        {roleDisplayVi(user.role)}
+                        {memberStatusDisplayVi(user)}
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500">
                         Khóa cố định · Mã #{user.publicCode.replace(/^#+/, "")}
@@ -1350,158 +1357,286 @@ export function AccountSettingsModal({
                   {!isBankSetupComplete ? (
                     renderFirstBankPinSetup()
                   ) : (
-                    <form
-                      onSubmit={handleWithdrawSubmit}
-                      className="space-y-4 rounded-2xl border border-[#DCE5FA] bg-[#FAFBFD] p-4 sm:p-5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[#06162D]">
-                          Tạo lệnh rút tiền (Chỉ nhập Số tiền &amp; Mã PIN)
-                        </span>
-                        {bankAccounts.length < 2 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveTab("bank");
-                              setShowAddSecondBank(true);
-                            }}
-                            className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>Thêm tài khoản #2</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {bankAccounts.map((acc, idx) => {
-                          const selected = acc.id === activeBankId;
-                          return (
-                            <button
-                              key={acc.id}
-                              type="button"
-                              onClick={() => setSelectedBankId(acc.id)}
-                              className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors ${
-                                selected
-                                  ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
-                                  : "border-[#DCE5FA] bg-white hover:bg-slate-50"
-                              }`}
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex items-center gap-1 text-xs font-extrabold text-[#06162D]">
-                                  <Lock className="h-3 w-3 shrink-0 text-[#1D4ED8]" />
-                                  <span className="truncate">
-                                    {acc.bankName} ({acc.bankCode})
-                                  </span>
-                                </div>
-                                <div className="font-mono text-xs font-bold text-[#0B2559]">
-                                  {acc.accountNumber}
-                                </div>
-                                <div className="text-[11px] font-semibold uppercase text-slate-600">
-                                  {acc.accountHolder}
-                                </div>
-                              </div>
-                              <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8] ring-1 ring-[#DCE5FA]">
-                                #{idx + 1}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-xs font-bold text-[#06162D]">
-                            Số tiền muốn rút (VNĐ)
-                          </label>
-                          <input
-                            type="number"
-                            required
-                            min={50000}
-                            step={10000}
-                            value={wdAmount}
-                            onChange={(e) => setWdAmount(e.target.value)}
-                            className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
-                          />
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {[
-                              { label: "100k", val: 100_000 },
-                              { label: "200k", val: 200_000 },
-                              { label: "500k", val: 500_000 },
-                              {
-                                label: "Tất cả",
-                                val: Math.max(50_000, wallet.availableBalance),
-                              },
-                            ].map((chip) => (
+                    <div className="space-y-4">
+                      {/* Unified Locked Banks + Quick PIN Withdraw */}
+                      <form
+                        onSubmit={handleWithdrawSubmit}
+                        className="space-y-4 rounded-2xl border border-[#DCE5FA] bg-[#FAFBFD] p-4 sm:p-5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="text-sm font-bold text-[#06162D]">
+                              Tài khoản nhận tiền ({bankAccounts.length}/2) &amp; Rút tiền bằng PIN
+                            </span>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              Chọn tài khoản đã khóa cố định bên dưới, nhập số tiền và Mã PIN 6 số để rút.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                              <KeyRound className="h-3 w-3" />
+                              PIN 6 số: Vĩnh viễn ✓
+                            </span>
+                            {bankAccounts.length < 2 && (
                               <button
-                                key={chip.label}
                                 type="button"
-                                onClick={() => setWdAmount(String(chip.val))}
-                                className="cursor-pointer rounded-full border border-[#DCE5FA] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                                onClick={() => {
+                                  setShowAddSecondBank((prev) => !prev);
+                                  setFeedback(null);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#1D4ED8]/25 bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#F3F7FE]"
                               >
-                                {chip.label}
+                                <Plus className="h-3 w-3" />
+                                <span>
+                                  {showAddSecondBank
+                                    ? "Đóng form thêm TK #2"
+                                    : "Thêm tài khoản #2"}
+                                </span>
                               </button>
-                            ))}
+                            )}
                           </div>
                         </div>
 
-                        <div>
-                          <label className="flex items-center gap-1 text-xs font-bold text-[#06162D]">
-                            <KeyRound className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                            <span>Mã PIN rút tiền (6 số)</span>
-                          </label>
-                          <div className="relative mt-1">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          {bankAccounts.map((acc, idx) => {
+                            const selected = acc.id === activeBankId;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => setSelectedBankId(acc.id)}
+                                className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border p-3 text-left transition-colors ${
+                                  selected
+                                    ? "border-[#1D4ED8] bg-[#F3F7FE] ring-1 ring-[#1D4ED8]"
+                                    : "border-[#DCE5FA] bg-white hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1 text-xs font-extrabold text-[#06162D]">
+                                    <Lock className="h-3 w-3 shrink-0 text-[#1D4ED8]" />
+                                    <span className="truncate">
+                                      {acc.bankName} ({acc.bankCode})
+                                    </span>
+                                  </div>
+                                  <div className="font-mono text-xs font-bold text-[#0B2559]">
+                                    {acc.accountNumber}
+                                  </div>
+                                  <div className="text-[11px] font-semibold uppercase text-slate-600">
+                                    {acc.accountHolder}
+                                  </div>
+                                </div>
+                                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8] ring-1 ring-[#DCE5FA]">
+                                  #{idx + 1} · Khóa
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-bold text-[#06162D]">
+                              Số tiền muốn rút (VNĐ)
+                            </label>
                             <input
-                              type={showWdPin ? "text" : "password"}
+                              type="number"
+                              required
+                              min={50000}
+                              step={10000}
+                              value={wdAmount}
+                              onChange={(e) => setWdAmount(e.target.value)}
+                              className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+                            />
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {[
+                                { label: "100k", val: 100_000 },
+                                { label: "200k", val: 200_000 },
+                                { label: "500k", val: 500_000 },
+                                {
+                                  label: "Tất cả",
+                                  val: Math.max(50_000, wallet.availableBalance),
+                                },
+                              ].map((chip) => (
+                                <button
+                                  key={chip.label}
+                                  type="button"
+                                  onClick={() => setWdAmount(String(chip.val))}
+                                  className="cursor-pointer rounded-full border border-[#DCE5FA] bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+                                >
+                                  {chip.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="flex items-center gap-1 text-xs font-bold text-[#06162D]">
+                              <KeyRound className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                              <span>Mã PIN rút tiền (6 số)</span>
+                            </label>
+                            <div className="relative mt-1">
+                              <input
+                                type={showWdPin ? "text" : "password"}
+                                inputMode="numeric"
+                                pattern="\d{6}"
+                                maxLength={6}
+                                required
+                                autoComplete="one-time-code"
+                                value={wdPin}
+                                onChange={(e) =>
+                                  setWdPin(
+                                    e.target.value.replace(/\D/g, "").slice(0, 6)
+                                  )
+                                }
+                                placeholder="••••••"
+                                className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 pr-9 font-mono text-sm font-bold tracking-[0.35em] text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowWdPin((p) => !p)}
+                                aria-label="Ẩn/hiện mã PIN"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                              >
+                                {showWdPin ? (
+                                  <EyeOff className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            disabled={wdBusy}
+                            className="v4-btn-solid v4-btn-sm disabled:opacity-60"
+                          >
+                            {wdBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {wdBusy
+                                ? "Đang xác thực PIN..."
+                                : "Gửi yêu cầu rút tiền"}
+                            </span>
+                          </button>
+                        </div>
+                      </form>
+
+                      {/* Inline Expandable Form to Lock Bank Account #2 (PIN-verified) */}
+                      {bankAccounts.length < 2 && showAddSecondBank && (
+                        <form
+                          onSubmit={handleAddLockedBankAccount}
+                          className="animate-panel-swap space-y-3.5 rounded-2xl border border-[#1D4ED8]/25 bg-[#F7FAFF] p-4"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-extrabold text-[#06162D]">
+                              Thêm tài khoản nhận tiền #2 (Khóa cố định)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowAddSecondBank(false);
+                                setNewBankAccNo("");
+                                setNewBankAccHolder("");
+                                setSetupPin("");
+                              }}
+                              className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-800"
+                            >
+                              Hủy thêm
+                            </button>
+                          </div>
+
+                          <NapasBankPicker
+                            id="modal-second-bank"
+                            value={newBankCode}
+                            onChange={setNewBankCode}
+                            label="Chọn ngân hàng thứ 2"
+                          />
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-xs font-bold text-[#06162D]">
+                                Số tài khoản #2
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={newBankAccNo}
+                                onChange={(e) => setNewBankAccNo(e.target.value)}
+                                placeholder="VD: 1903666888"
+                                className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-[#06162D]">
+                                Tên chủ tài khoản #2
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={newBankAccHolder}
+                                onChange={(e) =>
+                                  setNewBankAccHolder(
+                                    e.target.value.toUpperCase()
+                                  )
+                                }
+                                placeholder="VD: NGUYEN VAN A"
+                                className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm font-bold uppercase text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="flex items-center gap-1 text-xs font-bold text-[#06162D]">
+                              <KeyRound className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                              <span>
+                                Nhập Mã PIN rút tiền 6 số đã thiết lập để xác minh
+                              </span>
+                            </label>
+                            <input
+                              type="password"
                               inputMode="numeric"
                               pattern="\d{6}"
                               maxLength={6}
                               required
                               autoComplete="one-time-code"
-                              value={wdPin}
+                              value={setupPin}
                               onChange={(e) =>
-                                setWdPin(
+                                setSetupPin(
                                   e.target.value.replace(/\D/g, "").slice(0, 6)
                                 )
                               }
                               placeholder="••••••"
-                              className="w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 pr-9 font-mono text-sm font-bold tracking-[0.35em] text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
+                              className="mt-1 w-full max-w-xs rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold tracking-[0.35em] text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
                             />
+                          </div>
+
+                          <div className="flex justify-end">
                             <button
-                              type="button"
-                              onClick={() => setShowWdPin((p) => !p)}
-                              aria-label="Ẩn/hiện mã PIN"
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                              type="submit"
+                              disabled={savingBank}
+                              className="v4-btn-solid v4-btn-sm disabled:opacity-60"
                             >
-                              {showWdPin ? (
-                                <EyeOff className="h-4 w-4" />
+                              {savingBank ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : (
-                                <Eye className="h-4 w-4" />
+                                <Lock className="h-3.5 w-3.5" />
                               )}
+                              <span>
+                                {savingBank
+                                  ? "Đang xác thực PIN..."
+                                  : "Xác thực PIN & Khóa tài khoản #2"}
+                              </span>
                             </button>
                           </div>
-                        </div>
-                      </div>
-
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={wdBusy}
-                          className="v4-btn-solid v4-btn-sm disabled:opacity-60"
-                        >
-                          {wdBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Send className="h-3.5 w-3.5" />
-                          )}
-                          <span>
-                            {wdBusy
-                              ? "Đang xác thực PIN..."
-                              : "Gửi yêu cầu rút tiền"}
-                          </span>
-                        </button>
-                      </div>
-                    </form>
+                        </form>
+                      )}
+                    </div>
                   )}
 
                   {/* Withdrawal History */}
@@ -1706,193 +1841,6 @@ export function AccountSettingsModal({
                       </div>
                     )}
                   </div>
-                </div>
-              )}
-
-              {/* TAB 5: LOCKED BANKS & PIN */}
-              {activeTab === "bank" && (
-                <div className="space-y-4">
-                  {!isBankSetupComplete ? (
-                    renderFirstBankPinSetup()
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-extrabold text-[#06162D]">
-                            Tài khoản nhận tiền cố định ({bankAccounts.length}/2)
-                          </h3>
-                          <p className="text-xs text-slate-500">
-                            Các tài khoản đã lưu được khóa cứng nhằm bảo vệ số
-                            dư khi rút tiền.
-                          </p>
-                        </div>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                          <KeyRound className="h-3 w-3" />
-                          Mã PIN 6 số: Lưu vĩnh viễn ✓
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {bankAccounts.map((acc, idx) => (
-                          <div
-                            key={acc.id}
-                            className="rounded-2xl border border-[#DCE5FA] bg-[#F7FAFF] p-4 space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#06162D]">
-                                <Lock className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                                {acc.bankName} ({acc.bankCode})
-                              </span>
-                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8] ring-1 ring-[#DCE5FA]">
-                                #{idx + 1} · Khóa
-                              </span>
-                            </div>
-                            <div className="font-mono text-sm font-bold text-[#0B2559]">
-                              {acc.accountNumber}
-                            </div>
-                            <div className="text-xs font-semibold uppercase text-slate-600">
-                              {acc.accountHolder}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {bankAccounts.length < 2 ? (
-                        !showAddSecondBank ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAddSecondBank(true);
-                              setFeedback(null);
-                            }}
-                            className="v4-btn-outline v4-btn-sm"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>
-                              Thêm tài khoản nhận tiền thứ 2 (yêu cầu mã PIN)
-                            </span>
-                          </button>
-                        ) : (
-                          <form
-                            onSubmit={handleAddLockedBankAccount}
-                            className="animate-panel-swap space-y-3.5 rounded-2xl border border-[#1D4ED8]/25 bg-[#F7FAFF] p-4"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-extrabold text-[#06162D]">
-                                Thêm tài khoản nhận tiền #2 (Khóa cố định)
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowAddSecondBank(false);
-                                  setNewBankAccNo("");
-                                  setNewBankAccHolder("");
-                                  setSetupPin("");
-                                }}
-                                className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-800"
-                              >
-                                Hủy thêm
-                              </button>
-                            </div>
-
-                            <NapasBankPicker
-                              id="modal-second-bank"
-                              value={newBankCode}
-                              onChange={setNewBankCode}
-                              label="Chọn ngân hàng thứ 2"
-                            />
-
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <div>
-                                <label className="block text-xs font-bold text-[#06162D]">
-                                  Số tài khoản #2
-                                </label>
-                                <input
-                                  type="text"
-                                  required
-                                  value={newBankAccNo}
-                                  onChange={(e) =>
-                                    setNewBankAccNo(e.target.value)
-                                  }
-                                  placeholder="VD: 1903666888"
-                                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-[#06162D]">
-                                  Tên chủ tài khoản #2
-                                </label>
-                                <input
-                                  type="text"
-                                  required
-                                  value={newBankAccHolder}
-                                  onChange={(e) =>
-                                    setNewBankAccHolder(
-                                      e.target.value.toUpperCase()
-                                    )
-                                  }
-                                  placeholder="VD: NGUYEN VAN A"
-                                  className="mt-1 w-full rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 text-sm font-bold uppercase text-[#06162D] focus:border-[#1D4ED8] focus:outline-none sm:text-xs"
-                                />
-                              </div>
-                            </div>
-
-                            <div>
-                              <label className="flex items-center gap-1 text-xs font-bold text-[#06162D]">
-                                <KeyRound className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                                <span>
-                                  Nhập Mã PIN rút tiền 6 số đã thiết lập để xác
-                                  minh
-                                </span>
-                              </label>
-                              <input
-                                type="password"
-                                inputMode="numeric"
-                                pattern="\d{6}"
-                                maxLength={6}
-                                required
-                                autoComplete="one-time-code"
-                                value={setupPin}
-                                onChange={(e) =>
-                                  setSetupPin(
-                                    e.target.value
-                                      .replace(/\D/g, "")
-                                      .slice(0, 6)
-                                  )
-                                }
-                                placeholder="••••••"
-                                className="mt-1 w-full max-w-xs rounded-xl border border-[#DCE5FA] bg-white px-3 py-2 font-mono text-sm font-bold tracking-[0.35em] text-[#06162D] focus:border-[#1D4ED8] focus:outline-none"
-                              />
-                            </div>
-
-                            <div className="flex justify-end">
-                              <button
-                                type="submit"
-                                disabled={savingBank}
-                                className="v4-btn-solid v4-btn-sm disabled:opacity-60"
-                              >
-                                {savingBank ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Lock className="h-3.5 w-3.5" />
-                                )}
-                                <span>
-                                  {savingBank
-                                    ? "Đang xác thực PIN..."
-                                    : "Xác thực PIN & Khóa tài khoản #2"}
-                                </span>
-                              </button>
-                            </div>
-                          </form>
-                        )
-                      ) : (
-                        <p className="text-xs text-slate-500">
-                          Bạn đã đạt tối đa 2/2 tài khoản ngân hàng nhận tiền cố
-                          định.
-                        </p>
-                      )}
-                    </div>
-                  )}
                 </div>
               )}
             </div>

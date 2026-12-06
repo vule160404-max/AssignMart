@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { Navbar } from "@/components/forum/Navbar";
 import { Footer } from "@/components/forum/Footer";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 import { getMaskedWorkspaceOrder } from "@/modules/orders/dto-mapper";
 import { getOrderChatMessages } from "@/modules/chat/chat.service";
 import { WorkspaceClient } from "@/components/portal/WorkspaceClient";
@@ -22,6 +22,9 @@ export default async function OrderWorkspacePage({
 
   if (!user) {
     redirect(`/login?redirect=/workspace/${cleanCode}`);
+  }
+  if (!isUserOnboardingComplete(user)) {
+    redirect("/onboarding");
   }
 
   const order = await getMaskedWorkspaceOrder(cleanCode, {
@@ -75,7 +78,7 @@ export default async function OrderWorkspacePage({
   const backHref =
     user.role === "ADMIN"
       ? "/admin"
-      : user.role === "MENTOR"
+      : order.isViewerMentor
         ? "/mentor"
         : "/client";
 

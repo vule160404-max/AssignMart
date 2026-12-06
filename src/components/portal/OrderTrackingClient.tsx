@@ -36,6 +36,7 @@ export interface TrackedOrderLedgerItem {
 export interface TrackedOrderItem {
   id: string;
   orderCode: string;
+  viewerSide?: "CLIENT" | "MENTOR" | "ADMIN";
   paymentCode: string;
   title: string;
   categoryName: string;
@@ -353,6 +354,15 @@ export function OrderTrackingClient({
                       <span className="rounded-md bg-[#F3F7FE] px-2 py-0.5 text-[11px] font-semibold text-[#12489B]">
                         {o.categoryName}
                       </span>
+                      {o.viewerSide === "MENTOR" ? (
+                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                          Đơn tôi nhận làm
+                        </span>
+                      ) : o.viewerSide === "CLIENT" ? (
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+                          Đơn tôi đăng
+                        </span>
+                      ) : null}
                     </div>
                     <h2 className="text-base font-extrabold text-[#06162D] break-words">
                       {o.title}
@@ -360,7 +370,8 @@ export function OrderTrackingClient({
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {o.status === "DRAFT_UNPAID" && viewerRole !== "MENTOR" ? (
+                    {o.status === "DRAFT_UNPAID" &&
+                    (o.viewerSide ? o.viewerSide !== "MENTOR" : viewerRole !== "MENTOR") ? (
                       <Link
                         href={`/client/orders/${o.orderCode}/pay`}
                         className="v4-btn-solid v4-btn-sm"
@@ -418,12 +429,12 @@ export function OrderTrackingClient({
                 <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F7FAFF] p-3.5 text-xs md:grid-cols-4">
                   <div>
                     <div className="text-[11px] text-slate-500">
-                      {viewerRole === "MENTOR"
+                      {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
                         ? "Thù lao thực nhận dự kiến"
                         : "Giá trị đơn / Giữ hộ"}
                     </div>
                     <div className="mt-0.5 font-mono font-extrabold text-[#06162D] tabular-nums">
-                      {viewerRole === "MENTOR"
+                      {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
                         ? formatVndClient(o.estimatedNetPayout)
                         : formatVndClient(o.orderAmount)}
                     </div>
@@ -463,10 +474,12 @@ export function OrderTrackingClient({
 
                   <div>
                     <div className="text-[11px] text-slate-500">
-                      {viewerRole === "MENTOR" ? "Khách đặt bài" : "Cộng tác viên phụ trách"}
+                      {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
+                        ? "Khách đặt bài"
+                        : "Cộng tác viên phụ trách"}
                     </div>
                     <div className="mt-0.5 font-bold text-[#06162D]">
-                      {viewerRole === "MENTOR"
+                      {(o.viewerSide ? o.viewerSide === "MENTOR" : viewerRole === "MENTOR")
                         ? o.clientAlias
                         : o.mentorAlias || "Đang chờ nhận bài"}
                     </div>

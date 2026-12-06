@@ -1,6 +1,7 @@
+import { redirect } from "next/navigation";
 import { Navbar } from "@/components/forum/Navbar";
 import { Footer } from "@/components/forum/Footer";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 import { LoginForm } from "@/components/portal/LoginForm";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,12 @@ export default async function LoginPage({
   }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
+  if (user) {
+    if (!isUserOnboardingComplete(user)) {
+      redirect("/onboarding");
+    }
+    redirect(user.role === "ADMIN" ? "/admin" : "/client");
+  }
   const initialRole = resolveInitialRole(params["vai-tro"]);
   const computedRedirect =
     params.redirect ||

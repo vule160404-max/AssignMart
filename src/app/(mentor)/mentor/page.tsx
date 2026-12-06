@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 export default async function MentorDashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?redirect=/mentor");
-  if (user.role !== "MENTOR" && user.role !== "ADMIN") return null;
 
   const [wallet, ledger, orders] = await Promise.all([
     getUserWalletSummary(user.id),

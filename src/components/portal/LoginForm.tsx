@@ -102,8 +102,9 @@ export function LoginForm({
           <div className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
             <span>
-              <strong>Bước 2:</strong> Chọn vai trò &amp; đặt{" "}
-              <strong>Username</strong> ẩn danh duy nhất trên web.
+              <strong>Bước 2:</strong> Đặt <strong>Username</strong> ẩn danh cố
+              định &amp; SĐT liên hệ kín (1 tài khoản dùng cả đặt bài &amp; đăng
+              ký làm Cộng tác viên).
             </span>
           </div>
           <div className="flex items-start gap-2">

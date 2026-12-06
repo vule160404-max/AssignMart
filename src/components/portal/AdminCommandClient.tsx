@@ -126,11 +126,23 @@ interface AdminOverviewData {
     specialties: string[];
     completedOrdersCount: number;
     reputationScore: number;
+    kycDossier?: {
+      fullName?: string;
+      maskedIdNumber?: string;
+      university?: string;
+      degreeSerialNo?: string;
+      credentialLookupUrl?: string;
+      eduEmail?: string;
+      verificationVideoUrl?: string;
+      livenessCode?: string;
+      note?: string;
+    } | null;
     documents: Array<{
       id: string;
       docType: string;
       note: string;
       status: string;
+      hasFile?: boolean;
       createdAt: string;
     }>;
   }>;
@@ -1553,17 +1565,110 @@ export function AdminCommandClient() {
                       <p className="text-xs leading-relaxed text-slate-500 break-words [overflow-wrap:anywhere]">
                         {m.bio}
                       </p>
+                      {m.kycDossier && (
+                        <div className="mt-2 grid grid-cols-1 gap-2 rounded-xl border border-[#DCE5FA] bg-[#FAFBFD] p-3 text-xs sm:grid-cols-2">
+                          {m.kycDossier.fullName && (
+                            <div>
+                              <span className="text-slate-500">Họ tên thật (CCCD):</span>{" "}
+                              <strong className="text-[#06162D]">
+                                {m.kycDossier.fullName}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.maskedIdNumber && (
+                            <div>
+                              <span className="text-slate-500">Số CCCD:</span>{" "}
+                              <strong className="font-mono text-[#06162D]">
+                                {m.kycDossier.maskedIdNumber}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.university && (
+                            <div>
+                              <span className="text-slate-500">Trường / Đơn vị:</span>{" "}
+                              <strong className="text-[#06162D]">
+                                {m.kycDossier.university}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.degreeSerialNo && (
+                            <div>
+                              <span className="text-slate-500">Số hiệu bằng / MSV:</span>{" "}
+                              <strong className="font-mono text-[#06162D]">
+                                {m.kycDossier.degreeSerialNo}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.livenessCode && (
+                            <div className="sm:col-span-2">
+                              <span className="text-slate-500">Mã giấy viết tay cần khớp trong ảnh Selfie:</span>{" "}
+                              <strong className="rounded bg-amber-100 px-2 py-0.5 font-mono text-amber-950">
+                                {m.kycDossier.livenessCode}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.eduEmail && (
+                            <div>
+                              <span className="text-slate-500">Email .edu:</span>{" "}
+                              <strong className="font-mono text-[#1D4ED8]">
+                                {m.kycDossier.eduEmail}
+                              </strong>
+                            </div>
+                          )}
+                          {m.kycDossier.credentialLookupUrl && (
+                            <div className="truncate">
+                              <span className="text-slate-500">Link tra cứu:</span>{" "}
+                              <a
+                                href={m.kycDossier.credentialLookupUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-semibold text-[#1D4ED8] underline"
+                              >
+                                Mở cổng tra cứu ↗
+                              </a>
+                            </div>
+                          )}
+                          {m.kycDossier.verificationVideoUrl && (
+                            <div className="truncate">
+                              <span className="text-slate-500">Video 10s đối chiếu:</span>{" "}
+                              <a
+                                href={m.kycDossier.verificationVideoUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-semibold text-emerald-700 underline"
+                              >
+                                Xem video xác thực ↗
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {m.documents.length > 0 && (
-                        <div className="mt-2 rounded-xl bg-[#F3F7FE] p-3 text-xs text-slate-600">
+                        <div className="mt-2 rounded-xl bg-[#F3F7FE] p-3 text-xs text-slate-600 space-y-1.5">
                           <div className="font-semibold text-slate-800">
-                            Thông tin bằng cấp / chứng chỉ đã gửi:
+                            Tệp minh chứng đã tải lên (Chỉ Admin xem kín):
                           </div>
                           {m.documents.map((doc) => (
                             <div
                               key={doc.id}
-                              className="mt-1 break-words [overflow-wrap:anywhere]"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-1.5 ring-1 ring-slate-200/70"
                             >
-                              • {doc.docType}: {doc.note}
+                              <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                <strong className="font-mono text-[11px] text-[#06162D]">
+                                  {doc.docType}
+                                </strong>
+                                : {doc.note}
+                              </span>
+                              {doc.hasFile && (
+                                <a
+                                  href={`/api/admin/kyc/files/${doc.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="shrink-0 rounded-md bg-[#EEF2FC] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8] hover:bg-[#DCE5FA]"
+                                >
+                                  Xem ảnh / Tệp ↗
+                                </a>
+                              )}
                             </div>
                           ))}
                         </div>

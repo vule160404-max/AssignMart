@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   authenticateOrCreateGoogleUser,
+  isUserOnboardingComplete,
   setSessionCookie,
 } from "@/lib/auth";
 const GOOGLE_OAUTH_STATE_COOKIE = "am_google_oauth_state";
@@ -117,15 +118,11 @@ export async function GET(request: Request) {
 
     await setSessionCookie(user.id);
 
-    const needsOnboarding =
-      user.role !== "ADMIN" && (!user.onboardingCompleted || !user.phone);
-    const dest = needsOnboarding
+    const dest = !isUserOnboardingComplete(user)
       ? "/onboarding"
       : user.role === "ADMIN"
         ? "/admin"
-        : user.role === "MENTOR"
-          ? "/mentor"
-          : "/client";
+        : "/client";
 
     return NextResponse.redirect(new URL(dest, origin), { status: 302 });
   } catch {

@@ -22,7 +22,6 @@ export default async function NewClientOrderPage({
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   if (!user) redirect("/login?redirect=/client/orders/new");
-  if (user.role !== "CLIENT" && user.role !== "ADMIN") return null;
 
   const categories = await listForumCategories();
   const rawPrice = params["muc-gia"];

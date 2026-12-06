@@ -8,7 +8,7 @@ export async function POST(
   context: { params: Promise<{ orderCode: string }> }
 ) {
   try {
-    const user = await requireRole(["MENTOR", "ADMIN"]);
+    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
     const { orderCode } = await context.params;
     const body = await request.json().catch(() => null);
     if (!body || (body.stage !== 50 && body.stage !== 80 && body.stage !== "50" && body.stage !== "80")) {

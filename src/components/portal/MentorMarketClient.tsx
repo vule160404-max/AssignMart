@@ -11,6 +11,7 @@ import {
   TIER_LABELS,
 } from "./formatters";
 import { PortalPage } from "./PortalHero";
+import { openSettingsModal } from "./PageTransitionShell";
 
 export interface MarketOrderItem {
   id: string;
@@ -240,18 +241,21 @@ export function MentorMarketClient({
                       ) : (
                         <ShieldCheck className="h-4 w-4" />
                       )}
-                      {claimingCode === o.orderCode
-                        ? "Đang đặt cọc & mở phòng..."
-                        : `Đặt cọc & Nhận làm bài này`}
+                      {o.isOwnOrder
+                        ? "Đơn do chính bạn đăng"
+                        : claimingCode === o.orderCode
+                          ? "Đang đặt cọc & mở phòng..."
+                          : `Đặt cọc & Nhận làm bài này`}
                     </button>
 
-                    {!hasEnoughBalance && isVerified && (
-                      <Link
-                        href="/mentor"
-                        className="inline-flex items-center justify-center gap-1 text-[11px] font-bold text-amber-800 underline"
+                    {!hasEnoughBalance && isVerified && !o.isOwnOrder && (
+                      <button
+                        type="button"
+                        onClick={() => openSettingsModal("topup")}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 text-[11px] font-bold text-amber-800 underline"
                       >
                         <Briefcase className="h-3 w-3" /> Số dư ví chưa đủ cọc — Nạp ví ngay
-                      </Link>
+                      </button>
                     )}
                   </div>
                 </div>

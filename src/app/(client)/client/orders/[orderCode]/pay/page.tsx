@@ -13,7 +13,6 @@ export default async function ClientOrderPayPage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role !== "CLIENT" && user.role !== "ADMIN") return null;
 
   const { orderCode } = await params;
   const cleanCode = orderCode.trim().toUpperCase();

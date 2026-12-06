@@ -258,8 +258,10 @@ export const NAV_LIVE_LINKS: readonly DirectNavLink[] = [
 ] as const;
 
 /**
- * Dedicated workspace navigation rendered once the user is signed in.
- * Focused strictly on ordering, working, tracking orders, and managing wallet/payouts.
+ * Dedicated unified workspace navigation rendered once the user is signed in
+ * and has completed mandatory onboarding.
+ * Every Member can post orders AND apply to become a Verified Contributor;
+ * once KYC-approved (`VERIFIED`), Sảnh nhận bài & Đơn nhận làm unlock automatically!
  */
 export const WORKSPACE_NAV_BY_ROLE: Record<
   "CLIENT" | "MENTOR" | "ADMIN",
@@ -268,20 +270,36 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
   CLIENT: [
     { href: "/client", label: "Đơn của tôi", matchExact: true },
     { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
-    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
+    { href: "/theo-doi-don", label: "Theo dõi đơn" },
+    { href: "/mentor/kyc", label: "Đăng ký CTV", matchExact: true },
   ],
   MENTOR: [
-    { href: "/mentor", label: "Bàn làm việc", matchExact: true },
+    { href: "/client", label: "Đơn tôi đăng", matchExact: true },
+    { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
-    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
-    { href: "/mentor/kyc", label: "Bằng cấp", matchExact: true },
+    { href: "/mentor", label: "Đơn nhận làm", matchExact: true },
+    { href: "/theo-doi-don", label: "Theo dõi đơn" },
   ],
   ADMIN: [
     { href: "/admin", label: "Điều hành sàn", matchExact: true },
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
-    { href: "/theo-doi-don", label: "Theo dõi đơn hàng" },
+    { href: "/theo-doi-don", label: "Theo dõi đơn" },
+    { href: "/client", label: "Đơn tôi đăng", matchExact: true },
   ],
 };
+
+export function getUnifiedWorkspaceNav(user: {
+  role: "CLIENT" | "MENTOR" | "ADMIN";
+  mentorProfile?: { verificationStatus?: string | null } | null;
+}): readonly WorkspaceNavItem[] {
+  if (user.role === "ADMIN") {
+    return WORKSPACE_NAV_BY_ROLE.ADMIN;
+  }
+  if (user.mentorProfile?.verificationStatus === "VERIFIED") {
+    return WORKSPACE_NAV_BY_ROLE.MENTOR;
+  }
+  return WORKSPACE_NAV_BY_ROLE.CLIENT;
+}
 
 export const NAV_BAR_ITEMS: readonly NavBarItem[] = [
   { kind: "mega", key: "tinh-nang", label: "Tính năng" },

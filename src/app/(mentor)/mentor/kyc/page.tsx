@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isUserOnboardingComplete } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MentorKycClient } from "@/components/portal/MentorKycClient";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function MentorKycPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?redirect=/mentor/kyc");
-  if (user.role !== "MENTOR" && user.role !== "ADMIN") return null;
+  if (!isUserOnboardingComplete(user)) redirect("/onboarding");
 
   const [profile, docs] = await Promise.all([
     prisma.mentorProfile.findUnique({ where: { userId: user.id } }),
@@ -30,8 +30,9 @@ export default async function MentorKycPage() {
   return (
     <MentorKycClient
       publicCode={user.publicCode}
-      initialStatus={profile?.verificationStatus ?? "PENDING"}
-      initialDegree={profile?.degreeLevel ?? "Thạc sĩ"}
+      username={user.username ?? user.mentorUsername ?? user.publicCode}
+      initialStatus={profile?.verificationStatus ?? "NONE"}
+      initialDegree={profile?.degreeLevel ?? "Cử nhân"}
       initialSpecialties={specialties}
       initialBio={profile?.bio ?? ""}
       initialDocs={docs.map((d) => ({

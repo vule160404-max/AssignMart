@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { recordUserActivity } from "@/modules/activity/activity.service";
 import { apiErrorResponse } from "@/components/portal/api-error";
 
 export async function POST(
@@ -23,9 +24,9 @@ export async function POST(
       include: { mentorProfile: true },
     });
 
-    if (!mentor || mentor.role !== "MENTOR" || !mentor.mentorProfile) {
+    if (!mentor || !mentor.mentorProfile) {
       return NextResponse.json(
-        { ok: false, error: "Không tìm thấy hồ sơ Chuyên gia." },
+        { ok: false, error: "Không tìm thấy hồ sơ đăng ký Cộng tác viên." },
         { status: 404 }
       );
     }
@@ -80,6 +81,17 @@ export async function POST(
       }
 
       return profile;
+    });
+
+    await recordUserActivity({
+      userId: mentor.id,
+      actorRole: "ADMIN",
+      actionType: body.action === "APPROVE" ? "KYC_APPROVED" : "KYC_REJECTED",
+      title:
+        body.action === "APPROVE"
+          ? `Đã duyệt hồ sơ Cộng tác viên (${updated.verifiedBadgeLabel})`
+          : "Hồ sơ Cộng tác viên chưa đạt yêu cầu",
+      detail: note,
     });
 
     return NextResponse.json({

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const scope = searchParams.get("scope") || "public";
 
     if (scope === "client") {
-      const user = await requireRole(["CLIENT", "ADMIN"]);
+      const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
       const orders = await prisma.order.findMany({
         where: { clientId: user.id },
         include: {
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     }
 
     if (scope === "mentor") {
-      const user = await requireRole(["MENTOR", "ADMIN"]);
+      const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
       const orders = await prisma.order.findMany({
         where: { mentorId: user.id },
         include: {
@@ -108,7 +108,7 @@ export async function GET(request: Request) {
     }
 
     if (scope === "market") {
-      const user = await requireRole(["MENTOR", "ADMIN"]);
+      const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
       const isVerified =
         user.role === "ADMIN" ||
         user.mentorProfile?.verificationStatus === "VERIFIED";
@@ -184,7 +184,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const user = await requireRole(["CLIENT", "ADMIN"]);
+    const user = await requireRole(["CLIENT", "MENTOR", "ADMIN"]);
     const contentType = request.headers.get("content-type") || "";
 
     let categoryId: string | undefined;
