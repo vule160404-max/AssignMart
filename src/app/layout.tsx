@@ -85,6 +85,9 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  verification: {
+    google: "bmxMO6ufiwPskI5nsHBSc7oN4j3YR7-FppFySCattOk",
+  },
 };
 
 const STRUCTURED_DATA_JSON_LD = {
