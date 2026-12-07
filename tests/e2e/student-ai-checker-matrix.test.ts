@@ -1,9 +1,16 @@
+import fs from "node:fs";
+import path from "node:path";
 import JSZip from "jszip";
+import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   extractFileTextInBrowser,
   runBrowserOpenSourceAndAiScan,
 } from "@/modules/plagiarism/browser-plagiarism-engine";
+import {
+  buildTurnitinExactPdfBytes,
+  type PdfAssetLoader,
+} from "@/modules/plagiarism/turnitin-pdf-builder";
 import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
 import {
   ALL_CANONICAL_ROUTES,
@@ -389,5 +396,146 @@ describe("Student Persona Full AI Checker Matrix (14 Realistic & Adversarial Cas
     }
 
     expect(translateViToEn("Check Turnitin")).toBe("Turnitin Check");
+  });
+
+  it("Case 16: strips Word TOC field codes, ignores 'References 10' in TOC so full body prose is scored, preserves DOCX tables, and builds faithful multi-page Turnitin Similarity & AI PDFs", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>`
+    );
+    const esc = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr><w:r><w:t>TABLE OF CONTENTS</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:instrText> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r><w:r><w:t>1. Introduction</w:t></w:r><w:r><w:tab/><w:t>2</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>2. Strategic Analysis</w:t></w:r><w:r><w:tab/><w:t>3</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>References</w:t></w:r><w:r><w:tab/><w:t>10</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>1. Introduction</w:t></w:r></w:p>
+    <w:p><w:r><w:t>${esc(HUMAN_STUDENT_EN.split("\n\n")[0])}</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>2. Strategic Analysis</w:t></w:r></w:p>
+    <w:p><w:r><w:t>${esc(CHATGPT_EN_ESSAY.split("\n\n")[0])}</w:t></w:r></w:p>
+    <w:p><w:r><w:t>${esc(CHATGPT_EN_ESSAY.split("\n\n")[1])}</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>KPI</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Target</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>Staff turnover</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Reduce from 15% to 8%</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>References</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Kinicki, A., &amp; Soignet, R. (2021). Management: A practical introduction. McGraw-Hill.</w:t></w:r></w:p>
+  </w:body>
+</w:document>`;
+    zip.file("word/document.xml", docXml);
+    const buf = await zip.generateAsync({ type: "uint8array" });
+    const copy = new Uint8Array(buf.byteLength);
+    copy.set(buf);
+    const docxFile = new File([copy], "Research_Case_Study_Management_Problems.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    const extracted = await extractFileTextInBrowser(docxFile);
+    // Word field code must be completely stripped
+    expect(extracted.text).not.toContain("TOC \\o");
+    expect(extracted.richBlocks?.some((b) => b.kind === "toc")).toBe(true);
+    expect(extracted.richBlocks?.some((b) => b.kind === "tbl")).toBe(true);
+
+    const res = await runBrowserOpenSourceAndAiScan({
+      text: extracted.text,
+      filename: docxFile.name,
+      inputSource: "file",
+      isAuthenticated: true,
+      fullMode: true,
+      richBlocks: extracted.richBlocks,
+      fileSizeBytes: docxFile.size,
+    });
+
+    // Body prose after "References 10" in TOC MUST be evaluated (never wiped out!)
+    expect(res.aiQualifyingWords).toBeGreaterThanOrEqual(150);
+    expect(res.aiDetection.detectedPct).not.toBeNull();
+    expect(res.aiDetection.detectedPct!).toBeGreaterThanOrEqual(35);
+    expect(res.aiDetection.detectedPct!).toBeLessThanOrEqual(90);
+
+    // ZERO TOC or heading blocks may be flagged as AI!
+    const tocOrHeadingIndices = new Set(
+      (res.pdfBlocks ?? [])
+        .filter((b) => b.kind === "toc" || b.kind === "tochead" || b.kind === "h")
+        .map((b) => b.block_idx)
+    );
+    expect((res.pdfAiSpans ?? []).length).toBeGreaterThan(0);
+    for (const sp of res.pdfAiSpans ?? []) {
+      expect(tocOrHeadingIndices.has(sp.blockIdx)).toBe(false);
+    }
+
+    // Build BOTH faithful Similarity & AI PDFs using exact turnitin-report-gen fonts & PNG assets
+    const nodeLoader: PdfAssetLoader = {
+      async loadFont(fn) {
+        return new Uint8Array(
+          fs.readFileSync(path.join(process.cwd(), "src", "modules", "plagiarism", "fonts", fn))
+        );
+      },
+      async loadPng(fn) {
+        const p = path.join(process.cwd(), "src", "modules", "plagiarism", "assets", fn);
+        return fs.existsSync(p) ? new Uint8Array(fs.readFileSync(p)) : null;
+      },
+    };
+
+    const aiPdfBytes = await buildTurnitinExactPdfBytes({
+      type: "ai",
+      fileName: docxFile.name,
+      fileSizeBytes: docxFile.size,
+      authorTitle: "Admin #M-001",
+      submissionId: res.submissionId,
+      submissionDate: res.submissionDate,
+      downloadDate: res.downloadDate,
+      blocks: res.pdfBlocks ?? [],
+      overallSimilarityPct: res.overallSimilarityPct,
+      sources: [],
+      categories: res.categories,
+      matchGroups: res.matchGroups.map((g) => ({
+        code: g.code ?? "not_cited_or_quoted",
+        count: g.count ?? 0,
+        pct: g.pct,
+      })),
+      integrityFlags: [],
+      similaritySpans: [],
+      aiDetectedPct: res.aiDetection.detectedPct,
+      aiQualifyingWords: res.aiQualifyingWords ?? res.analyzedWords,
+      aiSpans: res.pdfAiSpans ?? [],
+      assetLoader: nodeLoader,
+    });
+
+    const simPdfBytes = await buildTurnitinExactPdfBytes({
+      type: "similarity",
+      fileName: docxFile.name,
+      fileSizeBytes: docxFile.size,
+      authorTitle: "Admin #M-001",
+      submissionId: res.submissionId,
+      submissionDate: res.submissionDate,
+      downloadDate: res.downloadDate,
+      blocks: res.pdfBlocks ?? [],
+      overallSimilarityPct: res.overallSimilarityPct,
+      sources: [],
+      categories: res.categories,
+      matchGroups: res.matchGroups.map((g) => ({
+        code: g.code ?? "not_cited_or_quoted",
+        count: g.count ?? 0,
+        pct: g.pct,
+      })),
+      integrityFlags: [],
+      similaritySpans: res.pdfSimSpans ?? [],
+      aiDetectedPct: res.aiDetection.detectedPct,
+      aiQualifyingWords: res.aiQualifyingWords ?? res.analyzedWords,
+      aiSpans: [],
+      assetLoader: nodeLoader,
+    });
+
+    const loadedAi = await PDFDocument.load(aiPdfBytes);
+    const loadedSim = await PDFDocument.load(simPdfBytes);
+    expect(loadedAi.getPageCount()).toBeGreaterThanOrEqual(3); // Cover + AI Overview + Body
+    expect(loadedSim.getPageCount()).toBeGreaterThanOrEqual(3); // Cover + Integrity Overview + Body
+    expect(loadedAi.getTitle()).toBe("Microsoft Word - Document1");
+    expect(loadedSim.getTitle()).toBe("Microsoft Word - Document1");
+    expect(loadedAi.getCreator()).toBe("pdf-lib (https://github.com/Hopding/pdf-lib)");
   });
 });

@@ -1,10 +1,14 @@
-import fontkit from "@pdf-lib/fontkit";
 import JSZip from "jszip";
-import { PDFDocument, rgb } from "pdf-lib";
 import {
   isVietnameseDocumentText,
   VIETNAMESE_FILE_AI_BLOCKED_MESSAGE,
 } from "./language-utils";
+import {
+  buildTurnitinExactPdfBytes,
+  type PdfAiSpan,
+  type PdfSimilaritySpan,
+  type RichDocBlock,
+} from "./turnitin-pdf-builder";
 import type {
   AnnotatedTextSegment,
   MicroserviceCategory,
@@ -28,12 +32,7 @@ interface CandidateDoc {
   provider: string;
 }
 
-interface InternalBlock {
-  block_idx: number;
-  kind: "p" | "h";
-  text: string;
-  words: string[];
-}
+type InternalBlock = RichDocBlock;
 
 const AI_MARKERS_EN = [
   "furthermore",
@@ -149,8 +148,340 @@ function cleanForAiScoring(raw: string): string {
 const HUMAN_VOICE_RE =
   /(?:^|[\s,.;:!?("'])((?:em|mình|tớ|tụi em|chúng em|thật ra|kiểu như|nói thật|thiệt sự|trời ơi|chắc chắn là|hồi trước|hôm bữa|nhớ lại|i think|honestly|personally|kinda|gonna|imo|tbh|actually i|my professor|in my class))(?=$|[\s,.;:!?)"'])/iu;
 
-const REF_HEADING_RE =
-  /^(references|bibliography|works cited|tài liệu tham khảo|danh mục tài liệu tham khảo)\b/i;
+const REF_EXACT_HEADING_RE =
+  /^(?:\d+(?:\.\d+)*\.?\s+)?(references|bibliography|works cited|tài liệu tham khảo|danh mục tài liệu tham khảo)\s*:?$/i;
+
+const TOC_HEAD_RE = /^(table of contents|contents|mục lục|danh mục nội dung)\s*:?$/i;
+const NUMBERED_HEADING_RE = /^(?:\d+(?:\.\d+)*\.?\s+[A-ZÀ-Ỹ]|table\s+\d+\b|figure\s+\d+\b|chapter\s+\d+\b|chương\s+\d+\b)/i;
+
+function findReferenceBlockIndices(blocks: RichDocBlock[]): Set<number> {
+  const refSet = new Set<number>();
+  let inRefs = false;
+  for (const blk of blocks) {
+    if (blk.kind === "toc" || blk.kind === "tochead") {
+      // TOC lines like "References 10" must NEVER trigger References exclusion!
+      continue;
+    }
+    const clean = blk.text.trim();
+    if (blk.kind === "h") {
+      inRefs = REF_EXACT_HEADING_RE.test(clean);
+      if (inRefs) refSet.add(blk.block_idx);
+    } else if (
+      blk.kind === "p" &&
+      blk.words.length <= 5 &&
+      REF_EXACT_HEADING_RE.test(clean)
+    ) {
+      inRefs = true;
+      refSet.add(blk.block_idx);
+    } else if (inRefs) {
+      refSet.add(blk.block_idx);
+    }
+  }
+  for (const blk of blocks) {
+    if (refSet.has(blk.block_idx) && !REF_EXACT_HEADING_RE.test(blk.text.trim())) {
+      blk.isReference = true;
+    }
+  }
+  return refSet;
+}
+
+function extractParagraphTextFromXml(pXml: string): string {
+  // Remove Word field instructions (e.g. TOC \o "1-3" \h \z \u) and deleted track-changes text
+  const stripped = pXml
+    .replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/g, "")
+    .replace(/<w:delText\b[^>]*>[\s\S]*?<\/w:delText>/g, "")
+    .replace(/<w:fldData\b[^>]*>[\s\S]*?<\/w:fldData>/g, "");
+
+  const pieces: string[] = [];
+  const tokenRe = /<w:t(?:\s+[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b[^>]*\/>/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(stripped)) !== null) {
+    if (m[1] !== undefined) {
+      pieces.push(decodeXmlEntities(m[1]));
+    } else {
+      pieces.push(" ");
+    }
+  }
+  return pieces
+    .join("")
+    .normalize("NFC")
+    .replace(/[\u00A0\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseDocxParagraphMeta(pXml: string): {
+  style: string;
+  align?: "left" | "center" | "right" | "justify";
+  isBold: boolean;
+  isItalic: boolean;
+} {
+  const styleM = pXml.match(/<w:pStyle\b[^>]*w:val="([^"]+)"/i);
+  const style = styleM ? styleM[1] : "";
+  const jcM = pXml.match(/<w:jc\b[^>]*w:val="([^"]+)"/i);
+  const jv = (jcM ? jcM[1] : "").toLowerCase();
+  const align =
+    jv === "center" || jv === "right" || jv === "left"
+      ? jv
+      : jv === "both" || jv === "justify"
+        ? "justify"
+        : undefined;
+  const isBold =
+    /<w:b(?:\s*\/>|\s+w:val="(?:1|true|on)")/i.test(pXml) &&
+    !/<w:b\s+w:val="(?:0|false|off)"/i.test(pXml);
+  const isItalic =
+    /<w:i(?:\s*\/>|\s+w:val="(?:1|true|on)")/i.test(pXml) &&
+    !/<w:i\s+w:val="(?:0|false|off)"/i.test(pXml);
+  return { style, align, isBold, isItalic };
+}
+
+function parseDocxXmlToRichBlocks(xml: string): RichDocBlock[] {
+  const bodyMatch = xml.match(/<w:body\b[^>]*>([\s\S]*?)<\/w:body>/i);
+  const bodyXml = bodyMatch ? bodyMatch[1] : xml;
+
+  // Unwrap structured document tags (<w:sdt> / <w:sdtContent>) while preserving inner paragraphs/tables
+  const flatXml = bodyXml
+    .replace(/<w:sdtPr\b[^>]*>[\s\S]*?<\/w:sdtPr>/g, "")
+    .replace(/<\/?w:sdt(?:Content|EndPr)?\b[^>]*>/g, "");
+
+  const blocks: RichDocBlock[] = [];
+  let inToc = false;
+
+  // Walk top-level <w:tbl> and <w:p> elements in document order without splitting nested tables
+  let pos = 0;
+  const openTagRe = /<w:(tbl|p)(?=[\s/>])/g;
+
+  while (pos < flatXml.length) {
+    openTagRe.lastIndex = pos;
+    const match = openTagRe.exec(flatXml);
+    if (!match) break;
+
+    const tag = match[1];
+    const startIdx = match.index;
+    const tagEnd = flatXml.indexOf(">", startIdx);
+    if (tagEnd === -1) break;
+
+    // Self-closing <w:p/>
+    if (flatXml[tagEnd - 1] === "/") {
+      pos = tagEnd + 1;
+      continue;
+    }
+
+    // Find matching closing tag accounting for nesting
+    const closeStr = `</w:${tag}>`;
+    const openPrefix = `<w:${tag}`;
+    let depth = 1;
+    let scan = tagEnd + 1;
+    let endIdx = -1;
+    while (scan < flatXml.length && depth > 0) {
+      const nextOpen = flatXml.indexOf(openPrefix, scan);
+      const nextClose = flatXml.indexOf(closeStr, scan);
+      if (nextClose === -1) break;
+      if (nextOpen !== -1 && nextOpen < nextClose) {
+        const chAfter = flatXml[nextOpen + openPrefix.length];
+        if (chAfter === " " || chAfter === ">" || chAfter === "/") {
+          const innerTagEnd = flatXml.indexOf(">", nextOpen);
+          if (innerTagEnd !== -1 && flatXml[innerTagEnd - 1] !== "/") {
+            depth += 1;
+          }
+          scan = innerTagEnd !== -1 ? innerTagEnd + 1 : nextOpen + openPrefix.length;
+          continue;
+        }
+        scan = nextOpen + openPrefix.length;
+        continue;
+      }
+      depth -= 1;
+      if (depth === 0) {
+        endIdx = nextClose + closeStr.length;
+      }
+      scan = nextClose + closeStr.length;
+    }
+
+    if (endIdx === -1) break;
+    const chunk = flatXml.slice(startIdx, endIdx);
+    pos = endIdx;
+
+    if (tag === "tbl") {
+      inToc = false;
+      const rows: string[][] = [];
+      const trRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/g;
+      let trM: RegExpExecArray | null;
+      while ((trM = trRe.exec(chunk)) !== null) {
+        const rowCells: string[] = [];
+        const tcRe = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/g;
+        let tcM: RegExpExecArray | null;
+        while ((tcM = tcRe.exec(trM[1])) !== null) {
+          const cellParas: string[] = [];
+          const cellPRe = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
+          let cpM: RegExpExecArray | null;
+          while ((cpM = cellPRe.exec(tcM[1])) !== null) {
+            const pt = extractParagraphTextFromXml(cpM[0]);
+            if (pt) cellParas.push(pt);
+          }
+          rowCells.push(cellParas.join(" ").trim());
+        }
+        if (rowCells.some((c) => c.length > 0)) {
+          rows.push(rowCells);
+        }
+      }
+      if (rows.length > 0) {
+        const flatWords: string[] = [];
+        const cellRanges: Array<Array<[number, number]>> = [];
+        for (const r of rows) {
+          const rRanges: Array<[number, number]> = [];
+          for (const cell of r) {
+            const ws = flatWords.length;
+            const cWords = cell ? cell.split(/\s+/).filter(Boolean) : [];
+            flatWords.push(...cWords);
+            rRanges.push([ws, flatWords.length]);
+          }
+          cellRanges.push(rRanges);
+        }
+        if (flatWords.length > 0) {
+          blocks.push({
+            block_idx: blocks.length,
+            kind: "tbl",
+            text: rows.map((r) => r.join(" | ")).join("\n"),
+            words: flatWords,
+            rows,
+            tableHeaderRows: 1,
+            tableCellWordRanges: cellRanges,
+          });
+        }
+      }
+    } else {
+      const text = extractParagraphTextFromXml(chunk);
+      if (!text) continue;
+      const words = text.split(/\s+/).filter(Boolean);
+      if (words.length === 0) continue;
+
+      const meta = parseDocxParagraphMeta(chunk);
+      const styleLower = meta.style.toLowerCase();
+
+      if (TOC_HEAD_RE.test(text)) {
+        inToc = true;
+        blocks.push({
+          block_idx: blocks.length,
+          kind: "tochead",
+          text,
+          words,
+          align: meta.align || "center",
+          isBold: true,
+        });
+      } else if (
+        /^toc\d*/i.test(styleLower) ||
+        (inToc && words.length <= 18 && /\s\d+$/.test(text))
+      ) {
+        inToc = true;
+        const tocLvl =
+          /^toc([2-9])/.test(styleLower) || /^\d+\.\d+/.test(text) ? 2 : 1;
+        blocks.push({
+          block_idx: blocks.length,
+          kind: "toc",
+          text,
+          words,
+          level: tocLvl,
+          align: "toc",
+        });
+      } else {
+        inToc = false;
+        const headingStyleMatch = styleLower.match(/^(?:heading|title|subtitle)\s*(\d)?/);
+        const isHeadingStyle = Boolean(headingStyleMatch);
+        const isShortStandaloneHeading =
+          words.length <= 16 &&
+          !/[.!?]$/.test(text) &&
+          (meta.isBold ||
+            NUMBERED_HEADING_RE.test(text) ||
+            REF_EXACT_HEADING_RE.test(text));
+
+        if (isHeadingStyle || isShortStandaloneHeading) {
+          const parsedLvl = headingStyleMatch?.[1]
+            ? Number.parseInt(headingStyleMatch[1], 10)
+            : /^\d+\.\d+/.test(text)
+              ? 2
+              : 1;
+          blocks.push({
+            block_idx: blocks.length,
+            kind: "h",
+            text,
+            words,
+            level: Number.isFinite(parsedLvl) ? parsedLvl : 1,
+            isBold: true,
+            align: meta.align,
+          });
+        } else {
+          blocks.push({
+            block_idx: blocks.length,
+            kind: "p",
+            text,
+            words,
+            isBold: meta.isBold,
+            isItalic: meta.isItalic,
+            align: meta.align,
+          });
+        }
+      }
+    }
+  }
+
+  return blocks;
+}
+
+function parsePlainTextToRichBlocks(text: string): RichDocBlock[] {
+  const rawParagraphs = text
+    .replace(/\r\n/g, "\n")
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const blocks: RichDocBlock[] = [];
+  let inToc = false;
+  for (const para of rawParagraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+
+    if (TOC_HEAD_RE.test(para)) {
+      inToc = true;
+      blocks.push({
+        block_idx: blocks.length,
+        kind: "tochead",
+        text: para,
+        words,
+        align: "center",
+        isBold: true,
+      });
+    } else if (inToc && words.length <= 18 && /\s\d+$/.test(para)) {
+      blocks.push({
+        block_idx: blocks.length,
+        kind: "toc",
+        text: para,
+        words,
+        level: /^\d+\.\d+/.test(para) ? 2 : 1,
+        align: "toc",
+      });
+    } else {
+      inToc = false;
+      // Preserve Markdown bullet lines (`- ...`, `* ...`, `• ...`) as `p` so AI bullet detection works!
+      const isBulletLine = /^[-•*]\s+/.test(para);
+      const isHeading =
+        !isBulletLine &&
+        words.length <= 12 &&
+        !/[.!?]$/.test(para) &&
+        (/^#{1,4}\s+/.test(para) ||
+          NUMBERED_HEADING_RE.test(para) ||
+          REF_EXACT_HEADING_RE.test(para));
+      blocks.push({
+        block_idx: blocks.length,
+        kind: isHeading ? "h" : "p",
+        text: para,
+        words,
+        level: /^\d+\.\d+/.test(para) ? 2 : 1,
+        isBold: isHeading,
+      });
+    }
+  }
+  return blocks;
+}
 
 const CITATION_RE =
   /(\([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\-\s&]+?,?\s*(?:19|20)\d{2}[a-z]?(?:,\s*p+\.\s*\d+)?\))|(\[\s*\d+(?:\s*[-–,]\s*\d+)*\s*\])|(\bet\s+al\.)/u;
@@ -434,6 +765,8 @@ export async function extractFileTextInBrowser(file: File): Promise<{
   text: string;
   wordCount: number;
   isVietnamese: boolean;
+  richBlocks?: RichDocBlock[];
+  fileSizeBytes?: number;
 }> {
   if (!file || file.size === 0) {
     throw new Error("Tệp tải lên đang trống.");
@@ -473,6 +806,7 @@ export async function extractFileTextInBrowser(file: File): Promise<{
   }
 
   let extracted = "";
+  let richBlocks: RichDocBlock[] | undefined;
   if (ext === ".txt" || ext === ".md") {
     const probeLen = Math.min(4096, bytes.length);
     for (let i = 0; i < probeLen; i += 1) {
@@ -481,6 +815,7 @@ export async function extractFileTextInBrowser(file: File): Promise<{
       }
     }
     extracted = new TextDecoder("utf-8").decode(bytes).normalize("NFC").trim();
+    richBlocks = parsePlainTextToRichBlocks(extracted);
   } else if (ext === ".docx") {
     if (
       bytes.length < 4 ||
@@ -507,16 +842,31 @@ export async function extractFileTextInBrowser(file: File): Promise<{
     if (xml.length > 10 * 1024 * 1024) {
       throw new Error("Nội dung giải nén .docx vượt quá giới hạn an toàn 10MB.");
     }
-    const withBreaks = xml
-      .replace(/<w:tab\b[^>]*\/>/g, " ")
-      .replace(/<w:br\b[^>]*\/>/g, "\n")
-      .replace(/<\/w:p>/g, "\n")
-      .replace(/<[^>]+>/g, "");
-    extracted = decodeXmlEntities(withBreaks)
-      .normalize("NFC")
-      .replace(/[ \t]+/g, " ")
-      .replace(/\n\s*\n+/g, "\n\n")
-      .trim();
+    richBlocks = parseDocxXmlToRichBlocks(xml);
+    if (richBlocks.length > 0) {
+      extracted = richBlocks
+        .map((b) =>
+          b.kind === "tbl" && b.rows
+            ? b.rows.map((r) => r.join(" | ")).join("\n")
+            : b.text
+        )
+        .join("\n\n")
+        .trim();
+    } else {
+      const withBreaks = xml
+        .replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/g, "")
+        .replace(/<w:delText\b[^>]*>[\s\S]*?<\/w:delText>/g, "")
+        .replace(/<w:tab\b[^>]*\/>/g, " ")
+        .replace(/<w:br\b[^>]*\/>/g, "\n")
+        .replace(/<\/w:p>/g, "\n")
+        .replace(/<[^>]+>/g, "");
+      extracted = decodeXmlEntities(withBreaks)
+        .normalize("NFC")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n\s*\n+/g, "\n\n")
+        .trim();
+      richBlocks = parsePlainTextToRichBlocks(extracted);
+    }
   } else {
     // .pdf
     const head = new TextDecoder("latin1").decode(
@@ -526,6 +876,7 @@ export async function extractFileTextInBrowser(file: File): Promise<{
       throw new Error("Tệp .pdf không đúng định dạng PDF hợp lệ.");
     }
     extracted = await extractPdfTextInBrowser(bytes);
+    richBlocks = parsePlainTextToRichBlocks(extracted);
   }
 
   const wordCount = extracted ? extracted.split(/\s+/).filter(Boolean).length : 0;
@@ -541,6 +892,8 @@ export async function extractFileTextInBrowser(file: File): Promise<{
     text: extracted,
     wordCount,
     isVietnamese: isVietnameseDocumentText(extracted),
+    richBlocks,
+    fileSizeBytes: file.size,
   };
 }
 
@@ -815,7 +1168,14 @@ function findCandidateSpans(
 
   const hits: Array<{ blockIdx: number; w0: number; w1: number; ratio: number }> = [];
   for (const blk of blocks) {
-    if (refSet.has(blk.block_idx) || blk.words.length < minKgram) continue;
+    if (
+      refSet.has(blk.block_idx) ||
+      blk.kind === "toc" ||
+      blk.kind === "tochead" ||
+      blk.words.length < minKgram
+    ) {
+      continue;
+    }
     const pNorm = blk.words.map(normWord);
     const matched = new Array<boolean>(pNorm.length).fill(false);
 
@@ -1044,6 +1404,8 @@ export async function runBrowserOpenSourceAndAiScan(params: {
   submissionIdOverride?: string;
   submissionDateOverride?: string;
   remainingFreeFullChecks?: number;
+  richBlocks?: RichDocBlock[];
+  fileSizeBytes?: number;
 }): Promise<PlagiarismCheckPublicDto> {
   const fullText = params.text.normalize("NFC").trim();
   const split = splitAtWordLimitClient(fullText, BROWSER_GUEST_WORD_LIMIT);
@@ -1065,31 +1427,24 @@ export async function runBrowserOpenSourceAndAiScan(params: {
     ? VIETNAMESE_FILE_AI_BLOCKED_MESSAGE
     : null;
 
-  const rawParagraphs = textToAnalyze
-    .replace(/\r\n/g, "\n")
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const blocks: InternalBlock[] =
+    params.fullMode && params.richBlocks && params.richBlocks.length > 0
+      ? params.richBlocks.map((b, idx) => ({
+          ...b,
+          block_idx: idx,
+          words: [...b.words],
+        }))
+      : parsePlainTextToRichBlocks(textToAnalyze);
 
-  const blocks: InternalBlock[] = rawParagraphs.map((text, idx) => ({
-    block_idx: idx,
-    kind: text.split(/\s+/).length <= 12 && !/[.!?]$/.test(text) ? "h" : "p",
-    text,
-    words: text.split(/\s+/).filter(Boolean),
-  }));
+  const refSet = findReferenceBlockIndices(blocks);
 
-  const refSet = new Set<number>();
-  let inRefs = false;
-  for (const blk of blocks) {
-    if (REF_HEADING_RE.test(blk.text.replace(/:$/, "").trim()) && blk.words.length <= 6) {
-      inRefs = true;
-      refSet.add(blk.block_idx);
-    } else if (inRefs) {
-      refSet.add(blk.block_idx);
-    }
-  }
-
-  const bodyBlocks = blocks.filter((b) => !refSet.has(b.block_idx) && b.words.length > 0);
+  const bodyBlocks = blocks.filter(
+    (b) =>
+      !refSet.has(b.block_idx) &&
+      b.kind !== "toc" &&
+      b.kind !== "tochead" &&
+      b.words.length > 0
+  );
   const analyzedBlockWords =
     bodyBlocks.reduce((acc, b) => acc + b.words.length, 0) ||
     blocks.reduce((acc, b) => acc + b.words.length, 0);
@@ -1215,6 +1570,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
   const srcIndexMap = new Map(rankedKeys.map((k, idx) => [k, idx + 1]));
 
   const simByBlock = new Map<number, Map<number, number>>();
+  const pdfSimSpans: PdfSimilaritySpan[] = [];
   const countedWords = new Set<string>();
   const groupWordCounts = new Map<string, number>();
   const groupSpanCounts = new Map<string, number>();
@@ -1234,6 +1590,13 @@ export async function runBrowserOpenSourceAndAiScan(params: {
       if (!m.has(w)) m.set(w, sIdx);
       countedWords.add(`${hit.blockIdx}:${w}`);
     }
+    pdfSimSpans.push({
+      blockIdx: hit.blockIdx,
+      wordStart: hit.w0,
+      wordEnd: hit.w1,
+      sourceIdx: sIdx,
+      groupKey: gKey,
+    });
   }
 
   const matchedWords = countedWords.size;
@@ -1306,31 +1669,67 @@ export async function runBrowserOpenSourceAndAiScan(params: {
   });
 
   // AI stylometric analysis (SKIPPED completely when Vietnamese file after login)
+  // NEVER scores TOC entries, TOC headings, or standalone section headings (prevents false TOC highlights!)
   const aiByBlock = new Map<number, Map<number, "ai_only" | "ai_revised">>();
+  const pdfAiSpans: PdfAiSpan[] = [];
   let aiQualifyingWords = 0;
   let aiOnlyWords = 0;
   let aiRevWords = 0;
   let flaggedSpans = 0;
 
   if (!aiBlockedForVietnameseFile) {
-    // Coalesce consecutive short blocks (e.g., ChatGPT bullet lists or short paragraphs <18 words)
-    // so they are properly evaluated instead of skipped and reporting 0% AI!
+    // Evaluate ONLY body prose paragraphs (kind === "p") and narrative table cells (kind === "tbl")
     const evalGroups: InternalBlock[][] = [];
     let pendingShort: InternalBlock[] = [];
     let pendingWords = 0;
 
     const flushPending = () => {
       if (pendingShort.length === 0) return;
-      if (pendingWords >= 15 || evalGroups.length === 0) {
+      if (pendingWords >= 15) {
         evalGroups.push(pendingShort);
-      } else {
-        evalGroups[evalGroups.length - 1].push(...pendingShort);
       }
       pendingShort = [];
       pendingWords = 0;
     };
 
     for (const blk of bodyBlocks) {
+      if (blk.kind === "h" || blk.kind === "toc" || blk.kind === "tochead") {
+        flushPending();
+        continue;
+      }
+      if (blk.kind === "tbl") {
+        flushPending();
+        // Evaluate narrative table cells (>=12 words with sentence punctuation) matching ai_detector.py
+        const ranges = blk.tableCellWordRanges || [];
+        for (const row of ranges) {
+          for (const [cWs, cWe] of row) {
+            if (cWe - cWs < 12) continue;
+            const cellWords = blk.words.slice(cWs, cWe);
+            if (!cellWords.some((w) => /[.!?]["”')\]]?$/.test(w))) continue;
+            aiQualifyingWords += cellWords.length;
+            const cProb = scoreParagraphAi(cellWords.join(" "));
+            if (cProb >= 0.45) {
+              const lbl: "ai_only" | "ai_revised" = cProb >= 0.6 ? "ai_only" : "ai_revised";
+              let map = aiByBlock.get(blk.block_idx);
+              if (!map) {
+                map = new Map<number, "ai_only" | "ai_revised">();
+                aiByBlock.set(blk.block_idx, map);
+              }
+              for (let k = cWs; k < cWe; k += 1) map.set(k, lbl);
+              flaggedSpans += 1;
+              if (lbl === "ai_only") aiOnlyWords += cellWords.length;
+              else aiRevWords += cellWords.length;
+              pdfAiSpans.push({
+                blockIdx: blk.block_idx,
+                wordStart: cWs,
+                wordEnd: cWe,
+                label: lbl,
+              });
+            }
+          }
+        }
+        continue;
+      }
       if (blk.words.length >= 18) {
         flushPending();
         evalGroups.push([blk]);
@@ -1361,6 +1760,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
 
         if (sentRanges.length >= 4) {
           const covered = new Set<number>();
+          const rawWinSpans: Array<{ ws: number; we: number; lbl: "ai_only" | "ai_revised" }> = [];
           for (let si = 0; si <= sentRanges.length - 2; si += 1) {
             const ws = sentRanges[si].ws;
             const we = sentRanges[si + 1].we;
@@ -1368,19 +1768,43 @@ export async function runBrowserOpenSourceAndAiScan(params: {
             const eff = 0.7 * wProb + 0.3 * paraProb;
             if (eff >= 0.45) {
               const lbl: "ai_only" | "ai_revised" = eff >= 0.6 ? "ai_only" : "ai_revised";
-              let newlyAdded = 0;
-              for (let k = ws; k < we; k += 1) {
-                if (!covered.has(k)) {
-                  covered.add(k);
-                  map.set(k, lbl);
-                  newlyAdded += 1;
-                }
+              if (
+                rawWinSpans.length > 0 &&
+                rawWinSpans[rawWinSpans.length - 1].lbl === lbl &&
+                ws <= rawWinSpans[rawWinSpans.length - 1].we
+              ) {
+                rawWinSpans[rawWinSpans.length - 1].we = Math.max(
+                  rawWinSpans[rawWinSpans.length - 1].we,
+                  we
+                );
+              } else {
+                rawWinSpans.push({ ws, we, lbl });
               }
-              if (newlyAdded > 0) {
-                flaggedSpans += 1;
-                if (lbl === "ai_only") aiOnlyWords += newlyAdded;
-                else aiRevWords += newlyAdded;
+            }
+          }
+          for (const sp of rawWinSpans) {
+            let firstUncovered = -1;
+            let lastUncovered = -1;
+            let newlyAdded = 0;
+            for (let k = sp.ws; k < sp.we; k += 1) {
+              if (!covered.has(k)) {
+                if (firstUncovered === -1) firstUncovered = k;
+                lastUncovered = k;
+                covered.add(k);
+                map.set(k, sp.lbl);
+                newlyAdded += 1;
               }
+            }
+            if (newlyAdded > 0 && firstUncovered !== -1) {
+              flaggedSpans += 1;
+              if (sp.lbl === "ai_only") aiOnlyWords += newlyAdded;
+              else aiRevWords += newlyAdded;
+              pdfAiSpans.push({
+                blockIdx: blk.block_idx,
+                wordStart: firstUncovered,
+                wordEnd: lastUncovered + 1,
+                label: sp.lbl,
+              });
             }
           }
         } else if (paraProb >= 0.45) {
@@ -1389,6 +1813,12 @@ export async function runBrowserOpenSourceAndAiScan(params: {
           flaggedSpans += 1;
           if (lbl === "ai_only") aiOnlyWords += blk.words.length;
           else aiRevWords += blk.words.length;
+          pdfAiSpans.push({
+            blockIdx: blk.block_idx,
+            wordStart: 0,
+            wordEnd: blk.words.length,
+            label: lbl,
+          });
         }
       } else {
         // Multi-block short lines / bullet-list group
@@ -1406,6 +1836,12 @@ export async function runBrowserOpenSourceAndAiScan(params: {
             for (let k = 0; k < blk.words.length; k += 1) map.set(k, lbl);
             if (lbl === "ai_only") aiOnlyWords += blk.words.length;
             else aiRevWords += blk.words.length;
+            pdfAiSpans.push({
+              blockIdx: blk.block_idx,
+              wordStart: 0,
+              wordEnd: blk.words.length,
+              label: lbl,
+            });
           }
         }
       }
@@ -1518,65 +1954,20 @@ export async function runBrowserOpenSourceAndAiScan(params: {
     aiPdfViewUrl: null,
     aiPdfDownloadUrl: null,
     remainingFreeFullChecks: params.remainingFreeFullChecks ?? 0,
+    fileSizeBytes: params.fileSizeBytes ?? new TextEncoder().encode(fullText).byteLength,
+    aiQualifyingWords,
+    aiLowScoreMasked: false,
+    pdfBlocks: blocks,
+    pdfSimSpans,
+    pdfAiSpans,
   };
 }
 
 // ============================================================================
-// BROWSER-SIDE UNICODE PDF REPORT GENERATOR (0 MS VERCEL CPU)
+// BROWSER-SIDE FAITHFUL turnitin-report-gen PDF REPORT GENERATOR (0 MS VERCEL CPU)
+// Keeps 100% of turnitin-report-gen's exact Cover Page, Overview, Top Sources,
+// Submission Body, Multiply highlights, 3-column margin pills & PDF metadata.
 // ============================================================================
-
-let browserFontRegularCache: Uint8Array | null = null;
-let browserFontBoldCache: Uint8Array | null = null;
-
-async function loadBrowserStaticFonts(): Promise<{
-  regular: Uint8Array;
-  bold: Uint8Array;
-}> {
-  if (!browserFontRegularCache || !browserFontBoldCache) {
-    const [regRes, boldRes] = await Promise.all([
-      fetch("/fonts/report/LexendDeca-Regular.ttf"),
-      fetch("/fonts/report/LexendDeca-Bold.ttf"),
-    ]);
-    if (!regRes.ok || !boldRes.ok) {
-      throw new Error("Không thể tải bộ font Unicode xuất báo cáo PDF.");
-    }
-    browserFontRegularCache = new Uint8Array(await regRes.arrayBuffer());
-    browserFontBoldCache = new Uint8Array(await boldRes.arrayBuffer());
-  }
-  return { regular: browserFontRegularCache, bold: browserFontBoldCache };
-}
-
-function sanitizePdfLine(raw: string): string {
-  return raw.replace(/[\r\t\u0000-\u0008\u000B-\u001F\u007F]/g, " ");
-}
-
-function wrapLines(
-  text: string,
-  font: { widthOfTextAtSize: (t: string, s: number) => number },
-  size: number,
-  maxWidth: number
-): string[] {
-  const lines: string[] = [];
-  for (const para of sanitizePdfLine(text).split("\n")) {
-    const words = para.split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      lines.push("");
-      continue;
-    }
-    let cur = "";
-    for (const w of words) {
-      const cand = cur ? `${cur} ${w}` : w;
-      if (font.widthOfTextAtSize(cand, size) <= maxWidth) {
-        cur = cand;
-      } else {
-        if (cur) lines.push(cur);
-        cur = w;
-      }
-    }
-    if (cur) lines.push(cur);
-  }
-  return lines;
-}
 
 export async function generateBrowserTurnitinSimPdfBlob(params: {
   type: "similarity" | "ai";
@@ -1588,257 +1979,58 @@ export async function generateBrowserTurnitinSimPdfBlob(params: {
     throw new Error(VIETNAMESE_FILE_AI_BLOCKED_MESSAGE);
   }
 
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.registerFontkit(fontkit);
-  const { regular, bold } = await loadBrowserStaticFonts();
-  const fontReg = await pdfDoc.embedFont(regular, { subset: true });
-  const fontBold = await pdfDoc.embedFont(bold, { subset: true });
-
-  const pageW = 595.28;
-  const pageH = 841.89;
-  const margin = 44;
-  const contentW = pageW - margin * 2;
-
-  const isSim = type === "similarity";
-  const accentColor = isSim ? rgb(0.141, 0.278, 0.898) : rgb(0.486, 0.227, 0.929);
-  const inkColor = rgb(0.024, 0.086, 0.176);
-  const slateColor = rgb(0.36, 0.41, 0.52);
-  const borderColor = rgb(0.86, 0.9, 0.98);
-  const softBg = rgb(0.965, 0.976, 1.0);
-
-  let page = pdfDoc.addPage([pageW, pageH]);
-  let y = pageH - margin;
-
-  const ensureSpace = (needed: number) => {
-    if (y - needed < margin + 28) {
-      page = pdfDoc.addPage([pageW, pageH]);
-      y = pageH - margin;
-    }
-  };
-
-  page.drawRectangle({
-    x: 0,
-    y: pageH - 86,
-    width: pageW,
-    height: 86,
-    color: rgb(0.024, 0.086, 0.176),
-  });
-  page.drawText("ASSIGNMART · BÁO CÁO PHÂN TÍCH GIẢ LẬP TURNITIN", {
-    x: margin,
-    y: pageH - 36,
-    size: 10,
-    font: fontBold,
-    color: rgb(0.65, 0.78, 1),
-  });
-  page.drawText(
-    isSim
-      ? "BÁO CÁO ĐỐI CHIẾU TRÙNG LẶP NGUỒN MỞ (SIMILARITY REPORT)"
-      : "BÁO CÁO ĐÁNH GIÁ VĂN PHONG AI (AI WRITING REPORT)",
-    {
-      x: margin,
-      y: pageH - 60,
-      size: 14.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    }
-  );
-  y = pageH - 108;
-
-  page.drawRectangle({
-    x: margin,
-    y: y - 34,
-    width: contentW,
-    height: 36,
-    color: rgb(1, 0.975, 0.91),
-    borderColor: rgb(0.95, 0.78, 0.35),
-    borderWidth: 0.8,
-  });
-  page.drawText(
-    "LƯU Ý MINH BẠCH: Đây là công cụ giả lập Turnitin & đánh giá AI phục vụ tự rà soát học thuật,",
-    { x: margin + 10, y: y - 14, size: 8.5, font: fontBold, color: rgb(0.55, 0.32, 0.02) }
-  );
-  page.drawText(
-    "không phải kết quả chính thức của Turnitin hay bất kỳ đơn vị khảo thí bên thứ ba nào.",
-    { x: margin + 10, y: y - 27, size: 8.5, font: fontReg, color: rgb(0.55, 0.32, 0.02) }
-  );
-  y -= 50;
-
-  page.drawRectangle({
-    x: margin,
-    y: y - 106,
-    width: contentW,
-    height: 106,
-    color: softBg,
-    borderColor,
-    borderWidth: 1,
-  });
-
-  const aiPct = result.aiDetection.detectedPct ?? 0;
-  const primaryScore = isSim ? result.overallSimilarityPct : aiPct;
-  page.drawText(`${primaryScore}%`, {
-    x: margin + 18,
-    y: y - 52,
-    size: 36,
-    font: fontBold,
-    color: accentColor,
-  });
-  page.drawText(
-    isSim ? "Tỷ lệ trùng lặp tổng thể" : "Xác suất văn phong AI",
-    { x: margin + 18, y: y - 72, size: 9.5, font: fontBold, color: inkColor }
-  );
-  page.drawText(
-    isSim
-      ? `${result.matchedWords} / ${result.totalWords} từ khớp nguồn mở`
-      : `Thuần AI: ${result.aiDetection.aiOnlyPct}% · AI biên tập: ${result.aiDetection.aiRevisedPct}% · Người viết: ${Math.max(0, 100 - aiPct)}%`,
-    { x: margin + 18, y: y - 89, size: 8.2, font: fontReg, color: slateColor }
-  );
-
-  const metaX = margin + 235;
-  const metaRows = [
-    `Mã bản quét: ${result.submissionId}`,
-    `Tệp: ${sanitizePdfLine(result.originalFilename).slice(0, 42)}`,
-    `Tác giả: ${sanitizePdfLine(author).slice(0, 42)}`,
-    `Thời gian: ${result.submissionDate}`,
-    `Tổng số từ: ${result.totalWords.toLocaleString("vi-VN")} từ`,
-  ];
-  metaRows.forEach((line, idx) => {
-    page.drawText(line, {
-      x: metaX,
-      y: y - 22 - idx * 17,
-      size: 8.5,
-      font: idx === 0 ? fontBold : fontReg,
-      color: idx === 0 ? inkColor : slateColor,
-    });
-  });
-  y -= 124;
-
-  if (isSim) {
-    page.drawText("NGUỒN MỞ ĐỐI CHIẾU TRÙNG KHỚP HÀNG ĐẦU", {
-      x: margin,
-      y,
-      size: 10.5,
-      font: fontBold,
-      color: inkColor,
-    });
-    y -= 16;
-
-    if (result.topSources.length === 0) {
-      page.drawText("Không phát hiện nguồn mở trùng lặp đáng kể trong phạm vi đối chiếu.", {
-        x: margin,
-        y,
-        size: 9,
-        font: fontReg,
-        color: rgb(0.02, 0.55, 0.38),
-      });
-      y -= 20;
-    } else {
-      for (const [idx, src] of result.topSources.slice(0, 12).entries()) {
-        ensureSpace(28);
-        page.drawText(
-          sanitizePdfLine(`#${idx + 1}. ${src.name} (${src.category})`).slice(0, 82),
-          { x: margin, y, size: 8.8, font: fontBold, color: inkColor }
+  const blocks =
+    result.pdfBlocks && result.pdfBlocks.length > 0
+      ? result.pdfBlocks
+      : parsePlainTextToRichBlocks(
+          result.annotatedSegments.map((s) => s.text).join("")
         );
-        page.drawText(`${Math.round(src.pct)}%`, {
-          x: pageW - margin - 28,
-          y,
-          size: 9,
-          font: fontBold,
-          color: accentColor,
-        });
-        y -= 12;
-        if (src.url) {
-          page.drawText(sanitizePdfLine(src.url).slice(0, 92), {
-            x: margin + 10,
-            y,
-            size: 7.5,
-            font: fontReg,
-            color: slateColor,
-          });
-          y -= 13;
-        } else {
-          y -= 4;
-        }
-      }
-    }
-  } else {
-    page.drawText("PHÂN RÃ ĐÁNH GIÁ VĂN PHONG AI THEO PHÂN KHÚC", {
-      x: margin,
-      y,
-      size: 10.5,
-      font: fontBold,
-      color: inkColor,
-    });
-    y -= 18;
-    const aiRows = [
-      `• Văn phong thuần AI tạo sinh (AI-only): ${result.aiDetection.aiOnlyPct}%`,
-      `• Văn phong AI biên tập / viết lại (AI-revised): ${result.aiDetection.aiRevisedPct}%`,
-      `• Văn phong tự nhiên của người viết (Human): ${Math.max(0, 100 - aiPct)}%`,
-      `• Tổng số đoạn câu nghi vấn AI: ${result.aiDetection.flaggedSpans} đoạn`,
-    ];
-    for (const r of aiRows) {
-      page.drawText(r, { x: margin + 6, y, size: 9, font: fontReg, color: inkColor });
-      y -= 16;
-    }
-  }
 
-  y -= 10;
-  ensureSpace(40);
-  page.drawLine({
-    start: { x: margin, y: y + 6 },
-    end: { x: pageW - margin, y: y + 6 },
-    thickness: 0.8,
-    color: borderColor,
-  });
-  page.drawText("NỘI DUNG VĂN BẢN ĐÃ ĐỐI CHIẾU & ĐÁNH DẤU", {
-    x: margin,
-    y: y - 10,
-    size: 10.5,
-    font: fontBold,
-    color: inkColor,
-  });
-  y -= 28;
-
-  for (const seg of result.annotatedSegments) {
-    const trimmed = sanitizePdfLine(seg.text);
-    if (!trimmed) continue;
-    const isHighlighted = isSim
-      ? seg.highlight === "similarity" || seg.highlight === "both"
-      : seg.highlight === "ai_only" || seg.highlight === "ai_revised" || seg.highlight === "both";
-    const bgFill = isSim
-      ? rgb(0.996, 0.88, 0.91)
-      : seg.highlight === "ai_revised"
-        ? rgb(0.996, 0.95, 0.8)
-        : rgb(0.93, 0.91, 0.996);
-
-    for (const line of wrapLines(trimmed, fontReg, 9.2, contentW - 8)) {
-      if (line === "") {
-        y -= 7;
-        continue;
-      }
-      ensureSpace(15);
-      if (isHighlighted) {
-        page.drawRectangle({
-          x: margin - 2,
-          y: y - 3,
-          width: Math.min(contentW, fontReg.widthOfTextAtSize(line, 9.2) + 6),
-          height: 12.5,
-          color: bgFill,
-        });
-      }
-      page.drawText(line, { x: margin, y, size: 9.2, font: fontReg, color: inkColor });
-      y -= 14;
-    }
-  }
-
-  const pages = pdfDoc.getPages();
-  pages.forEach((p, i) => {
-    p.drawText(
-      `AssignMart Simulated Report (${result.submissionId}) · Trang ${i + 1}/${pages.length}`,
-      { x: margin, y: 22, size: 7.5, font: fontReg, color: slateColor }
-    );
+  const pdfBytes = await buildTurnitinExactPdfBytes({
+    type,
+    fileName: result.originalFilename,
+    fileSizeBytes: result.fileSizeBytes ?? Math.max(1024, result.totalWords * 7),
+    authorTitle: author || "Student Submission",
+    submissionId: result.submissionId,
+    submissionDate: result.submissionDate,
+    downloadDate: result.downloadDate,
+    tags: ["Essay", "Academic Writing", "English"],
+    blocks,
+    overallSimilarityPct: result.overallSimilarityPct,
+    sources: result.topSources.map((s, idx) => ({
+      index: s.id ?? idx + 1,
+      name: s.name,
+      category:
+        s.category === "Publication"
+          ? "Publication"
+          : s.category === "Submitted works"
+            ? "Submitted works"
+            : "Internet",
+      pct: s.pct,
+      matchedWords: s.matched_words,
+      url: s.url,
+    })),
+    categories: result.categories,
+    matchGroups: result.matchGroups.map((g) => ({
+      code: g.code ?? "not_cited_or_quoted",
+      count: g.count ?? 0,
+      pct: g.pct,
+    })),
+    integrityFlags: result.integrityFlags.map((f) => ({
+      flag_type: f.flag_type,
+      count: f.count,
+      description: f.description,
+      suspect_chars: f.suspect_chars,
+      page_count: f.page_count,
+    })),
+    similaritySpans: result.pdfSimSpans ?? [],
+    aiDetectedPct: result.aiDetection.detectedPct,
+    aiQualifyingWords: result.aiQualifyingWords ?? result.analyzedWords,
+    aiBelowThreshold: result.aiDetection.belowThreshold,
+    aiLowScoreMasked: result.aiLowScoreMasked ?? false,
+    aiSpans: result.pdfAiSpans ?? [],
   });
 
-  const pdfBytes = await pdfDoc.save();
   const safeCopy = new Uint8Array(pdfBytes.byteLength);
   safeCopy.set(pdfBytes);
   return new Blob([safeCopy], { type: "application/pdf" });

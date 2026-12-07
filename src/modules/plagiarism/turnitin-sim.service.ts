@@ -11,6 +11,11 @@ import {
   isVietnameseDocumentText,
   VIETNAMESE_FILE_AI_BLOCKED_MESSAGE,
 } from "./language-utils";
+import type {
+  PdfAiSpan,
+  PdfSimilaritySpan,
+  RichDocBlock,
+} from "./turnitin-pdf-builder";
 
 export { isVietnameseDocumentText, VIETNAMESE_FILE_AI_BLOCKED_MESSAGE };
 
@@ -185,6 +190,13 @@ export interface PlagiarismCheckPublicDto {
   aiPdfViewUrl: string | null;
   aiPdfDownloadUrl: string | null;
   remainingFreeFullChecks: number;
+  /** Structured blocks & spans for faithful turnitin-report-gen PDF rendering */
+  fileSizeBytes?: number;
+  aiQualifyingWords?: number;
+  aiLowScoreMasked?: boolean;
+  pdfBlocks?: RichDocBlock[];
+  pdfSimSpans?: PdfSimilaritySpan[];
+  pdfAiSpans?: PdfAiSpan[];
 }
 
 function quotaSettingKey(userId: string): string {

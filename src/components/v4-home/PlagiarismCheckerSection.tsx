@@ -27,6 +27,7 @@ import {
   generateBrowserTurnitinSimPdfBlob,
   runBrowserOpenSourceAndAiScan,
 } from "@/modules/plagiarism/browser-plagiarism-engine";
+import type { RichDocBlock } from "@/modules/plagiarism/turnitin-pdf-builder";
 import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
 import type { PlagiarismCheckPublicDto } from "@/modules/plagiarism/turnitin-sim.service";
 
@@ -76,6 +77,8 @@ interface ExtractedPickedFile {
   text: string;
   wordCount: number;
   isVietnamese: boolean;
+  richBlocks?: RichDocBlock[];
+  fileSizeBytes?: number;
 }
 
 const SESSION_STORAGE_KEY = "am_pending_plagiarism_text";
@@ -443,6 +446,8 @@ export function PlagiarismCheckerSection({
         text: info.text,
         wordCount: info.wordCount,
         isVietnamese: info.isVietnamese,
+        richBlocks: info.richBlocks,
+        fileSizeBytes: info.fileSizeBytes ?? file.size,
       });
       setIsEditing(true);
     } catch (err) {
@@ -669,6 +674,8 @@ export function PlagiarismCheckerSection({
             submissionIdOverride,
             submissionDateOverride,
             remainingFreeFullChecks: remainingAfter,
+            richBlocks: pickedFileInfo.richBlocks,
+            fileSizeBytes: pickedFileInfo.fileSizeBytes ?? pickedFileInfo.file.size,
           });
 
           if (runAsFull) {

@@ -1,8 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb } from "pdf-lib";
+import {
+  buildTurnitinExactPdfBytes,
+  type PdfAiSpan,
+  type PdfAssetLoader,
+  type PdfSimilaritySpan,
+  type RichDocBlock,
+} from "./turnitin-pdf-builder";
 import type {
   AnnotatedTextSegment,
   MicroserviceCategory,
@@ -972,6 +977,10 @@ function detectHomoglyphFlags(plainText: string): MicroserviceIntegrityFlag[] {
   return flags;
 }
 
+const REF_EXACT_HEADING_RE =
+  /^(?:\d+(?:\.\d+)*\.?\s+)?(references|bibliography|works cited|tài liệu tham khảo|danh mục tài liệu tham khảo)\s*:?$/i;
+const TOC_HEAD_RE = /^(table of contents|contents|mục lục|danh mục nội dung)\s*:?$/i;
+
 export async function runCloudOpenSourceAndAiAnalysis(
   plainText: string,
   opts?: { minMatchWords?: number }
@@ -983,17 +992,44 @@ export async function runCloudOpenSourceAndAiAnalysis(
     .map((p) => p.trim())
     .filter(Boolean);
 
-  const blocks: InternalBlock[] = rawParagraphs.map((text, idx) => ({
-    block_idx: idx,
-    kind: text.split(/\s+/).length <= 12 && !/[.!?]$/.test(text) ? "h" : "p",
-    text,
-    words: text.split(/\s+/).filter(Boolean),
-  }));
+  const blocks: Array<InternalBlock & { isToc?: boolean }> = [];
+  let inToc = false;
+  for (const text of rawParagraphs) {
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    if (TOC_HEAD_RE.test(text)) {
+      inToc = true;
+      blocks.push({ block_idx: blocks.length, kind: "h", text, words, isToc: true });
+    } else if (inToc && words.length <= 18 && /\s\d+$/.test(text)) {
+      blocks.push({ block_idx: blocks.length, kind: "h", text, words, isToc: true });
+    } else {
+      inToc = false;
+      const isBullet = /^[-•*]\s+/.test(text);
+      const isHeading =
+        !isBullet &&
+        words.length <= 12 &&
+        !/[.!?]$/.test(text) &&
+        (/^#{1,4}\s+/.test(text) ||
+          /^(?:\d+(?:\.\d+)*\.?\s+[A-ZÀ-Ỹ]|table\s+\d+\b|figure\s+\d+\b)/i.test(text) ||
+          REF_EXACT_HEADING_RE.test(text));
+      blocks.push({
+        block_idx: blocks.length,
+        kind: isHeading ? "h" : "p",
+        text,
+        words,
+      });
+    }
+  }
 
   const refSet = new Set<number>();
   let inRefs = false;
   for (const blk of blocks) {
-    if (REF_HEADING_RE.test(blk.text.replace(/:$/, "").trim()) && blk.words.length <= 6) {
+    if (blk.isToc) continue;
+    const clean = blk.text.trim();
+    if (blk.kind === "h") {
+      inRefs = REF_EXACT_HEADING_RE.test(clean);
+      if (inRefs) refSet.add(blk.block_idx);
+    } else if (blk.words.length <= 5 && REF_EXACT_HEADING_RE.test(clean)) {
       inRefs = true;
       refSet.add(blk.block_idx);
     } else if (inRefs) {
@@ -1001,7 +1037,9 @@ export async function runCloudOpenSourceAndAiAnalysis(
     }
   }
 
-  const bodyBlocks = blocks.filter((b) => !refSet.has(b.block_idx) && b.words.length > 0);
+  const bodyBlocks = blocks.filter(
+    (b) => !refSet.has(b.block_idx) && !b.isToc && b.words.length > 0
+  );
   const totalWords =
     bodyBlocks.reduce((acc, b) => acc + b.words.length, 0) ||
     blocks.reduce((acc, b) => acc + b.words.length, 0);
@@ -1247,6 +1285,10 @@ export async function runCloudOpenSourceAndAiAnalysis(
   };
 
   for (const blk of bodyBlocks) {
+    if (blk.kind === "h") {
+      flushPending();
+      continue;
+    }
     if (blk.words.length >= 18) {
       flushPending();
       evalGroups.push([blk]);
@@ -1378,50 +1420,100 @@ export async function runCloudOpenSourceAndAiAnalysis(
   };
 }
 
-let cachedFontRegular: Uint8Array | null = null;
-let cachedFontBold: Uint8Array | null = null;
+const nodeFontCache = new Map<string, Uint8Array>();
+const nodePngCache = new Map<string, Uint8Array | null>();
 
-function loadUnicodeReportFonts(): { regular: Uint8Array; bold: Uint8Array } {
-  if (!cachedFontRegular || !cachedFontBold) {
+const NODE_PDF_ASSET_LOADER: PdfAssetLoader = {
+  async loadFont(fileName: string): Promise<Uint8Array> {
+    const cached = nodeFontCache.get(fileName);
+    if (cached) return cached;
     const dir = path.join(process.cwd(), "src", "modules", "plagiarism", "fonts");
-    cachedFontRegular = fs.readFileSync(path.join(dir, "LexendDeca-Regular.ttf"));
-    cachedFontBold = fs.readFileSync(path.join(dir, "LexendDeca-Bold.ttf"));
-  }
-  return { regular: cachedFontRegular, bold: cachedFontBold };
-}
-
-function sanitizePdfText(raw: string): string {
-  // Replace control chars & unsupported symbols with spaces while preserving full Vietnamese Unicode
-  return raw.replace(/[\r\t\u0000-\u0008\u000B-\u001F\u007F]/g, " ");
-}
-
-function wrapTextToWidth(
-  text: string,
-  font: { widthOfTextAtSize: (t: string, s: number) => number },
-  fontSize: number,
-  maxWidth: number
-): string[] {
-  const lines: string[] = [];
-  const paragraphs = sanitizePdfText(text).split("\n");
-  for (const para of paragraphs) {
-    const words = para.split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      lines.push("");
-      continue;
-    }
-    let current = "";
-    for (const w of words) {
-      const candidate = current ? `${current} ${w}` : w;
-      if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-        current = candidate;
-      } else {
-        if (current) lines.push(current);
-        current = w;
+    const bytes = new Uint8Array(fs.readFileSync(path.join(dir, fileName)));
+    nodeFontCache.set(fileName, bytes);
+    return bytes;
+  },
+  async loadPng(fileName: string): Promise<Uint8Array | null> {
+    if (nodePngCache.has(fileName)) return nodePngCache.get(fileName) ?? null;
+    try {
+      const dir = path.join(process.cwd(), "src", "modules", "plagiarism", "assets");
+      const full = path.join(dir, fileName);
+      if (!fs.existsSync(full)) {
+        nodePngCache.set(fileName, null);
+        return null;
       }
+      const bytes = new Uint8Array(fs.readFileSync(full));
+      nodePngCache.set(fileName, bytes);
+      return bytes;
+    } catch {
+      nodePngCache.set(fileName, null);
+      return null;
     }
-    if (current) lines.push(current);
+  },
+};
+
+function rebuildBlocksAndSpansFromSegments(segments: AnnotatedTextSegment[]): {
+  blocks: RichDocBlock[];
+  simSpans: PdfSimilaritySpan[];
+  aiSpans: PdfAiSpan[];
+} {
+  const blocks: RichDocBlock[] = [];
+  const simSpans: PdfSimilaritySpan[] = [];
+  const aiSpans: PdfAiSpan[] = [];
+
+  let curWords: string[] = [];
+  let curSim: Array<{ ws: number; we: number; sourceIdx: number }> = [];
+  let curAi: Array<{ ws: number; we: number; label: "ai_only" | "ai_revised" }> = [];
+
+  const flushBlock = () => {
+    if (curWords.length === 0) return;
+    const text = curWords.join(" ");
+    const bIdx = blocks.length;
+    const isHeading = curWords.length <= 12 && !/[.!?]$/.test(text) && !/^[-•*]\s/.test(text);
+    blocks.push({
+      block_idx: bIdx,
+      kind: isHeading ? "h" : "p",
+      text,
+      words: [...curWords],
+      isBold: isHeading,
+    });
+    for (const s of curSim) {
+      simSpans.push({ blockIdx: bIdx, wordStart: s.ws, wordEnd: s.we, sourceIdx: s.sourceIdx });
+    }
+    for (const a of curAi) {
+      aiSpans.push({ blockIdx: bIdx, wordStart: a.ws, wordEnd: a.we, label: a.label });
+    }
+    curWords = [];
+    curSim = [];
+    curAi = [];
+  };
+
+  for (const seg of segments) {
+    const parts = seg.text.split(/\n+/);
+    parts.forEach((part, pIdx) => {
+      if (pIdx > 0) flushBlock();
+      const ws = curWords.length;
+      const words = part.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) return;
+      curWords.push(...words);
+      const we = curWords.length;
+      if (seg.highlight === "similarity" || seg.highlight === "both") {
+        curSim.push({ ws, we, sourceIdx: seg.sourceIdx ?? 1 });
+      }
+      if (
+        seg.highlight === "ai_only" ||
+        seg.highlight === "ai_revised" ||
+        seg.highlight === "both"
+      ) {
+        curAi.push({
+          ws,
+          we,
+          label: seg.highlight === "ai_revised" ? "ai_revised" : "ai_only",
+        });
+      }
+    });
   }
-  return lines;
+  flushBlock();
+  return { blocks, simSpans, aiSpans };
 }
 
 export async function renderFallbackTurnitinSimPdf(params: {
@@ -1429,274 +1521,45 @@ export async function renderFallbackTurnitinSimPdf(params: {
   snapshot: CloudReportPdfSnapshot;
 }): Promise<Buffer> {
   const { type, snapshot } = params;
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.registerFontkit(fontkit);
-  const { regular: regBytes, bold: boldBytes } = loadUnicodeReportFonts();
-  const fontReg = await pdfDoc.embedFont(regBytes, { subset: true });
-  const fontBold = await pdfDoc.embedFont(boldBytes, { subset: true });
-
-  const pageW = 595.28;
-  const pageH = 841.89;
-  const margin = 44;
-  const contentW = pageW - margin * 2;
-
-  const isSim = type === "similarity";
-  const accentColor = isSim ? rgb(0.141, 0.278, 0.898) : rgb(0.486, 0.227, 0.929);
-  const inkColor = rgb(0.024, 0.086, 0.176);
-  const slateColor = rgb(0.36, 0.41, 0.52);
-  const borderColor = rgb(0.86, 0.9, 0.98);
-  const softBg = rgb(0.965, 0.976, 1.0);
-
-  let page = pdfDoc.addPage([pageW, pageH]);
-  let y = pageH - margin;
-
-  const ensureSpace = (needed: number) => {
-    if (y - needed < margin + 28) {
-      page = pdfDoc.addPage([pageW, pageH]);
-      y = pageH - margin;
-    }
-  };
-
-  // Top Sapphire Brand Header Band
-  page.drawRectangle({
-    x: 0,
-    y: pageH - 86,
-    width: pageW,
-    height: 86,
-    color: rgb(0.024, 0.086, 0.176),
-  });
-  page.drawText("ASSIGNMART · BÁO CÁO PHÂN TÍCH GIẢ LẬP TURNITIN", {
-    x: margin,
-    y: pageH - 36,
-    size: 10,
-    font: fontBold,
-    color: rgb(0.65, 0.78, 1),
-  });
-  page.drawText(
-    isSim
-      ? "BÁO CÁO ĐỐI CHIẾU TRÙNG LẶP NGUỒN MỞ (SIMILARITY REPORT)"
-      : "BÁO CÁO ĐÁNH GIÁ VĂN PHONG AI (AI WRITING REPORT)",
-    {
-      x: margin,
-      y: pageH - 60,
-      size: 14.5,
-      font: fontBold,
-      color: rgb(1, 1, 1),
-    }
-  );
-  y = pageH - 108;
-
-  // Transparent Disclaimer Banner
-  page.drawRectangle({
-    x: margin,
-    y: y - 34,
-    width: contentW,
-    height: 36,
-    color: rgb(1, 0.975, 0.91),
-    borderColor: rgb(0.95, 0.78, 0.35),
-    borderWidth: 0.8,
-  });
-  page.drawText(
-    "LƯU Ý MINH BẠCH: Đây là công cụ giả lập Turnitin & phân tích xác suất AI phục vụ tự rà soát học thuật,",
-    { x: margin + 10, y: y - 14, size: 8.5, font: fontBold, color: rgb(0.55, 0.32, 0.02) }
-  );
-  page.drawText(
-    "không phải kết quả chính thức của Turnitin hay bất kỳ đơn vị khảo thí bên thứ ba nào.",
-    { x: margin + 10, y: y - 27, size: 8.5, font: fontReg, color: rgb(0.55, 0.32, 0.02) }
-  );
-  y -= 50;
-
-  // Primary Metric & Metadata Card
-  page.drawRectangle({
-    x: margin,
-    y: y - 106,
-    width: contentW,
-    height: 106,
-    color: softBg,
-    borderColor,
-    borderWidth: 1,
-  });
-
-  const safeAiPct = snapshot.aiDetectedPct ?? 0;
-  const primaryScore = isSim ? snapshot.overallSimilarityPct : safeAiPct;
-  page.drawText(`${primaryScore}%`, {
-    x: margin + 18,
-    y: y - 52,
-    size: 36,
-    font: fontBold,
-    color: accentColor,
-  });
-  page.drawText(
-    isSim ? "Tỷ lệ trùng lặp tổng thể" : "Xác suất văn phong AI",
-    { x: margin + 18, y: y - 72, size: 9.5, font: fontBold, color: inkColor }
-  );
-  page.drawText(
-    isSim
-      ? `${snapshot.matchedWords} / ${snapshot.totalWords} từ khớp nguồn mở`
-      : `Thuần AI: ${snapshot.aiOnlyPct}% · AI biên tập: ${snapshot.aiRevisedPct}% · Người viết: ${Math.max(0, 100 - safeAiPct)}%`,
-    { x: margin + 18, y: y - 89, size: 8.2, font: fontReg, color: slateColor }
+  const { blocks, simSpans, aiSpans } = rebuildBlocksAndSpansFromSegments(
+    snapshot.annotatedSegments
   );
 
-  const metaX = margin + 235;
-  const metaRows = [
-    `Mã bản quét: ${snapshot.submissionId}`,
-    `Tác giả: ${sanitizePdfText(snapshot.author).slice(0, 44)}`,
-    `Thời gian: ${snapshot.submissionDate}`,
-    `Tổng số từ: ${snapshot.totalWords.toLocaleString("vi-VN")} từ`,
-    `Cổng nguồn mở: ${snapshot.queriedProviders.length} hệ thống trực tuyến`,
-  ];
-  metaRows.forEach((line, idx) => {
-    page.drawText(line, {
-      x: metaX,
-      y: y - 22 - idx * 17,
-      size: 8.5,
-      font: idx === 0 ? fontBold : fontReg,
-      color: idx === 0 ? inkColor : slateColor,
-    });
-  });
-  y -= 124;
-
-  // Section 2: Top Open Sources OR AI Classification Breakdown
-  if (isSim) {
-    page.drawText("NGUỒN MỞ ĐỐI CHIẾU TRÙNG KHỚP HÀNG ĐẦU", {
-      x: margin,
-      y,
-      size: 10.5,
-      font: fontBold,
-      color: inkColor,
-    });
-    y -= 16;
-
-    if (snapshot.topSources.length === 0) {
-      page.drawText("Không phát hiện nguồn mở trùng lặp đáng kể trong phạm vi đối chiếu.", {
-        x: margin,
-        y,
-        size: 9,
-        font: fontReg,
-        color: rgb(0.02, 0.55, 0.38),
-      });
-      y -= 20;
-    } else {
-      for (const [idx, src] of snapshot.topSources.slice(0, 12).entries()) {
-        ensureSpace(28);
-        const label = sanitizePdfText(`#${idx + 1}. ${src.name} (${src.category})`).slice(0, 82);
-        page.drawText(label, { x: margin, y, size: 8.8, font: fontBold, color: inkColor });
-        page.drawText(`${Math.round(src.pct)}%`, {
-          x: pageW - margin - 28,
-          y,
-          size: 9,
-          font: fontBold,
-          color: accentColor,
-        });
-        y -= 12;
-        if (src.url) {
-          page.drawText(sanitizePdfText(src.url).slice(0, 92), {
-            x: margin + 10,
-            y,
-            size: 7.5,
-            font: fontReg,
-            color: slateColor,
-          });
-          y -= 13;
-        } else {
-          y -= 4;
-        }
-      }
-    }
-  } else {
-    page.drawText("PHÂN RÃ ĐÁNH GIÁ VĂN PHONG AI THEO PHÂN KHÚC", {
-      x: margin,
-      y,
-      size: 10.5,
-      font: fontBold,
-      color: inkColor,
-    });
-    y -= 18;
-    const humanPct = Math.max(0, 100 - safeAiPct);
-    const aiRows = [
-      `• Văn phong thuần AI tạo sinh (AI-only): ${snapshot.aiOnlyPct}%`,
-      `• Văn phong AI biên tập / viết lại (AI-revised): ${snapshot.aiRevisedPct}%`,
-      `• Văn phong tự nhiên của người viết (Human): ${humanPct}%`,
-      `• Tổng số cụm câu bị gắn cờ nghi vấn AI: ${snapshot.flaggedSpans} đoạn`,
-    ];
-    for (const r of aiRows) {
-      page.drawText(r, { x: margin + 6, y, size: 9, font: fontReg, color: inkColor });
-      y -= 16;
-    }
-  }
-
-  y -= 10;
-  ensureSpace(40);
-  page.drawLine({
-    start: { x: margin, y: y + 6 },
-    end: { x: pageW - margin, y: y + 6 },
-    thickness: 0.8,
-    color: borderColor,
-  });
-  page.drawText("NỘI DUNG VĂN BẢN ĐÃ ĐỐI CHIẾU & ĐÁNH DẤU", {
-    x: margin,
-    y: y - 10,
-    size: 10.5,
-    font: fontBold,
-    color: inkColor,
-  });
-  y -= 28;
-
-  // Render annotated body text with highlight ribbons for flagged spans
-  for (const seg of snapshot.annotatedSegments) {
-    const trimmed = sanitizePdfText(seg.text);
-    if (!trimmed) continue;
-    const isHighlighted = isSim
-      ? seg.highlight === "similarity" || seg.highlight === "both"
-      : seg.highlight === "ai_only" || seg.highlight === "ai_revised" || seg.highlight === "both";
-    const bgFill = isSim
-      ? rgb(0.996, 0.88, 0.91)
-      : seg.highlight === "ai_revised"
-        ? rgb(0.996, 0.95, 0.8)
-        : rgb(0.93, 0.91, 0.996);
-
-    const wrapped = wrapTextToWidth(trimmed, fontReg, 9.2, contentW - 8);
-    for (const line of wrapped) {
-      if (line === "") {
-        y -= 7;
-        continue;
-      }
-      ensureSpace(15);
-      if (isHighlighted) {
-        page.drawRectangle({
-          x: margin - 2,
-          y: y - 3,
-          width: Math.min(contentW, fontReg.widthOfTextAtSize(line, 9.2) + 6),
-          height: 12.5,
-          color: bgFill,
-        });
-      }
-      page.drawText(line, {
-        x: margin,
-        y,
-        size: 9.2,
-        font: fontReg,
-        color: inkColor,
-      });
-      y -= 14;
-    }
-  }
-
-  // Page numbers footer
-  const pages = pdfDoc.getPages();
-  pages.forEach((p, i) => {
-    p.drawText(
-      `AssignMart Simulated Academic Report (${snapshot.submissionId}) · Trang ${i + 1}/${pages.length}`,
-      {
-        x: margin,
-        y: 22,
-        size: 7.5,
-        font: fontReg,
-        color: slateColor,
-      }
-    );
+  const bytes = await buildTurnitinExactPdfBytes({
+    type,
+    fileName: snapshot.originalFilename,
+    fileSizeBytes: Math.max(1024, snapshot.totalWords * 7),
+    authorTitle: snapshot.author || "Student Submission",
+    submissionId: snapshot.submissionId,
+    submissionDate: snapshot.submissionDate,
+    downloadDate: snapshot.downloadDate,
+    tags: ["Essay", "Academic Writing", "English"],
+    blocks,
+    overallSimilarityPct: snapshot.overallSimilarityPct,
+    sources: snapshot.topSources.map((s, idx) => ({
+      index: s.id ?? idx + 1,
+      name: s.name,
+      category:
+        s.category === "Publication"
+          ? "Publication"
+          : s.category === "Submitted works"
+            ? "Submitted works"
+            : "Internet",
+      pct: s.pct,
+      matchedWords: s.matched_words,
+      url: s.url,
+    })),
+    categories: snapshot.categories,
+    matchGroups: [],
+    integrityFlags: [],
+    similaritySpans: simSpans,
+    aiDetectedPct: snapshot.aiDetectedPct,
+    aiQualifyingWords: snapshot.totalWords,
+    aiBelowThreshold: false,
+    aiLowScoreMasked: false,
+    aiSpans,
+    assetLoader: NODE_PDF_ASSET_LOADER,
   });
 
-  const bytes = await pdfDoc.save();
   return Buffer.from(bytes);
 }
