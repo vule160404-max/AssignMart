@@ -17,8 +17,19 @@ import {
   ChatTemporarilyMutedError,
   ChatValidationError,
 } from "@/modules/chat/chat.service";
+import { PlagiarismServiceError } from "@/modules/plagiarism/turnitin-sim.service";
 
 export function apiErrorResponse(err: unknown) {
+  if (err instanceof PlagiarismServiceError) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: err.code,
+        error: err.message,
+      },
+      { status: err.statusCode }
+    );
+  }
   if (err instanceof ChatDlpBlockedError) {
     return NextResponse.json(
       {

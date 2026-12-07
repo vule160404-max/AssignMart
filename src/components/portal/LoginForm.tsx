@@ -27,6 +27,7 @@ function GoogleGIcon() {
 }
 
 export function LoginForm({
+  redirectTo,
   googleSetupNotice = false,
   googleError,
 }: {
@@ -35,6 +36,11 @@ export function LoginForm({
   googleSetupNotice?: boolean;
   googleError?: string;
 }) {
+  const googleAuthHref =
+    redirectTo && /^\/(?!\/|\\)/.test(redirectTo)
+      ? `/api/auth/google?redirect=${encodeURIComponent(redirectTo)}`
+      : "/api/auth/google";
+
   return (
     <div className="auth-layout">
       <div className="auth-card space-y-5">
@@ -54,7 +60,7 @@ export function LoginForm({
 
         <div className="space-y-3 pt-1">
           <a
-            href="/api/auth/google"
+            href={googleAuthHref}
             className="flex min-h-[50px] w-full items-center justify-center gap-3 rounded-xl border border-[#1D4ED8]/30 bg-white px-5 py-3 text-sm font-extrabold text-[#06162D] shadow-[0_3px_0_#DCE5FA] transition-all duration-150 hover:-translate-y-px hover:border-[#2447E5] hover:bg-[#F3F7FE] active:translate-y-px"
           >
             <GoogleGIcon />

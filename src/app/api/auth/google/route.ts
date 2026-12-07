@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 
 const GOOGLE_OAUTH_STATE_COOKIE = "am_google_oauth_state";
+const GOOGLE_OAUTH_NEXT_COOKIE = "am_google_oauth_next";
 
 function resolveAppOrigin(requestUrl: string): string {
   const configured = process.env.APP_BASE_URL?.trim();
@@ -34,13 +35,32 @@ export async function GET(request: Request) {
   authUrl.searchParams.set("prompt", "select_account");
 
   const res = NextResponse.redirect(authUrl.toString(), { status: 302 });
+  const isSecureCookie =
+    process.env.NODE_ENV === "production" && origin.startsWith("https://");
   res.cookies.set(GOOGLE_OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production" && origin.startsWith("https://"),
+    secure: isSecureCookie,
     path: "/",
     maxAge: 600,
   });
+
+  const requestedRedirect = new URL(request.url).searchParams.get("redirect")?.trim();
+  if (
+    requestedRedirect &&
+    requestedRedirect.length <= 240 &&
+    /^\/(?!\/|\\)/.test(requestedRedirect)
+  ) {
+    res.cookies.set(GOOGLE_OAUTH_NEXT_COOKIE, requestedRedirect, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isSecureCookie,
+      path: "/",
+      maxAge: 600,
+    });
+  } else {
+    res.cookies.delete(GOOGLE_OAUTH_NEXT_COOKIE);
+  }
 
   return res;
 }

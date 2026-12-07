@@ -7,6 +7,7 @@ import {
   setSessionCookie,
 } from "@/lib/auth";
 const GOOGLE_OAUTH_STATE_COOKIE = "am_google_oauth_state";
+const GOOGLE_OAUTH_NEXT_COOKIE = "am_google_oauth_next";
 
 function resolveAppOrigin(requestUrl: string): string {
   const configured = process.env.APP_BASE_URL?.trim();
@@ -32,7 +33,15 @@ export async function GET(request: Request) {
 
   const cookieStore = await cookies();
   const expectedState = cookieStore.get(GOOGLE_OAUTH_STATE_COOKIE)?.value;
+  const rawNextRedirect = cookieStore.get(GOOGLE_OAUTH_NEXT_COOKIE)?.value;
   cookieStore.delete(GOOGLE_OAUTH_STATE_COOKIE);
+  cookieStore.delete(GOOGLE_OAUTH_NEXT_COOKIE);
+  const safeNextRedirect =
+    rawNextRedirect &&
+    rawNextRedirect.length <= 240 &&
+    /^\/(?!\/|\\)/.test(rawNextRedirect)
+      ? rawNextRedirect
+      : null;
 
   const stateValid = (() => {
     if (!state || !expectedState) return false;
@@ -134,11 +143,13 @@ export async function GET(request: Request) {
 
     const dest = !isUserOnboardingComplete(user)
       ? "/onboarding"
-      : user.role === "ADMIN"
-        ? "/admin"
-        : user.mentorProfile?.verificationStatus === "VERIFIED"
-          ? "/mentor"
-          : "/client";
+      : safeNextRedirect
+        ? safeNextRedirect
+        : user.role === "ADMIN"
+          ? "/admin"
+          : user.mentorProfile?.verificationStatus === "VERIFIED"
+            ? "/mentor"
+            : "/client";
 
     return NextResponse.redirect(new URL(dest, origin), { status: 302 });
   } catch {

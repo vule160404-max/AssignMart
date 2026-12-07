@@ -23,18 +23,18 @@ export default async function LoginPage({
   }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
-  if (user) {
-    if (!isUserOnboardingComplete(user)) {
-      redirect("/onboarding");
-    }
-    redirect(user.role === "ADMIN" ? "/admin" : "/client");
-  }
-  const initialRole = resolveInitialRole(params["vai-tro"]);
   const safeParamRedirect =
     typeof params.redirect === "string" &&
     /^\/(?!\/|\\)/.test(params.redirect)
       ? params.redirect
       : undefined;
+  if (user) {
+    if (!isUserOnboardingComplete(user)) {
+      redirect("/onboarding");
+    }
+    redirect(safeParamRedirect || (user.role === "ADMIN" ? "/admin" : "/client"));
+  }
+  const initialRole = resolveInitialRole(params["vai-tro"]);
   const computedRedirect =
     safeParamRedirect ||
     (params["muc-gia"]

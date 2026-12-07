@@ -97,6 +97,19 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/plagiarism/reports/:reportId",
+        headers: [
+          {
+            key: "X-Frame-Options",
+            value: "SAMEORIGIN",
+          },
+          {
+            key: "Content-Security-Policy",
+            value: PREVIEW_FILE_CSP,
+          },
+        ],
+      },
     ];
   },
 };
