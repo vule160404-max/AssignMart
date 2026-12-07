@@ -30,7 +30,11 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   serverExternalPackages: ["sharp", "bcryptjs", "@prisma/client"],
   outputFileTracingIncludes: {
-    "/**": ["./prisma/vercel-seed.db"],
+    "/**": [
+      "./prisma/vercel-seed.db",
+      "./src/modules/plagiarism/fonts/LexendDeca-Regular.ttf",
+      "./src/modules/plagiarism/fonts/LexendDeca-Bold.ttf",
+    ],
   },
   eslint: {
     ignoreDuringBuilds: true,

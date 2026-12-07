@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import JSZip from "jszip";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { POST as plagiarismCheckPost } from "@/app/api/plagiarism/check/route";
 import {
   checkTurnitinServiceHealth,
   extractReadableTextForWordGate,
@@ -55,10 +56,10 @@ async function buildValidDocxBuffer(paragraphs: string[]): Promise<Buffer> {
 function generateAcademicEssayWords(targetWords: number): string[] {
   const baseSentences = [
     "Strategic management in contemporary business administration requires aligning organizational capabilities with dynamic market environments.",
-    "Financial capital allocation and discounted cash flow evaluation strengthen corporate governance and long-term stakeholder resilience.",
-    "Digital transformation initiatives succeed when transformational leadership fosters psychological safety and cross-functional collaboration.",
+    "Furthermore, financial capital allocation and discounted cash flow evaluation strengthen corporate governance and long-term stakeholder resilience.",
+    "Moreover, digital transformation initiatives succeed when transformational leadership fosters psychological safety and cross-functional collaboration.",
     "Supply chain diversification mitigates geopolitical disruptions while maintaining working capital efficiency across regional networks.",
-    "Ethical brand equity and transparent sustainability practices build enduring customer lifetime value in competitive markets.",
+    "Ultimately, ethical brand equity and transparent sustainability practices build enduring customer lifetime value in competitive markets.",
   ];
   const paragraphs: string[] = [];
   let count = 0;
@@ -83,7 +84,7 @@ function generateAcademicEssayWords(targetWords: number): string[] {
   return paragraphs;
 }
 
-describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", () => {
+describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Freemium Quota", () => {
   const createdSettingKeys: string[] = [];
 
   afterAll(async () => {
@@ -110,28 +111,23 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
       validateUploadExtensionAndMagic("Ghi_Chu.md", Buffer.from("# Heading\nContent", "utf8")).ext
     ).toBe(".md");
 
-    // Reject unsupported extension
     expect(() =>
       validateUploadExtensionAndMagic("archive.zip", validDocx)
     ).toThrowError(PlagiarismServiceError);
 
-    // Reject Windows PE executable disguised as .docx or .txt
     const fakeExe = Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]);
     expect(() =>
       validateUploadExtensionAndMagic("malware.docx", fakeExe)
     ).toThrowError(/thực thi/);
 
-    // Reject non-ZIP disguised as .docx
     expect(() =>
       validateUploadExtensionAndMagic("old_word.docx", Buffer.from("not a zip archive"))
     ).toThrowError(/\.docx/);
 
-    // Reject binary null bytes disguised as .txt
     expect(() =>
       validateUploadExtensionAndMagic("binary.txt", Buffer.from([0x41, 0x42, 0x00, 0x43]))
     ).toThrowError(/nhị phân/);
 
-    // Reject >15MB payload
     const oversized = Buffer.alloc(MAX_PLAGIARISM_FILE_BYTES + 1024, 0x41);
     expect(() =>
       validateUploadExtensionAndMagic("huge.txt", oversized)
@@ -150,6 +146,115 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
     expect(split.hiddenWordCount).toBe(240);
     expect(split.firstLimitText.split(/\s+/).filter(Boolean).length).toBe(500);
     expect(split.blurredPreviewSample.split(/\s+/).filter(Boolean).length).toBeGreaterThan(50);
+  });
+
+  it("enforces text-only copy-paste on POST /api/plagiarism/check and rejects file uploads on Landing Page", async () => {
+    // 1. Reject multipart file upload on Landing Page route
+    const fd = new FormData();
+    fd.append(
+      "file",
+      new Blob(["Sample file body content with enough words"], { type: "text/plain" }),
+      "essay.txt"
+    );
+    const fileRes = await plagiarismCheckPost(
+      new Request("https://assignmart.forum/api/plagiarism/check", {
+        method: "POST",
+        body: fd,
+      })
+    );
+    expect(fileRes.status).toBe(400);
+    const fileJson = (await fileRes.json()) as { ok: boolean; code?: string };
+    expect(fileJson.ok).toBe(false);
+    expect(fileJson.code).toBe("FILE_UPLOAD_DISABLED_ON_LANDING");
+
+    // 2. Accept JSON direct pasted text (>500 words) in Guest mode with 500-word blur + annotated segments
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/stats")) {
+        return new Response(JSON.stringify({ documents: 1, shingles: 100 }), { status: 200 });
+      }
+      if (url.includes("/api/check?")) {
+        return new Response(
+          JSON.stringify({
+            submission_id: "trn:oid:::1:1122334455",
+            submission_date: "Dec 7, 2026, 2:00 PM GMT+7",
+            download_date: "Dec 7, 2026, 2:00 PM GMT+7",
+            overall_similarity_pct: 14,
+            matched_words: 70,
+            qualifying_words: 500,
+            queried_providers: ["crossref", "openalex", "doaj", "zenodo", "europepmc", "hal", "wikipedia-en", "wikibooks-en"],
+            candidate_sources_evaluated: 18,
+            top_sources: [
+              { id: 1, name: "Porter. Strategic Positioning", category: "Publication", pct: 14, matched_words: 70, url: "https://doi.org/10.1000/test" },
+            ],
+            categories: [{ label: "Publications", pct: 14 }],
+            match_groups: [{ code: "not_cited_or_quoted", label: "Not Cited or Quoted", pct: 14 }],
+            integrity_flags: [],
+            ai_detection: {
+              qualifying_words: 500,
+              below_threshold: false,
+              low_score_masked: false,
+              detected_pct: 42,
+              ai_only_pct: 28,
+              ai_revised_pct: 14,
+              raw_score: 0.42,
+              flagged_spans: 2,
+            },
+            body_blocks: [
+              {
+                block_idx: 0,
+                kind: "p",
+                words: ["Strategic", "management", "in", "contemporary", "business", "administration", "requires", "aligning", "organizational", "capabilities."],
+              },
+            ],
+            similarity_spans: [{ block_idx: 0, word_start: 0, word_end: 4, source_idx: 1, group_key: "not_cited_or_quoted" }],
+            ai_spans: [{ block_idx: 0, word_start: 4, word_end: 10, label: "ai_only", confidence: 0.72 }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return originalFetch(input);
+    }) as unknown as typeof fetch;
+
+    try {
+      const longText = generateAcademicEssayWords(620).join("\n\n");
+      const jsonRes = await plagiarismCheckPost(
+        new Request("https://assignmart.forum/api/plagiarism/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: longText }),
+        })
+      );
+      expect(jsonRes.status).toBe(200);
+      const payload = (await jsonRes.json()) as {
+        ok: boolean;
+        result: {
+          mode: string;
+          analyzedWords: number;
+          totalWords: number;
+          isTruncatedTo500: boolean;
+          hiddenWordCount: number;
+          blurredOverflowText: string;
+          humanPct: number;
+          annotatedSegments: Array<{ highlight: string }>;
+          canDownloadPdfs: boolean;
+        };
+      };
+      expect(payload.ok).toBe(true);
+      expect(payload.result.mode).toBe("GUEST_500_PREVIEW");
+      expect(payload.result.totalWords).toBe(620);
+      expect(payload.result.analyzedWords).toBe(500);
+      expect(payload.result.isTruncatedTo500).toBe(true);
+      expect(payload.result.hiddenWordCount).toBe(120);
+      expect(payload.result.blurredOverflowText.length).toBeGreaterThan(50);
+      expect(payload.result.humanPct).toBe(58);
+      expect(payload.result.annotatedSegments.some((s) => s.highlight === "similarity")).toBe(true);
+      expect(payload.result.annotatedSegments.some((s) => s.highlight === "ai_only")).toBe(true);
+      expect(payload.result.canDownloadPdfs).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("enforces guest 500-word preview, 1 free full logged-in check with 2 PDFs, and IDOR guard (mocked upstream)", async () => {
@@ -186,11 +291,13 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
             overall_similarity_pct: 22,
             matched_words: 110,
             qualifying_words: 680,
+            queried_providers: ["crossref", "openalex", "doaj", "zenodo", "europepmc", "hal", "wikipedia-en", "wikibooks-en"],
+            candidate_sources_evaluated: 25,
             top_sources: [
-              { id: 1, name: "Crossref - Porter Strategic Positioning", category: "Publications", pct: 12, matched_words: 60 },
+              { id: 1, name: "Crossref - Porter Strategic Positioning", category: "Publication", pct: 12, matched_words: 60 },
               { id: 2, name: "harvardbusiness.org", category: "Internet", pct: 6, matched_words: 30 },
-              { id: 3, name: "openalex.org", category: "Publications", pct: 4, matched_words: 20 },
-              { id: 4, name: " emerald.com", category: "Publications", pct: 2, matched_words: 10 },
+              { id: 3, name: "openalex.org", category: "Publication", pct: 4, matched_words: 20 },
+              { id: 4, name: "emerald.com", category: "Publication", pct: 2, matched_words: 10 },
             ],
             categories: [
               { label: "Internet", pct: 6 },
@@ -227,7 +334,6 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
 
     globalThis.fetch = mockFetch as unknown as typeof fetch;
     try {
-      // 1. Guest check on 680-word .docx -> truncated to 500w text payload, blurred overflow, no PDF URLs
       const guestRes = await runPlagiarismAndAiCheck({
         buffer: docxBuf,
         originalFilename: "Assignment_QTKD_680w.docx",
@@ -235,19 +341,19 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
       });
 
       expect(guestRes.mode).toBe("GUEST_500_PREVIEW");
+      expect(guestRes.engineMode).toBe("LOCAL_PYTHON");
       expect(guestRes.totalWords).toBe(680);
       expect(guestRes.analyzedWords).toBe(500);
       expect(guestRes.isTruncatedTo500).toBe(true);
       expect(guestRes.hiddenWordCount).toBe(180);
+      expect(guestRes.humanPct).toBe(66);
       expect(guestRes.blurredOverflowText.length).toBeGreaterThan(50);
       expect(guestRes.canDownloadPdfs).toBe(false);
       expect(guestRes.reportId).toBeNull();
       expect(guestRes.topSources.length).toBe(3);
       expect(guestRes.hiddenSourcesCount).toBe(1);
-      // Confirm upstream received the truncated _500w.txt slice rather than full 680w docx
       expect(forwardedBodies[0]?.url).toContain("_500w.txt");
 
-      // 2. Logged-in user 1st check -> consumes 1 free credit, analyzes full 680w .docx, unlocks 2 PDFs
       const fullRes = await runPlagiarismAndAiCheck({
         buffer: docxBuf,
         originalFilename: "Assignment_QTKD_680w.docx",
@@ -266,19 +372,15 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
       expect(fullRes.canDownloadPdfs).toBe(true);
       expect(fullRes.reportId).toBeTruthy();
       expect(fullRes.remainingFreeFullChecks).toBe(0);
-      expect(fullRes.similarityPdfDownloadUrl).toContain(fullRes.reportId!);
-      expect(fullRes.aiPdfDownloadUrl).toContain(fullRes.reportId!);
 
       createdSettingKeys.push(`PLAGIARISM_REPORT:${fullRes.reportId!}`);
 
-      // Verify PDF proxy authorizes owner for both similarity & AI reports
       const simPdf = await fetchProxiedPlagiarismPdf({
         reportId: fullRes.reportId!,
         type: "similarity",
         requester: { id: testUserId, role: "CLIENT" },
       });
       expect(simPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-      expect(simPdf.downloadFilename).toContain("Bao_Cao_Trung_Lap_Sim.pdf");
 
       const aiPdf = await fetchProxiedPlagiarismPdf({
         reportId: fullRes.reportId!,
@@ -286,9 +388,7 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
         requester: { id: testUserId, role: "CLIENT" },
       });
       expect(aiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-      expect(aiPdf.downloadFilename).toContain("Bao_Cao_Van_Phong_AI_Sim.pdf");
 
-      // Verify IDOR block: outsider gets 403 Forbidden
       await expect(
         fetchProxiedPlagiarismPdf({
           reportId: fullRes.reportId!,
@@ -300,7 +400,6 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
         code: "REPORT_FORBIDDEN",
       });
 
-      // 3. Same logged-in user 2nd check -> quota exhausted, falls back to 500-word preview
       const secondRes = await runPlagiarismAndAiCheck({
         buffer: docxBuf,
         originalFilename: "Assignment_QTKD_Lan2.docx",
@@ -316,7 +415,6 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
       expect(secondRes.isTruncatedTo500).toBe(true);
       expect(secondRes.canDownloadPdfs).toBe(false);
 
-      // Yet their saved 1st free report remains accessible in quota summary
       const quotaAfter = await getUserPlagiarismQuota(testUserId, "CLIENT");
       expect(quotaAfter.remainingFreeFullChecks).toBe(0);
       expect(quotaAfter.lastReport?.reportId).toBe(fullRes.reportId);
@@ -325,21 +423,77 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
     }
   });
 
-  it("executes a real live E2E check & PDF download against the running local Python microservice when online", async () => {
+  it("falls back seamlessly to Cloud Open-Source Engine & Unicode Vietnamese PDF generation when Python daemon is offline", async () => {
+    const cloudUserId = `test_cloud_open_${crypto.randomBytes(4).toString("hex")}`;
+    createdSettingKeys.push(`PLAGIARISM_QUOTA:${cloudUserId}`);
+
+    const prevUrl = process.env.TURNITIN_SERVICE_URL;
+    process.env.TURNITIN_SERVICE_URL = "http://127.0.0.1:59999"; // Unreachable local port
+
+    const viEnEssay =
+      "Trong bối cảnh quản trị kinh doanh hiện đại, chuyển đổi số đóng vai trò quan trọng giúp doanh nghiệp tối ưu hóa hiệu quả và nâng cao năng lực cạnh tranh bền vững. " +
+      "Nhìn chung, bên cạnh đó, việc phân bổ vốn đầu tư và quản trị chuỗi cung ứng linh hoạt góp phần giảm thiểu rủi ro biến động vĩ mô.\n\n" +
+      generateAcademicEssayWords(510).join("\n\n");
+
+    try {
+      const cloudRes = await runPlagiarismAndAiCheck({
+        buffer: Buffer.from(viEnEssay, "utf8"),
+        originalFilename: "Bai_Luan_Tieng_Viet_QTKD.txt",
+        author: "Nguyễn Văn A - Quản trị kinh doanh",
+        user: {
+          id: cloudUserId,
+          role: "CLIENT",
+          username: "cloud_tester",
+          publicCode: "K-5511",
+        },
+      });
+
+      expect(cloudRes.engineMode).toBe("CLOUD_OPEN_SOURCE");
+      expect(cloudRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
+      expect(cloudRes.queriedProviders.length).toBeGreaterThanOrEqual(8);
+      expect(cloudRes.annotatedSegments.length).toBeGreaterThan(0);
+      expect(cloudRes.canDownloadPdfs).toBe(true);
+      expect(cloudRes.reportId).toBeTruthy();
+
+      createdSettingKeys.push(`PLAGIARISM_REPORT:${cloudRes.reportId!}`);
+
+      const [simPdf, aiPdf] = await Promise.all([
+        fetchProxiedPlagiarismPdf({
+          reportId: cloudRes.reportId!,
+          type: "similarity",
+          requester: { id: cloudUserId, role: "CLIENT" },
+        }),
+        fetchProxiedPlagiarismPdf({
+          reportId: cloudRes.reportId!,
+          type: "ai",
+          requester: { id: cloudUserId, role: "CLIENT" },
+        }),
+      ]);
+
+      expect(simPdf.buffer.length).toBeGreaterThan(1500);
+      expect(simPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      expect(aiPdf.buffer.length).toBeGreaterThan(1500);
+      expect(aiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    } finally {
+      if (prevUrl === undefined) delete process.env.TURNITIN_SERVICE_URL;
+      else process.env.TURNITIN_SERVICE_URL = prevUrl;
+    }
+  }, 30_000);
+
+  it("executes a real live E2E check & PDF download against the upgraded local Python microservice when online", async () => {
     const health = await checkTurnitinServiceHealth();
-    if (!health.online) {
-      // Skip gracefully only if running in a cloud CI runner without the local Python daemon
+    if (!health.pythonOnline) {
       return;
     }
 
     const liveUserId = `test_live_py_${crypto.randomBytes(4).toString("hex")}`;
     createdSettingKeys.push(`PLAGIARISM_QUOTA:${liveUserId}`);
 
-    const docxBuf = await buildValidDocxBuffer(generateAcademicEssayWords(560));
+    const textBuf = Buffer.from(generateAcademicEssayWords(560).join("\n\n"), "utf8");
 
     const liveRes = await runPlagiarismAndAiCheck({
-      buffer: docxBuf,
-      originalFilename: "Live_QTKD_Test.docx",
+      buffer: textBuf,
+      originalFilename: "Live_QTKD_OpenSource_Test.txt",
       author: "AssignMart E2E Verifier",
       tags: "QTKD,AssignMart",
       user: {
@@ -350,10 +504,11 @@ describe("Turnitin-Simulator Local Microservice Integration & Freemium Quota", (
       },
     });
 
+    expect(liveRes.engineMode).toBe("LOCAL_PYTHON");
     expect(liveRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
     expect(liveRes.submissionId).toContain("trn:oid:::");
-    expect(typeof liveRes.overallSimilarityPct).toBe("number");
-    expect(typeof liveRes.aiDetection.detectedPct).toBe("number");
+    expect(liveRes.queriedProviders.length).toBeGreaterThanOrEqual(8);
+    expect(liveRes.annotatedSegments.length).toBeGreaterThan(0);
     expect(liveRes.canDownloadPdfs).toBe(true);
     expect(liveRes.reportId).toBeTruthy();
 

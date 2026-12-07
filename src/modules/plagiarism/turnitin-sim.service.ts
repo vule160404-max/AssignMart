@@ -2,11 +2,17 @@ import crypto from "node:crypto";
 import path from "node:path";
 import JSZip from "jszip";
 import { prisma } from "@/lib/db";
+import {
+  renderFallbackTurnitinSimPdf,
+  runCloudOpenSourceAndAiAnalysis,
+  type CloudReportPdfSnapshot,
+} from "./open-source-fallback";
 
 export const GUEST_WORD_LIMIT = 500;
 export const MAX_PLAGIARISM_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
 export const FREE_FULL_CHECKS_PER_USER = 1;
 export const ALLOWED_CHECK_EXTENSIONS = new Set([".docx", ".pdf", ".txt", ".md"]);
+export const OPEN_SOURCE_PROVIDERS_COUNT = 11;
 
 const CHECK_TIMEOUT_MS = 45_000;
 const PDF_PROXY_TIMEOUT_MS = 15_000;
@@ -67,6 +73,12 @@ export interface MicroserviceAiDetection {
   flagged_spans: number;
 }
 
+export interface AnnotatedTextSegment {
+  text: string;
+  highlight: "none" | "ai_only" | "ai_revised" | "similarity" | "both";
+  sourceIdx?: number;
+}
+
 export interface RawMicroserviceCheckResponse {
   submission_id: string;
   submission_date: string;
@@ -74,11 +86,28 @@ export interface RawMicroserviceCheckResponse {
   overall_similarity_pct: number;
   matched_words?: number;
   qualifying_words?: number;
+  queried_providers?: string[];
+  candidate_sources_evaluated?: number;
   top_sources: MicroserviceTopSource[];
   categories: MicroserviceCategory[];
   match_groups: MicroserviceMatchGroup[];
   integrity_flags: MicroserviceIntegrityFlag[];
   ai_detection: MicroserviceAiDetection;
+  body_blocks?: Array<{ block_idx: number; kind: string; words: string[] }>;
+  similarity_spans?: Array<{
+    block_idx: number;
+    word_start: number;
+    word_end: number;
+    source_idx: number;
+    group_key?: string;
+  }>;
+  ai_spans?: Array<{
+    block_idx: number;
+    word_start: number;
+    word_end: number;
+    label: string;
+    confidence?: number;
+  }>;
   similarity_pdf?: string;
   ai_pdf?: string;
   analysis_json?: string;
@@ -87,6 +116,7 @@ export interface RawMicroserviceCheckResponse {
 export interface StoredPlagiarismReportMeta {
   reportId: string;
   userId: string;
+  engineMode?: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE";
   originalFilename: string;
   submissionId: string;
   submissionDate: string;
@@ -97,6 +127,7 @@ export interface StoredPlagiarismReportMeta {
   similarityPdfBasename: string;
   aiPdfBasename: string;
   serviceBaseUrl: string;
+  pdfSnapshot?: CloudReportPdfSnapshot;
   createdAt: string;
 }
 
@@ -108,6 +139,9 @@ export interface UserPlagiarismQuotaState {
 
 export interface PlagiarismCheckPublicDto {
   mode: "GUEST_500_PREVIEW" | "QUOTA_EXHAUSTED_500_PREVIEW" | "AUTHENTICATED_FULL_REPORT";
+  engineMode: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE";
+  queriedProviders: string[];
+  candidateSourcesEvaluated: number;
   submissionId: string;
   submissionDate: string;
   downloadDate: string;
@@ -119,8 +153,10 @@ export interface PlagiarismCheckPublicDto {
   hiddenWordCount: number;
   visibleTextPreview: string;
   blurredOverflowText: string;
+  annotatedSegments: AnnotatedTextSegment[];
   overallSimilarityPct: number;
   matchedWords: number;
+  humanPct: number;
   aiDetection: {
     detectedPct: number;
     aiOnlyPct: number;
@@ -187,7 +223,9 @@ export async function resolveActiveTurnitinServiceUrl(): Promise<string> {
 
 export async function checkTurnitinServiceHealth(): Promise<{
   online: boolean;
+  pythonOnline: boolean;
   baseUrl: string;
+  openSourceProvidersCount: number;
 }> {
   const candidates = getCandidateServiceUrls();
   for (const base of candidates) {
@@ -200,7 +238,12 @@ export async function checkTurnitinServiceHealth(): Promise<{
         cache: "no-store",
       });
       if (res.ok) {
-        return { online: true, baseUrl: base };
+        return {
+          online: true,
+          pythonOnline: true,
+          baseUrl: base,
+          openSourceProvidersCount: OPEN_SOURCE_PROVIDERS_COUNT,
+        };
       }
     } catch {
       // Ignore probe error
@@ -208,7 +251,12 @@ export async function checkTurnitinServiceHealth(): Promise<{
       clearTimeout(timer);
     }
   }
-  return { online: false, baseUrl: candidates[0] };
+  return {
+    online: true,
+    pythonOnline: false,
+    baseUrl: candidates[0],
+    openSourceProvidersCount: OPEN_SOURCE_PROVIDERS_COUNT,
+  };
 }
 
 export async function getUserPlagiarismQuota(
@@ -491,25 +539,29 @@ export function splitTextAtWordLimit(
     };
   }
 
-  // Tokenize keeping whitespace so paragraph structure stays intact in the 500-word preview
+  // Tokenize keeping whitespace so paragraph structure stays intact in both 500-word preview & blurred overflow
   const parts = normalized.split(/(\s+)/);
   let wordCount = 0;
   const visibleParts: string[] = [];
-  const overflowWords: string[] = [];
+  const overflowParts: string[] = [];
+  let overflowWordCount = 0;
 
   for (const token of parts) {
     if (!token) continue;
     if (/^\s+$/.test(token)) {
       if (wordCount < limit) {
         visibleParts.push(token);
+      } else if (overflowWordCount > 0 && overflowWordCount < 240) {
+        overflowParts.push(token.includes("\n") ? "\n\n" : " ");
       }
       continue;
     }
     wordCount += 1;
     if (wordCount <= limit) {
       visibleParts.push(token);
-    } else if (overflowWords.length < 180) {
-      overflowWords.push(token);
+    } else if (overflowWordCount < 240) {
+      overflowWordCount += 1;
+      overflowParts.push(token);
     }
   }
 
@@ -518,8 +570,117 @@ export function splitTextAtWordLimit(
     analyzedWords: Math.min(wordCount, limit),
     hiddenWordCount: Math.max(0, wordCount - limit),
     firstLimitText: visibleParts.join("").trim(),
-    blurredPreviewSample: overflowWords.join(" ").trim(),
+    blurredPreviewSample: overflowParts.join("").trim(),
   };
+}
+
+function buildAnnotatedSegmentsFromResponse(
+  rawData: RawMicroserviceCheckResponse,
+  fallbackPlainText: string
+): AnnotatedTextSegment[] {
+  const blocks = rawData.body_blocks;
+  if (!blocks || blocks.length === 0) {
+    const cleaned = fallbackPlainText.trim();
+    return cleaned ? [{ text: cleaned, highlight: "none" }] : [];
+  }
+
+  const simByBlock = new Map<number, Map<number, number>>();
+  for (const sp of rawData.similarity_spans ?? []) {
+    let m = simByBlock.get(sp.block_idx);
+    if (!m) {
+      m = new Map<number, number>();
+      simByBlock.set(sp.block_idx, m);
+    }
+    for (let w = sp.word_start; w < sp.word_end; w += 1) {
+      if (!m.has(w)) m.set(w, sp.source_idx);
+    }
+  }
+
+  const aiByBlock = new Map<number, Map<number, "ai_only" | "ai_revised">>();
+  for (const sp of rawData.ai_spans ?? []) {
+    let m = aiByBlock.get(sp.block_idx);
+    if (!m) {
+      m = new Map<number, "ai_only" | "ai_revised">();
+      aiByBlock.set(sp.block_idx, m);
+    }
+    const label: "ai_only" | "ai_revised" =
+      sp.label === "ai_only" ? "ai_only" : "ai_revised";
+    for (let w = sp.word_start; w < sp.word_end; w += 1) {
+      const prev = m.get(w);
+      if (!prev || label === "ai_only") m.set(w, label);
+    }
+  }
+
+  const segments: AnnotatedTextSegment[] = [];
+  blocks.forEach((blk, bIdx) => {
+    if (!blk.words || blk.words.length === 0) return;
+    const simMap = simByBlock.get(blk.block_idx);
+    const aiMap = aiByBlock.get(blk.block_idx);
+
+    let curHighlight: AnnotatedTextSegment["highlight"] | null = null;
+    let curSourceIdx: number | undefined;
+    let curWords: string[] = [];
+
+    const flush = () => {
+      if (curWords.length === 0 || curHighlight === null) return;
+      const prefix =
+        segments.length > 0 && !segments[segments.length - 1].text.endsWith("\n")
+          ? " "
+          : "";
+      segments.push({
+        text: `${prefix}${curWords.join(" ")}`,
+        highlight: curHighlight,
+        ...(curSourceIdx !== undefined ? { sourceIdx: curSourceIdx } : {}),
+      });
+      curWords = [];
+    };
+
+    for (let wi = 0; wi < blk.words.length; wi += 1) {
+      const srcIdx = simMap?.get(wi);
+      const aiLbl = aiMap?.get(wi);
+      let hl: AnnotatedTextSegment["highlight"] = "none";
+      if (srcIdx !== undefined && aiLbl) hl = "both";
+      else if (srcIdx !== undefined) hl = "similarity";
+      else if (aiLbl) hl = aiLbl;
+
+      if (curHighlight !== null && (hl !== curHighlight || srcIdx !== curSourceIdx)) {
+        flush();
+      }
+      curHighlight = hl;
+      curSourceIdx = srcIdx;
+      curWords.push(blk.words[wi]);
+    }
+    flush();
+
+    if (bIdx < blocks.length - 1) {
+      segments.push({ text: "\n\n", highlight: "none" });
+    }
+  });
+
+  if (segments.length === 0 && fallbackPlainText.trim()) {
+    return [{ text: fallbackPlainText.trim(), highlight: "none" }];
+  }
+  return segments;
+}
+
+function trimSegmentsForStorage(
+  segments: AnnotatedTextSegment[],
+  maxChars = 32_000
+): AnnotatedTextSegment[] {
+  const out: AnnotatedTextSegment[] = [];
+  let total = 0;
+  for (const seg of segments) {
+    if (total >= maxChars) break;
+    const remain = maxChars - total;
+    if (seg.text.length <= remain) {
+      out.push(seg);
+      total += seg.text.length;
+    } else {
+      out.push({ ...seg, text: `${seg.text.slice(0, remain)}...` });
+      total = maxChars;
+    }
+  }
+  return out;
 }
 
 function buildSyntheticPdfBlurSample(hiddenWords: number): string {
@@ -574,7 +735,13 @@ export async function runPlagiarismAndAiCheck(params: {
     forwardFilename = `AM_${runToken}_${safeStem}_500w.txt`;
   }
 
-  const baseUrl = await resolveActiveTurnitinServiceUrl();
+  const textForCloudFallback =
+    !useFullMode && splitInfo && splitInfo.totalWords > GUEST_WORD_LIMIT
+      ? splitInfo.firstLimitText
+      : extractedText;
+
+  const health = await checkTurnitinServiceHealth();
+  const baseUrl = health.baseUrl;
   const cleanAuthor = (params.author || "AssignMart Academic Check")
     .trim()
     .slice(0, 80);
@@ -582,60 +749,81 @@ export async function runPlagiarismAndAiCheck(params: {
     .trim()
     .slice(0, 120);
 
-  const query = new URLSearchParams({
-    filename: forwardFilename,
-    author: cleanAuthor,
-    tags: cleanTags,
-    online: "1",
-    excl_bib: "1",
-    excl_quotes: "0",
-    force_ai: "1", // Ensures numeric AI evaluation even on <=500-word previews
-    min_words: "7",
-  });
+  let rawData: RawMicroserviceCheckResponse | null = null;
+  let engineMode: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE" = "LOCAL_PYTHON";
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
-
-  let rawData: RawMicroserviceCheckResponse;
-  try {
-    const res = await fetch(`${baseUrl}/api/check?${query.toString()}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Length": String(forwardBuffer.length),
-      },
-      body: new Uint8Array(forwardBuffer),
-      signal: controller.signal,
-      cache: "no-store",
+  if (health.pythonOnline) {
+    const query = new URLSearchParams({
+      filename: forwardFilename,
+      author: cleanAuthor,
+      tags: cleanTags,
+      online: "1",
+      excl_bib: "1",
+      excl_quotes: "0",
+      force_ai: "1", // Ensures numeric AI evaluation even on <=500-word previews
+      min_words: "7",
     });
 
-    if (!res.ok) {
-      throw new PlagiarismServiceError(
-        `Máy chủ phân tích cục bộ trả về mã lỗi HTTP ${res.status}.`,
-        502,
-        "UPSTREAM_HTTP_ERROR"
-      );
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
 
-    rawData = (await res.json()) as RawMicroserviceCheckResponse;
-  } catch (err) {
-    if (err instanceof PlagiarismServiceError) {
-      throw err;
+    try {
+      const res = await fetch(`${baseUrl}/api/check?${query.toString()}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(forwardBuffer.length),
+        },
+        body: new Uint8Array(forwardBuffer),
+        signal: controller.signal,
+        cache: "no-store",
+      });
+
+      if (res.ok) {
+        rawData = (await res.json()) as RawMicroserviceCheckResponse;
+        engineMode = "LOCAL_PYTHON";
+      } else if (!textForCloudFallback) {
+        throw new PlagiarismServiceError(
+          `Máy chủ phân tích cục bộ trả về mã lỗi HTTP ${res.status}.`,
+          502,
+          "UPSTREAM_HTTP_ERROR"
+        );
+      }
+    } catch (err) {
+      if (err instanceof PlagiarismServiceError) {
+        throw err;
+      }
+      if (!textForCloudFallback) {
+        if (err instanceof Error && err.name === "AbortError") {
+          throw new PlagiarismServiceError(
+            "Quá thời gian chờ phân tích (45 giây). Vui lòng thử lại với nội dung gọn hơn.",
+            504,
+            "UPSTREAM_TIMEOUT"
+          );
+        }
+        throw new PlagiarismServiceError(
+          "Máy chủ phân tích trùng lặp & văn phong AI cục bộ hiện chưa bật hoặc đang bảo trì. Vui lòng thử lại sau ít phút.",
+          503,
+          "SERVICE_UNAVAILABLE"
+        );
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    if (err instanceof Error && err.name === "AbortError") {
+  }
+
+  if (!rawData) {
+    if (!textForCloudFallback) {
       throw new PlagiarismServiceError(
-        "Quá thời gian chờ phân tích (45 giây). Vui lòng thử lại với tệp gọn hơn.",
-        504,
-        "UPSTREAM_TIMEOUT"
+        "Máy chủ phân tích cục bộ hiện không phản hồi để đọc tệp PDF này. Vui lòng dán trực tiếp văn bản để quét qua hệ thống nguồn mở.",
+        503,
+        "SERVICE_UNAVAILABLE"
       );
     }
-    throw new PlagiarismServiceError(
-      "Máy chủ phân tích trùng lặp & văn phong AI cục bộ hiện chưa bật hoặc đang bảo trì. Vui lòng thử lại sau ít phút.",
-      503,
-      "SERVICE_UNAVAILABLE"
-    );
-  } finally {
-    clearTimeout(timer);
+    rawData = await runCloudOpenSourceAndAiAnalysis(textForCloudFallback, {
+      minMatchWords: 7,
+    });
+    engineMode = "CLOUD_OPEN_SOURCE";
   }
 
   const reportedWords = Math.max(
@@ -663,6 +851,37 @@ export async function runPlagiarismAndAiCheck(params: {
     0,
     Math.min(100, Math.round(Number(rawData.overall_similarity_pct ?? 0)))
   );
+  const humanPct = Math.max(0, 100 - aiDetectedPct);
+  const queriedProviders =
+    Array.isArray(rawData.queried_providers) && rawData.queried_providers.length > 0
+      ? rawData.queried_providers
+      : [
+          "crossref",
+          "openalex",
+          "semanticscholar",
+          "arxiv",
+          "europepmc",
+          "doaj",
+          "zenodo",
+          "hal",
+          "wikipedia-en",
+        ];
+  const candidateSourcesEvaluated = Math.max(
+    0,
+    Math.trunc(rawData.candidate_sources_evaluated ?? (rawData.top_sources?.length ?? 0))
+  );
+  const aiOnlyPct = Math.max(0, Math.round(rawData.ai_detection?.ai_only_pct ?? 0));
+  const aiRevisedPct = Math.max(0, Math.round(rawData.ai_detection?.ai_revised_pct ?? 0));
+  const flaggedSpans = Math.max(0, Math.trunc(rawData.ai_detection?.flagged_spans ?? 0));
+  const matchedWords = Math.max(0, Math.trunc(rawData.matched_words ?? 0));
+
+  const fallbackVisibleForHighlight = useFullMode
+    ? extractedText || ""
+    : splitInfo?.firstLimitText || "";
+  const annotatedSegments = buildAnnotatedSegmentsFromResponse(
+    rawData,
+    fallbackVisibleForHighlight
+  );
 
   // Authenticated Full Report Mode: persist report metadata & consume 1 free credit (unless ADMIN)
   if (useFullMode && params.user) {
@@ -673,7 +892,7 @@ export async function runPlagiarismAndAiCheck(params: {
       ? path.basename(rawData.ai_pdf.replace(/\\/g, "/"))
       : "";
 
-    if (!simBase || !aiBase) {
+    if (engineMode === "LOCAL_PYTHON" && (!simBase || !aiBase)) {
       throw new PlagiarismServiceError(
         "Dịch vụ phân tích chưa xuất đủ 2 tệp báo cáo PDF.",
         502,
@@ -682,9 +901,29 @@ export async function runPlagiarismAndAiCheck(params: {
     }
 
     const reportId = `rep_${Date.now().toString(36)}_${crypto.randomBytes(6).toString("hex")}`;
+    const pdfSnapshot: CloudReportPdfSnapshot = {
+      submissionId: rawData.submission_id,
+      submissionDate: rawData.submission_date,
+      downloadDate: rawData.download_date,
+      originalFilename: path.basename(params.originalFilename).slice(0, 120),
+      author: cleanAuthor,
+      totalWords,
+      overallSimilarityPct: similarityPct,
+      matchedWords,
+      aiDetectedPct,
+      aiOnlyPct,
+      aiRevisedPct,
+      flaggedSpans,
+      queriedProviders,
+      topSources: (rawData.top_sources ?? []).slice(0, 12),
+      categories: rawData.categories ?? [],
+      annotatedSegments: trimSegmentsForStorage(annotatedSegments, 32_000),
+    };
+
     const reportMeta: StoredPlagiarismReportMeta = {
       reportId,
       userId: params.user.id,
+      engineMode,
       originalFilename: path.basename(params.originalFilename).slice(0, 120),
       submissionId: rawData.submission_id,
       submissionDate: rawData.submission_date,
@@ -695,6 +934,7 @@ export async function runPlagiarismAndAiCheck(params: {
       similarityPdfBasename: simBase,
       aiPdfBasename: aiBase,
       serviceBaseUrl: baseUrl,
+      pdfSnapshot,
       createdAt: new Date().toISOString(),
     };
 
@@ -730,6 +970,9 @@ export async function runPlagiarismAndAiCheck(params: {
 
     return {
       mode: "AUTHENTICATED_FULL_REPORT",
+      engineMode,
+      queriedProviders,
+      candidateSourcesEvaluated,
       submissionId: rawData.submission_id,
       submissionDate: rawData.submission_date,
       downloadDate: rawData.download_date,
@@ -743,13 +986,15 @@ export async function runPlagiarismAndAiCheck(params: {
         ? splitInfo.firstLimitText.slice(0, 2400)
         : "",
       blurredOverflowText: "",
+      annotatedSegments,
       overallSimilarityPct: similarityPct,
-      matchedWords: Math.max(0, Math.trunc(rawData.matched_words ?? 0)),
+      matchedWords,
+      humanPct,
       aiDetection: {
         detectedPct: aiDetectedPct,
-        aiOnlyPct: Math.max(0, Math.round(rawData.ai_detection?.ai_only_pct ?? 0)),
-        aiRevisedPct: Math.max(0, Math.round(rawData.ai_detection?.ai_revised_pct ?? 0)),
-        flaggedSpans: Math.max(0, Math.trunc(rawData.ai_detection?.flagged_spans ?? 0)),
+        aiOnlyPct,
+        aiRevisedPct,
+        flaggedSpans,
         belowThreshold: Boolean(rawData.ai_detection?.below_threshold),
       },
       topSources: (rawData.top_sources ?? []).slice(0, 12),
@@ -779,6 +1024,9 @@ export async function runPlagiarismAndAiCheck(params: {
 
   return {
     mode: params.user ? "QUOTA_EXHAUSTED_500_PREVIEW" : "GUEST_500_PREVIEW",
+    engineMode,
+    queriedProviders,
+    candidateSourcesEvaluated,
     submissionId: rawData.submission_id,
     submissionDate: rawData.submission_date,
     downloadDate: rawData.download_date,
@@ -790,13 +1038,15 @@ export async function runPlagiarismAndAiCheck(params: {
     hiddenWordCount,
     visibleTextPreview,
     blurredOverflowText,
+    annotatedSegments,
     overallSimilarityPct: similarityPct,
-    matchedWords: Math.max(0, Math.trunc(rawData.matched_words ?? 0)),
+    matchedWords,
+    humanPct,
     aiDetection: {
       detectedPct: aiDetectedPct,
-      aiOnlyPct: Math.max(0, Math.round(rawData.ai_detection?.ai_only_pct ?? 0)),
-      aiRevisedPct: Math.max(0, Math.round(rawData.ai_detection?.ai_revised_pct ?? 0)),
-      flaggedSpans: Math.max(0, Math.trunc(rawData.ai_detection?.flagged_spans ?? 0)),
+      aiOnlyPct,
+      aiRevisedPct,
+      flaggedSpans,
       belowThreshold: Boolean(rawData.ai_detection?.below_threshold),
     },
     topSources: allSources.slice(0, 3),
@@ -836,73 +1086,102 @@ export async function fetchProxiedPlagiarismPdf(params: {
     );
   }
 
+  const cleanOrigStem =
+    path
+      .basename(meta.originalFilename, path.extname(meta.originalFilename))
+      .replace(/["\r\n\\]/g, "_")
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .slice(0, 48) || "AssignMart";
+  const suffix =
+    params.type === "similarity"
+      ? "Bao_Cao_Trung_Lap_Sim.pdf"
+      : "Bao_Cao_Van_Phong_AI_Sim.pdf";
+  const downloadFilename = `${cleanOrigStem}_${suffix}`;
+
   const rawBasename =
     params.type === "similarity"
       ? meta.similarityPdfBasename
       : meta.aiPdfBasename;
-  const cleanBasename = path.basename(rawBasename.replace(/\\/g, "/"));
+  const cleanBasename = rawBasename
+    ? path.basename(rawBasename.replace(/\\/g, "/"))
+    : "";
 
-  if (!/^[A-Za-z0-9._-]+_Report\.pdf$/.test(cleanBasename)) {
-    throw new PlagiarismServiceError(
-      "Tên tệp báo cáo không hợp lệ.",
-      400,
-      "INVALID_REPORT_BASENAME"
-    );
+  // If report was produced by Cloud Open-Source Engine, render Unicode PDF dynamically
+  if (meta.engineMode === "CLOUD_OPEN_SOURCE" && meta.pdfSnapshot) {
+    const buffer = await renderFallbackTurnitinSimPdf({
+      type: params.type,
+      snapshot: meta.pdfSnapshot,
+    });
+    return { buffer, downloadFilename };
   }
 
-  const baseUrl = meta.serviceBaseUrl || (await resolveActiveTurnitinServiceUrl());
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PDF_PROXY_TIMEOUT_MS);
+  if (cleanBasename) {
+    if (!/^[A-Za-z0-9._-]+_Report\.pdf$/.test(cleanBasename)) {
+      throw new PlagiarismServiceError(
+        "Tên tệp báo cáo không hợp lệ.",
+        400,
+        "INVALID_REPORT_BASENAME"
+      );
+    }
 
-  try {
-    const res = await fetch(
-      `${baseUrl}/reports/${encodeURIComponent(cleanBasename)}`,
-      {
-        method: "GET",
-        signal: controller.signal,
-        cache: "no-store",
+    const baseUrl = meta.serviceBaseUrl || (await resolveActiveTurnitinServiceUrl());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PDF_PROXY_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(
+        `${baseUrl}/reports/${encodeURIComponent(cleanBasename)}`,
+        {
+          method: "GET",
+          signal: controller.signal,
+          cache: "no-store",
+        }
+      );
+
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        return { buffer: buf, downloadFilename };
       }
-    );
 
-    if (res.status === 404) {
-      throw new PlagiarismServiceError(
-        "Tệp PDF báo cáo không còn lưu trên máy chủ phân tích cục bộ.",
-        404,
-        "UPSTREAM_PDF_NOT_FOUND"
-      );
+      if (!meta.pdfSnapshot) {
+        if (res.status === 404) {
+          throw new PlagiarismServiceError(
+            "Tệp PDF báo cáo không còn lưu trên máy chủ phân tích cục bộ.",
+            404,
+            "UPSTREAM_PDF_NOT_FOUND"
+          );
+        }
+        throw new PlagiarismServiceError(
+          `Không thể tải báo cáo PDF (HTTP ${res.status}).`,
+          502,
+          "UPSTREAM_PDF_ERROR"
+        );
+      }
+    } catch (err) {
+      if (err instanceof PlagiarismServiceError) throw err;
+      if (!meta.pdfSnapshot) {
+        throw new PlagiarismServiceError(
+          "Máy chủ báo cáo cục bộ hiện không phản hồi khi tải PDF.",
+          503,
+          "PDF_SERVICE_UNAVAILABLE"
+        );
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      throw new PlagiarismServiceError(
-        `Không thể tải báo cáo PDF (HTTP ${res.status}).`,
-        502,
-        "UPSTREAM_PDF_ERROR"
-      );
-    }
-
-    const buf = Buffer.from(await res.arrayBuffer());
-    const cleanOrigStem =
-      path
-        .basename(meta.originalFilename, path.extname(meta.originalFilename))
-        .replace(/["\r\n\\]/g, "_")
-        .replace(/[^A-Za-z0-9._-]+/g, "_")
-        .slice(0, 48) || "AssignMart";
-    const suffix =
-      params.type === "similarity"
-        ? "Bao_Cao_Trung_Lap_Sim.pdf"
-        : "Bao_Cao_Van_Phong_AI_Sim.pdf";
-
-    return {
-      buffer: buf,
-      downloadFilename: `${cleanOrigStem}_${suffix}`,
-    };
-  } catch (err) {
-    if (err instanceof PlagiarismServiceError) throw err;
-    throw new PlagiarismServiceError(
-      "Máy chủ báo cáo cục bộ hiện không phản hồi khi tải PDF.",
-      503,
-      "PDF_SERVICE_UNAVAILABLE"
-    );
-  } finally {
-    clearTimeout(timer);
   }
+
+  if (meta.pdfSnapshot) {
+    const buffer = await renderFallbackTurnitinSimPdf({
+      type: params.type,
+      snapshot: meta.pdfSnapshot,
+    });
+    return { buffer, downloadFilename };
+  }
+
+  throw new PlagiarismServiceError(
+    "Không tìm thấy dữ liệu tệp PDF báo cáo.",
+    404,
+    "REPORT_NOT_FOUND"
+  );
 }
