@@ -171,17 +171,18 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
     ).toThrowError(/15MB/);
   });
 
-  it("extracts .docx text and truncates strictly at 500 words with blurred overflow sample", async () => {
+  it("extracts .docx text and truncates strictly at 250 words with blurred overflow sample", async () => {
     const paragraphs = generateAcademicEssayWords(740);
     const docxBuf = await buildValidDocxBuffer(paragraphs);
     const extracted = await extractReadableTextForWordGate(docxBuf, ".docx");
     expect(extracted).not.toBeNull();
 
     const split = splitTextAtWordLimit(extracted!, GUEST_WORD_LIMIT);
+    expect(GUEST_WORD_LIMIT).toBe(250);
     expect(split.totalWords).toBe(740);
-    expect(split.analyzedWords).toBe(500);
-    expect(split.hiddenWordCount).toBe(240);
-    expect(split.firstLimitText.split(/\s+/).filter(Boolean).length).toBe(500);
+    expect(split.analyzedWords).toBe(250);
+    expect(split.hiddenWordCount).toBe(490);
+    expect(split.firstLimitText.split(/\s+/).filter(Boolean).length).toBe(250);
     expect(split.blurredPreviewSample.split(/\s+/).filter(Boolean).length).toBeGreaterThan(50);
   });
 
@@ -218,8 +219,8 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
             submission_date: "Dec 7, 2026, 2:00 PM GMT+7",
             download_date: "Dec 7, 2026, 2:00 PM GMT+7",
             overall_similarity_pct: 12,
-            matched_words: 60,
-            qualifying_words: 500,
+            matched_words: 30,
+            qualifying_words: 250,
             queried_providers: ["crossref", "openalex", "doaj", "wikipedia-vi"],
             candidate_sources_evaluated: 14,
             top_sources: [],
@@ -227,7 +228,7 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
             match_groups: [{ code: "not_cited_or_quoted", label: "Not Cited or Quoted", pct: 12 }],
             integrity_flags: [],
             ai_detection: {
-              qualifying_words: 500,
+              qualifying_words: 250,
               below_threshold: false,
               low_score_masked: false,
               detected_pct: 48,
@@ -271,7 +272,7 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
       expect(payload.result.aiBlockedForVietnameseFile).toBe(false);
       expect(payload.result.aiDetection.detectedPct).toBe(48);
       expect(payload.result.humanPct).toBe(52);
-      expect(payload.result.analyzedWords).toBe(500);
+      expect(payload.result.analyzedWords).toBe(250);
       expect(payload.result.isTruncatedTo500).toBe(true);
       expect(payload.result.canDownloadPdfs).toBe(false);
     } finally {

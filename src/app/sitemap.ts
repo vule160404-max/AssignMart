@@ -17,11 +17,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: path === "/" ? baseUrl : `${baseUrl}${path}`,
     lastModified: now,
     changeFrequency:
-      path === "/" || path === "/sanh-don" ? "daily" : "weekly",
+      path === "/" || path === "/sanh-don" || path === "/check-turnitin"
+        ? "daily"
+        : "weekly",
     priority:
       path === "/"
         ? 1.0
-        : path === "/sanh-don" || path === "/bieu-phi" || path === "/policies"
+        : path === "/sanh-don" ||
+            path === "/check-turnitin" ||
+            path === "/bieu-phi" ||
+            path === "/policies"
           ? 0.9
           : 0.8,
   }));

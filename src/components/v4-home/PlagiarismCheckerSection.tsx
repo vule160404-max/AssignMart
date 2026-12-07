@@ -30,7 +30,7 @@ import {
 import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
 import type { PlagiarismCheckPublicDto } from "@/modules/plagiarism/turnitin-sim.service";
 
-interface QuotaLastReportDto {
+export interface QuotaLastReportDto {
   reportId: string;
   originalFilename: string;
   submissionId: string;
@@ -46,7 +46,7 @@ interface QuotaLastReportDto {
   aiPdfDownloadUrl: string | null;
 }
 
-interface QuotaApiResponse {
+export interface QuotaApiResponse {
   ok: boolean;
   authenticated: boolean;
   serviceOnline: boolean;
@@ -66,6 +66,11 @@ interface QuotaApiResponse {
   lastReport: QuotaLastReportDto | null;
 }
 
+export interface PlagiarismCheckerSectionProps {
+  surface?: "public-tab" | "portal";
+  initialQuota?: QuotaApiResponse | null;
+}
+
 interface ExtractedPickedFile {
   file: File;
   text: string;
@@ -74,7 +79,10 @@ interface ExtractedPickedFile {
 }
 
 const SESSION_STORAGE_KEY = "am_pending_plagiarism_text";
-const LOGIN_REDIRECT_HREF = "/login?redirect=%2F%23kiem-tra-dao-van";
+const DRAFT_STORAGE_KEY = "am_draft_plagiarism_text";
+const LOGIN_REDIRECT_HREF = "/login?redirect=%2Fclient%2Fcheck-turnitin";
+const PORTAL_TURNITIN_HREF = "/client/check-turnitin";
+const GUEST_PREVIEW_WORD_LIMIT = 250;
 
 const OPEN_SOURCE_INDEX_LABELS = [
   "Crossref",
@@ -254,8 +262,14 @@ function RadialScoreRing({
   );
 }
 
-export function PlagiarismCheckerSection() {
-  const [inputMode, setInputMode] = useState<"paste" | "file">("paste");
+export function PlagiarismCheckerSection({
+  surface = "public-tab",
+  initialQuota = null,
+}: PlagiarismCheckerSectionProps = {}) {
+  const isPortalSurface = surface === "portal";
+  const [inputMode, setInputMode] = useState<"paste" | "file">(
+    isPortalSurface ? "file" : "paste"
+  );
   const [pastedText, setPastedText] = useState<string>("");
   const [pickedFileInfo, setPickedFileInfo] = useState<ExtractedPickedFile | null>(null);
   const [extractingFile, setExtractingFile] = useState<boolean>(false);
@@ -264,7 +278,7 @@ export function PlagiarismCheckerSection() {
   const [isEditing, setIsEditing] = useState<boolean>(true);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
-  const [quota, setQuota] = useState<QuotaApiResponse | null>(null);
+  const [quota, setQuota] = useState<QuotaApiResponse | null>(initialQuota);
   const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
 
   const [checking, setChecking] = useState<boolean>(false);
@@ -278,6 +292,7 @@ export function PlagiarismCheckerSection() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rightPanelRef = useRef<HTMLDivElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
+  const draftHydratedRef = useRef<boolean>(false);
 
   const clearBlobUrls = useCallback(() => {
     for (const url of blobUrlsRef.current) {
@@ -311,8 +326,9 @@ export function PlagiarismCheckerSection() {
   }, []);
 
   useEffect(() => {
-    // ZERO Vercel serverless calls on Landing Page load for anonymous guests!
-    if (hasSessionHintCookie()) {
+    // ZERO Vercel serverless calls on Landing Page load for anonymous guests,
+    // and skip redundant fetch inside (portal)/check-turnitin when server provided initialQuota.
+    if (!initialQuota && hasSessionHintCookie()) {
       void fetchQuota();
     }
 
@@ -320,12 +336,35 @@ export function PlagiarismCheckerSection() {
       const saved = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
       if (saved && saved.trim()) {
         setPastedText(saved);
+        if (isPortalSurface) {
+          setInputMode("paste");
+        }
         window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      } else {
+        const draft = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
+        if (draft && draft.trim()) {
+          setPastedText(draft);
+        }
+      }
+    } catch {
+      // Ignore storage restrictions
+    } finally {
+      draftHydratedRef.current = true;
+    }
+  }, [fetchQuota, initialQuota, isPortalSurface]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    try {
+      if (pastedText.trim()) {
+        window.sessionStorage.setItem(DRAFT_STORAGE_KEY, pastedText);
+      } else {
+        window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       }
     } catch {
       // Ignore storage restrictions
     }
-  }, [fetchQuota]);
+  }, [pastedText]);
 
   const handleSavePendingBeforeLogin = () => {
     try {
@@ -380,6 +419,12 @@ export function PlagiarismCheckerSection() {
     setIsEditing(true);
     setErrorMsg(null);
     setClipboardNotice(null);
+    try {
+      window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const handleSelectFile = async (file: File | null) => {
@@ -417,7 +462,8 @@ export function PlagiarismCheckerSection() {
     quota?.authenticated &&
       (quota.isUnlimitedAdmin || quota.remainingFreeFullChecks > 0)
   );
-  const activeMode: "paste" | "file" = isAuthenticated ? inputMode : "paste";
+  const activeMode: "paste" | "file" =
+    isPortalSurface && isAuthenticated ? inputMode : "paste";
   const pastedIsVietnamese = pastedText.trim()
     ? isVietnameseDocumentText(pastedText)
     : false;
@@ -434,7 +480,7 @@ export function PlagiarismCheckerSection() {
     }
     if (isVietnameseDocumentText(cleaned)) {
       setErrorMsg(
-        "Lượt xuất full 2 PDF (Đạo văn + AI) chỉ áp dụng cho bài tiếng Anh. Với tiếng Việt bạn có thể dán kiểm tra AI trực tiếp miễn phí 500 từ/lần."
+        "Lượt xuất full 2 PDF (Đạo văn + AI) chỉ áp dụng cho bài tiếng Anh. Với tiếng Việt bạn có thể dán kiểm tra AI trực tiếp miễn phí 250 từ/lần."
       );
       return;
     }
@@ -542,8 +588,8 @@ export function PlagiarismCheckerSection() {
           text: pastedText.trim(),
           filename: "Van_Ban_Dan_Truc_Tiep.txt",
           inputSource: "paste",
-          isAuthenticated,
-          fullMode: false, // Quick paste mode outside is 500-word preview without burning 1 free file PDF credit
+          isAuthenticated: isPortalSurface && isAuthenticated,
+          fullMode: false, // Quick paste mode is 250-word preview without burning 1 free file PDF credit
         });
         setResult(scanResult);
         setIsEditing(false);
@@ -678,18 +724,25 @@ export function PlagiarismCheckerSection() {
     activeMode === "file"
       ? pickedFileInfo?.wordCount ?? 0
       : countWordsClient(pastedText);
-  const wordLimitPct = Math.min(100, Math.round((wordCount / 500) * 100));
+  const wordLimitPct = Math.min(
+    100,
+    Math.round((wordCount / GUEST_PREVIEW_WORD_LIMIT) * 100)
+  );
 
-  const effectiveSimDownloadUrl =
-    blobSimPdfUrl || result?.similarityPdfDownloadUrl || null;
-  const effectiveSimViewUrl =
-    blobSimPdfUrl || result?.similarityPdfViewUrl || null;
-  const effectiveAiDownloadUrl = result?.aiBlockedForVietnameseFile
-    ? null
-    : blobAiPdfUrl || result?.aiPdfDownloadUrl || null;
-  const effectiveAiViewUrl = result?.aiBlockedForVietnameseFile
-    ? null
-    : blobAiPdfUrl || result?.aiPdfViewUrl || null;
+  const effectiveSimDownloadUrl = isPortalSurface
+    ? blobSimPdfUrl || result?.similarityPdfDownloadUrl || null
+    : null;
+  const effectiveSimViewUrl = isPortalSurface
+    ? blobSimPdfUrl || result?.similarityPdfViewUrl || null
+    : null;
+  const effectiveAiDownloadUrl =
+    !isPortalSurface || result?.aiBlockedForVietnameseFile
+      ? null
+      : blobAiPdfUrl || result?.aiPdfDownloadUrl || null;
+  const effectiveAiViewUrl =
+    !isPortalSurface || result?.aiBlockedForVietnameseFile
+      ? null
+      : blobAiPdfUrl || result?.aiPdfViewUrl || null;
 
   const cleanStemForDownload = (result?.originalFilename || "AssignMart")
     .replace(/\.[^.]+$/, "")
@@ -704,133 +757,111 @@ export function PlagiarismCheckerSection() {
       )
     : null;
 
-  return (
-    <section
-      id="kiem-tra-dao-van"
-      aria-labelledby="v4-plagiarism-heading"
-      className="v4-sec-soft border-y border-[#E5EAF5] py-14 md:py-20"
-    >
-      <div className="v4-wrap">
-        {/* Top Heading Block */}
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#2447E5]/20 bg-[#EEF2FC] px-3.5 py-1.5 text-xs font-extrabold tracking-wide text-[#2447E5]">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              CÔNG CỤ GIẢ LẬP TURNITIN · QUÉT NGUỒN MỞ &amp; VĂN PHONG AI TRỰC TIẾP
-            </span>
-          </div>
-
-          <h2
-            id="v4-plagiarism-heading"
-            className="mt-3.5 text-2xl font-extrabold tracking-tight text-[#06162D] sm:text-3xl md:text-[34px] md:leading-[1.2]"
-          >
-            Dán văn bản kiểm tra đạo văn nguồn mở &amp; tỷ lệ AI ngay tại chỗ.
-          </h2>
-
-          <p className="mt-2.5 text-sm leading-relaxed text-[#5C6884] sm:text-base">
-            Copy-paste trực tiếp tiếng Việt hoặc tiếng Anh để xem kết quả ngay ở
-            ô bên cạnh (miễn phí <strong>500 từ đầu</strong> ngoài trang chủ) —{" "}
-            <strong className="text-[#2447E5]">
-              đăng nhập để tải file toàn bài miễn phí 1 lần &amp; xuất báo cáo PDF
+  const studioContent = (
+    <>
+      {/* Mandatory Transparent Simulation Disclaimer */}
+      <div
+        role="note"
+        aria-label="Lưu ý công cụ giả lập Turnitin"
+        className={
+          isPortalSurface
+            ? "rounded-2xl border border-amber-200/90 bg-amber-50/85 px-4 py-2.5 text-xs leading-relaxed text-amber-950 shadow-2xs sm:px-5"
+            : "mx-auto mt-5 max-w-5xl rounded-2xl border border-amber-200/90 bg-amber-50/85 px-4 py-2.5 text-xs leading-relaxed text-amber-950 shadow-2xs sm:px-5"
+        }
+      >
+        <div className="flex items-start gap-2.5">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <p>
+            <strong>Lưu ý minh bạch:</strong> Đây là{" "}
+            <strong className="underline decoration-amber-500/60 underline-offset-2">
+              công cụ giả lập Turnitin
             </strong>{" "}
-            (lưu ý: tệp tải lên tiếng Việt chỉ hỗ trợ quét Đạo văn, không kiểm
-            tra AI).
+            phân tích trùng lặp nguồn mở &amp; đánh giá xác suất văn phong AI
+            phục vụ tự rà soát học thuật,{" "}
+            <strong>
+              không phải kết quả chính thức của Turnitin hay bất kỳ đơn vị bên
+              thứ ba nào
+            </strong>{" "}
+            (bài viết của bạn được xử lý kín đáo, không lưu vào kho trường đại
+            học).
           </p>
         </div>
+      </div>
 
-        {/* Mandatory Transparent Simulation Disclaimer */}
-        <div
-          role="note"
-          aria-label="Lưu ý công cụ giả lập Turnitin"
-          className="mx-auto mt-5 max-w-5xl rounded-2xl border border-amber-200/90 bg-amber-50/85 px-4 py-2.5 text-xs leading-relaxed text-amber-950 shadow-2xs sm:px-5"
-        >
-          <div className="flex items-start gap-2.5">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-            <p>
-              <strong>Lưu ý minh bạch:</strong> Đây là{" "}
-              <strong className="underline decoration-amber-500/60 underline-offset-2">
-                công cụ giả lập Turnitin
-              </strong>{" "}
-              phân tích trùng lặp nguồn mở &amp; đánh giá xác suất văn phong AI
-              phục vụ tự rà soát học thuật,{" "}
-              <strong>
-                không phải kết quả chính thức của Turnitin hay bất kỳ đơn vị bên
-                thứ ba nào
-              </strong>{" "}
-              (bài viết của bạn được xử lý kín đáo, không lưu vào kho trường đại
-              học).
-            </p>
-          </div>
-        </div>
-
-        {/* ================================================================
-            GPTZERO-STYLE SIDE-BY-SIDE DOUBLE-BEZEL SPLIT STUDIO
-            ================================================================ */}
-        <div className="mt-6 overflow-hidden rounded-[24px] border border-[#DCE5FA] bg-white shadow-[0_0_0_5px_#EEF3FD,0_20px_48px_rgba(6,22,45,0.07)]">
-          <div className="grid grid-cols-1 lg:grid-cols-12">
-            {/* ============================================================
-                LEFT PANE (7 cols): GUEST COPY-PASTE OR LOGGED-IN FILE/PASTE
-                ============================================================ */}
-            <div className="flex flex-col bg-white lg:col-span-7 lg:border-r lg:border-[#E5EAF5]">
-              {/* Editor Top Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EEF9] bg-[#FAFBFD] px-4 py-3 sm:px-5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Only Authenticated Users unlock the File Upload tab alongside Copy-Paste */}
-                  {isAuthenticated && (
-                    <div
-                      role="tablist"
-                      aria-label="Chọn hình thức kiểm tra sau đăng nhập"
-                      className="inline-flex rounded-xl border border-[#DCE5FA] bg-white p-0.5 shadow-2xs"
+      {/* ================================================================
+          GPTZERO-STYLE SIDE-BY-SIDE DOUBLE-BEZEL SPLIT STUDIO
+          ================================================================ */}
+      <div
+        className={
+          isPortalSurface
+            ? "mt-4 overflow-hidden rounded-[24px] border border-[#DCE5FA] bg-white shadow-[0_0_0_4px_#EEF3FD,0_16px_40px_rgba(6,22,45,0.06)]"
+            : "mt-6 overflow-hidden rounded-[24px] border border-[#DCE5FA] bg-white shadow-[0_0_0_5px_#EEF3FD,0_20px_48px_rgba(6,22,45,0.07)]"
+        }
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          {/* ============================================================
+              LEFT PANE (7 cols): OUTSIDE COPY-PASTE OR PORTAL FILE/PASTE
+              ============================================================ */}
+          <div className="flex flex-col bg-white lg:col-span-7 lg:border-r lg:border-[#E5EAF5]">
+            {/* Editor Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EEF9] bg-[#FAFBFD] px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Dedicated File Upload + Copy-Paste switcher lives ONLY inside the authenticated Portal tab */}
+                {isPortalSurface && isAuthenticated && (
+                  <div
+                    role="tablist"
+                    aria-label="Chọn hình thức kiểm tra trong khu làm việc"
+                    className="inline-flex rounded-xl border border-[#DCE5FA] bg-white p-0.5 shadow-2xs"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeMode === "file"}
+                      onClick={() => {
+                        setInputMode("file");
+                        setResult(null);
+                        clearBlobUrls();
+                        setIsEditing(true);
+                        setErrorMsg(null);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        activeMode === "file"
+                          ? "bg-[#2447E5] text-white"
+                          : "text-[#5C6884] hover:text-[#06162D]"
+                      }`}
                     >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeMode === "paste"}
-                        onClick={() => {
-                          setInputMode("paste");
-                          setResult(null);
-                          clearBlobUrls();
-                          setIsEditing(true);
-                          setErrorMsg(null);
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                          activeMode === "paste"
-                            ? "bg-[#2447E5] text-white"
-                            : "text-[#5C6884] hover:text-[#06162D]"
-                        }`}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        <span>Dán văn bản (AI VI/EN)</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeMode === "file"}
-                        onClick={() => {
-                          setInputMode("file");
-                          setResult(null);
-                          clearBlobUrls();
-                          setIsEditing(true);
-                          setErrorMsg(null);
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                          activeMode === "file"
-                            ? "bg-[#2447E5] text-white"
-                            : "text-[#5C6884] hover:text-[#06162D]"
-                        }`}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        <span>Tải file xuất PDF</span>
-                      </button>
-                    </div>
-                  )}
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Tải file xuất PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeMode === "paste"}
+                      onClick={() => {
+                        setInputMode("paste");
+                        setResult(null);
+                        clearBlobUrls();
+                        setIsEditing(true);
+                        setErrorMsg(null);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        activeMode === "paste"
+                          ? "bg-[#2447E5] text-white"
+                          : "text-[#5C6884] hover:text-[#06162D]"
+                      }`}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>Dán văn bản (AI VI/EN)</span>
+                    </button>
+                  </div>
+                )}
 
-                  {!isAuthenticated && !result && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#06162D]">
-                      <Edit3 className="h-3.5 w-3.5 text-[#2447E5]" />
-                      <span>Dán hoặc nhập văn bản trực tiếp (Hỗ trợ tiếng Việt &amp; Anh)</span>
-                    </span>
-                  )}
+                {!isPortalSurface && !result && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#06162D]">
+                    <Edit3 className="h-3.5 w-3.5 text-[#2447E5]" />
+                    <span>Dán hoặc nhập văn bản trực tiếp (Hỗ trợ tiếng Việt &amp; Anh)</span>
+                  </span>
+                )}
 
                   {result && (
                     <div
@@ -1017,15 +1048,16 @@ export function PlagiarismCheckerSection() {
                               <span>
                                 Đang che mờ{" "}
                                 {result.hiddenWordCount.toLocaleString("vi-VN")}{" "}
-                                từ còn lại (vượt giới hạn 500 từ xem trước)
+                                từ còn lại (vượt giới hạn 250 từ xem trước)
                               </span>
                             </span>
 
                             {!isAuthenticated ? (
                               <>
                                 <p className="mt-1.5 max-w-md text-xs font-medium text-[#334155]">
-                                  Đăng nhập miễn phí để mở khóa tải tệp kiểm tra
-                                  toàn bộ văn bản và xuất báo cáo PDF chi tiết.
+                                  Đăng nhập miễn phí để mở tab Check Turnitin bên
+                                  trong: tải tệp toàn bài và xuất báo cáo PDF
+                                  chi tiết.
                                 </p>
                                 <Link
                                   href={LOGIN_REDIRECT_HREF}
@@ -1036,6 +1068,17 @@ export function PlagiarismCheckerSection() {
                                   <span>Đăng nhập lấy kết quả đầy đủ</span>
                                 </Link>
                               </>
+                            ) : !isPortalSurface ? (
+                              <Link
+                                href={PORTAL_TURNITIN_HREF}
+                                onClick={handleSavePendingBeforeLogin}
+                                className="v4-btn-solid v4-btn-sm mt-2.5"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                <span>
+                                  Mở Tab Check Turnitin đầy đủ bên trong →
+                                </span>
+                              </Link>
                             ) : hasFreeFullCredit &&
                               activeMode === "paste" &&
                               !pastedIsVietnamese ? (
@@ -1054,7 +1097,7 @@ export function PlagiarismCheckerSection() {
                               <div className="mt-2 flex flex-col items-center gap-1.5">
                                 {activeMode === "paste" && pastedIsVietnamese && (
                                   <p className="max-w-md text-[11px] text-[#475569]">
-                                    Mẹo: Bạn có thể chia từng đoạn ≤500 từ dán
+                                    Mẹo: Bạn có thể chia từng đoạn ≤250 từ dán
                                     kiểm tra AI tiếng Việt thoải mái không mất
                                     lượt (lượt tải file PDF sau đăng nhập không
                                     chạy check AI cho tệp tiếng Việt).
@@ -1296,7 +1339,7 @@ export function PlagiarismCheckerSection() {
                     <span className="font-mono font-extrabold text-[#06162D]">
                       {activeMode === "file" && hasFreeFullCredit
                         ? `${wordCount.toLocaleString("vi-VN")} từ`
-                        : `${Math.min(wordCount, 500).toLocaleString("vi-VN")} / 500 từ`}
+                        : `${Math.min(wordCount, GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} / ${GUEST_PREVIEW_WORD_LIMIT} từ`}
                     </span>
 
                     {activeMode === "file" && hasFreeFullCredit ? (
@@ -1305,9 +1348,9 @@ export function PlagiarismCheckerSection() {
                           ? "Toàn bài · Đạo văn PDF (Không check AI tệp VI)"
                           : "Toàn bài · Xuất đủ 2 file PDF miễn phí"}
                       </span>
-                    ) : wordCount > 500 ? (
+                    ) : wordCount > GUEST_PREVIEW_WORD_LIMIT ? (
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
-                        +{(wordCount - 500).toLocaleString("vi-VN")} từ vượt
+                        +{(wordCount - GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} từ vượt
                         ngưỡng sẽ bị che mờ
                       </span>
                     ) : (
@@ -1324,7 +1367,9 @@ export function PlagiarismCheckerSection() {
                         style={{
                           width: `${wordLimitPct}%`,
                           backgroundColor:
-                            wordCount > 500 ? "#D97706" : "#2447E5",
+                            wordCount > GUEST_PREVIEW_WORD_LIMIT
+                              ? "#D97706"
+                              : "#2447E5",
                         }}
                       />
                     </div>
@@ -1332,7 +1377,8 @@ export function PlagiarismCheckerSection() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {isAuthenticated &&
+                  {isPortalSurface &&
+                    isAuthenticated &&
                     hasFreeFullCredit &&
                     activeMode === "paste" &&
                     wordCount >= 15 &&
@@ -1394,14 +1440,12 @@ export function PlagiarismCheckerSection() {
                   <span>Quét nguồn mở trực tiếp · Sẵn sàng</span>
                 </span>
 
-                {!quotaLoading && !isAuthenticated && (
+                {!isPortalSurface ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4A6B] ring-1 ring-[#DCE5FA]">
                     <Lock className="h-3 w-3 text-[#2447E5]" />
-                    <span>Khách · 500 từ</span>
+                    <span>Bản ngoài · Giới hạn 250 từ</span>
                   </span>
-                )}
-
-                {!quotaLoading && isAuthenticated && hasFreeFullCredit && (
+                ) : !quotaLoading && isAuthenticated && hasFreeFullCredit ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FC] px-2.5 py-1 text-[11px] font-extrabold text-[#2447E5] ring-1 ring-[#2447E5]/25">
                     <ShieldCheck className="h-3 w-3" />
                     <span>
@@ -1410,14 +1454,12 @@ export function PlagiarismCheckerSection() {
                         : `Còn ${quota?.remainingFreeFullChecks} lượt tải file Full PDF`}
                     </span>
                   </span>
-                )}
-
-                {!quotaLoading && isAuthenticated && !hasFreeFullCredit && (
+                ) : !quotaLoading && isAuthenticated && !hasFreeFullCredit ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
                     <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                     <span>Đã dùng 1/1 lượt PDF</span>
                   </span>
-                )}
+                ) : null}
               </div>
 
               {/* STATE 1: SCANNING PROGRESS */}
@@ -1519,7 +1561,7 @@ export function PlagiarismCheckerSection() {
                       </div>
                     </div>
 
-                    {isAuthenticated && quota?.lastReport && (
+                    {isPortalSurface && isAuthenticated && quota?.lastReport && (
                       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-3.5 text-xs text-emerald-950">
                         <div className="flex items-center gap-2 font-extrabold">
                           <FileCheck2 className="h-4 w-4 text-emerald-700" />
@@ -1556,14 +1598,14 @@ export function PlagiarismCheckerSection() {
                     )}
                   </div>
 
-                  {!isAuthenticated && (
+                  {!isAuthenticated ? (
                     <div className="rounded-2xl border border-[#2447E5]/20 bg-[#EEF3FF] p-3.5 text-xs">
                       <div className="font-extrabold text-[#06162D]">
-                        Đăng nhập để tải file kiểm tra toàn bài (1 lượt miễn phí)
+                        Đăng nhập để mở Tab Check Turnitin bên trong (1 lượt miễn phí)
                       </div>
                       <p className="mt-1 leading-relaxed text-[#475569]">
                         Mở khóa tải tệp <strong>.docx / .pdf / .txt / .md</strong>{" "}
-                        không giới hạn 500 từ &amp; xuất báo cáo PDF chi tiết.
+                        không giới hạn 250 từ &amp; xuất báo cáo PDF chi tiết.
                       </p>
                       <Link
                         href={LOGIN_REDIRECT_HREF}
@@ -1573,7 +1615,27 @@ export function PlagiarismCheckerSection() {
                         <span>Đăng nhập bằng Google ngay →</span>
                       </Link>
                     </div>
-                  )}
+                  ) : !isPortalSurface ? (
+                    <div className="rounded-2xl border border-[#2447E5]/20 bg-[#EEF3FF] p-3.5 text-xs">
+                      <div className="font-extrabold text-[#06162D]">
+                        Bạn đã đăng nhập — Mở Tab Check Turnitin đầy đủ bên trong
+                      </div>
+                      <p className="mt-1 leading-relaxed text-[#475569]">
+                        Tab bên ngoài chỉ giới hạn dán 250 từ (không tải tệp &amp;
+                        không xuất PDF). Chuyển vào tab{" "}
+                        <strong>Check Turnitin</strong> bên trong khu làm việc để
+                        dùng full chức năng tải tệp &amp; xuất PDF.
+                      </p>
+                      <Link
+                        href={PORTAL_TURNITIN_HREF}
+                        onClick={handleSavePendingBeforeLogin}
+                        className="v4-btn-solid v4-btn-sm mt-2.5 w-full justify-center"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Mở Tab Check Turnitin đầy đủ bên trong →</span>
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 /* STATE 3: INSTANT GPTZERO-STYLE ANALYSIS RESULTS */
@@ -1833,7 +1895,7 @@ export function PlagiarismCheckerSection() {
                   </div>
 
                   {/* 6. BOTTOM PDF DOWNLOAD / LOGIN UNLOCK BOX */}
-                  {result.canDownloadPdfs && effectiveSimDownloadUrl ? (
+                  {isPortalSurface && result.canDownloadPdfs && effectiveSimDownloadUrl ? (
                     <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-[#EEF3FF] p-3.5">
                       <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800">
                         <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1939,6 +2001,25 @@ export function PlagiarismCheckerSection() {
                         <span>Đăng nhập lấy kết quả đầy đủ</span>
                       </Link>
                     </div>
+                  ) : !isPortalSurface ? (
+                    <div className="rounded-2xl border border-[#2447E5]/25 bg-gradient-to-br from-[#EEF3FF] to-white p-3.5 text-xs">
+                      <div className="font-extrabold text-[#06162D]">
+                        Chuyển vào Tab Check Turnitin bên trong để tải file &amp; xuất PDF
+                      </div>
+                      <p className="mt-1 text-[#5C6884]">
+                        Tab bên ngoài giới hạn 250 từ, không tải tệp và không xuất
+                        báo cáo PDF. Toàn bộ tính năng full nằm gọn tại tab{" "}
+                        <strong>Check Turnitin</strong> bên trong khu làm việc.
+                      </p>
+                      <Link
+                        href={PORTAL_TURNITIN_HREF}
+                        onClick={handleSavePendingBeforeLogin}
+                        className="v4-btn-solid v4-btn-sm mt-2.5 w-full justify-center"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Mở Tab Check Turnitin đầy đủ bên trong →</span>
+                      </Link>
+                    </div>
                   ) : hasFreeFullCredit && activeMode === "paste" ? (
                     <div className="rounded-2xl border border-[#2447E5]/25 bg-gradient-to-br from-[#EEF3FF] to-white p-3.5 text-xs">
                       <div className="font-extrabold text-[#06162D]">
@@ -1947,7 +2028,7 @@ export function PlagiarismCheckerSection() {
                       </div>
                       <p className="mt-1 text-[#5C6884]">
                         Chuyển sang tab <strong>Tải file xuất PDF</strong> để
-                        tải tệp .docx/.pdf kiểm tra không giới hạn 500 từ.
+                        tải tệp .docx/.pdf kiểm tra không giới hạn 250 từ.
                       </p>
                       <button
                         type="button"
@@ -1969,7 +2050,7 @@ export function PlagiarismCheckerSection() {
                       </div>
                       <p className="mt-1 leading-relaxed text-[#5C6884]">
                         Bạn vẫn có thể dùng tab <strong>Dán văn bản</strong>{" "}
-                        kiểm tra nhanh 500 từ không giới hạn số lần, hoặc đặt cố
+                        kiểm tra nhanh 250 từ không giới hạn số lần, hoặc đặt cố
                         vấn hỗ trợ chỉnh sửa chuẩn học thuật.
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -1987,6 +2068,49 @@ export function PlagiarismCheckerSection() {
             </div>
           </div>
         </div>
+    </>
+  );
+
+  if (isPortalSurface) {
+    return <div id="kiem-tra-dao-van">{studioContent}</div>;
+  }
+
+  return (
+    <section
+      id="kiem-tra-dao-van"
+      aria-labelledby="v4-plagiarism-heading"
+      className="v4-sec-soft border-b border-[#E5EAF5] pt-6 pb-14 md:pt-8 md:pb-20"
+    >
+      <div className="v4-wrap">
+        {/* Top Heading Block (Public Outside Tab — 250-Word Preview Only) */}
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#2447E5]/20 bg-[#EEF2FC] px-3.5 py-1.5 text-xs font-extrabold tracking-wide text-[#2447E5]">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>
+              TAB CHECK TURNITIN · MIỄN PHÍ 250 TỪ TRƯỚC ĐĂNG NHẬP
+            </span>
+          </div>
+
+          <h1
+            id="v4-plagiarism-heading"
+            className="mt-3.5 text-2xl font-extrabold tracking-tight text-[#06162D] sm:text-3xl md:text-[34px] md:leading-[1.2]"
+          >
+            Dán văn bản kiểm tra đạo văn nguồn mở &amp; tỷ lệ AI ngay tại chỗ.
+          </h1>
+
+          <p className="mt-2.5 text-sm leading-relaxed text-[#5C6884] sm:text-base">
+            Bản xem trước ngoài trang chủ cho phép copy-paste tiếng Việt hoặc
+            tiếng Anh tối đa <strong>250 từ đầu</strong> (không tải tệp &amp;
+            không tải báo cáo PDF) —{" "}
+            <strong className="text-[#2447E5]">
+              đăng nhập vào tab Check Turnitin bên trong để tải file toàn bài
+              miễn phí 1 lần &amp; xuất báo cáo PDF đầy đủ
+            </strong>
+            .
+          </p>
+        </div>
+
+        {studioContent}
       </div>
     </section>
   );

@@ -5,6 +5,13 @@ import {
   runBrowserOpenSourceAndAiScan,
 } from "@/modules/plagiarism/browser-plagiarism-engine";
 import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
+import {
+  ALL_CANONICAL_ROUTES,
+  getUnifiedWorkspaceNav,
+  LIVE_ROUTES,
+} from "@/config/navigation";
+import sitemap from "@/app/sitemap";
+import { translateViToEn } from "@/lib/i18n/vi-en-dictionary";
 
 async function makeMockDocxFile(filename: string, paragraphs: string[]): Promise<File> {
   const zip = new JSZip();
@@ -202,10 +209,10 @@ describe("Student Persona Full AI Checker Matrix (14 Realistic & Adversarial Cas
     expect(res.aiDetection.detectedPct!).toBeGreaterThanOrEqual(50);
   });
 
-  it("Case 09: truncates Guest >500-word Vietnamese paste strictly at 500 words with blurred overflow & locked PDFs", async () => {
-    const longVi = `${CHATGPT_VI_WITH_MARKERS}\n\n${CHATGPT_VI_NO_TRANSITIONS}\n\n${CHATGPT_VI_WITH_MARKERS}\n\n${CHATGPT_VI_NO_TRANSITIONS}`;
+  it("Case 09: truncates Guest >250-word Vietnamese paste strictly at 250 words with blurred overflow & locked PDFs", async () => {
+    const longVi = `${CHATGPT_VI_WITH_MARKERS}\n\n${CHATGPT_VI_NO_TRANSITIONS}\n\n${CHATGPT_VI_WITH_MARKERS}`;
     const totalWords = longVi.trim().split(/\s+/).length;
-    expect(totalWords).toBeGreaterThan(550);
+    expect(totalWords).toBeGreaterThan(300);
 
     const res = await runBrowserOpenSourceAndAiScan({
       text: longVi,
@@ -216,8 +223,9 @@ describe("Student Persona Full AI Checker Matrix (14 Realistic & Adversarial Cas
     });
 
     expect(res.mode).toBe("GUEST_500_PREVIEW");
-    expect(res.analyzedWords).toBe(500);
-    expect(res.hiddenWordCount).toBe(totalWords - 500);
+    expect(res.wordLimit).toBe(250);
+    expect(res.analyzedWords).toBe(250);
+    expect(res.hiddenWordCount).toBe(totalWords - 250);
     expect(res.isTruncatedTo500).toBe(true);
     expect(res.blurredOverflowText.length).toBeGreaterThan(50);
     expect(res.canDownloadPdfs).toBe(false);
@@ -308,7 +316,7 @@ describe("Student Persona Full AI Checker Matrix (14 Realistic & Adversarial Cas
     expect(res.aiDetection.detectedPct!).toBeGreaterThanOrEqual(55);
   });
 
-  it("Case 14: handles exact word boundaries (15w, 500w unblurred, 501w blurred with 1 hidden word)", async () => {
+  it("Case 14: handles exact word boundaries (15w, 250w unblurred, 251w blurred with 1 hidden word)", async () => {
     const words15 = Array.from({ length: 15 }, (_, i) => `word${i + 1}`).join(" ") + ".";
     const res15 = await runBrowserOpenSourceAndAiScan({
       text: words15,
@@ -320,30 +328,66 @@ describe("Student Persona Full AI Checker Matrix (14 Realistic & Adversarial Cas
     expect(res15.totalWords).toBe(15);
     expect(res15.isTruncatedTo500).toBe(false);
 
-    const words500 = Array.from({ length: 500 }, (_, i) => `term${i + 1}`).join(" ") + ".";
-    const res500 = await runBrowserOpenSourceAndAiScan({
-      text: words500,
+    const words250 = Array.from({ length: 250 }, (_, i) => `term${i + 1}`).join(" ") + ".";
+    const res250 = await runBrowserOpenSourceAndAiScan({
+      text: words250,
       filename: "paste.txt",
       inputSource: "paste",
       isAuthenticated: false,
       fullMode: false,
     });
-    expect(res500.totalWords).toBe(500);
-    expect(res500.isTruncatedTo500).toBe(false);
-    expect(res500.hiddenWordCount).toBe(0);
+    expect(res250.totalWords).toBe(250);
+    expect(res250.isTruncatedTo500).toBe(false);
+    expect(res250.hiddenWordCount).toBe(0);
 
-    const words501 = `${words500} overflowword`;
-    const res501 = await runBrowserOpenSourceAndAiScan({
-      text: words501,
+    const words251 = `${words250} overflowword`;
+    const res251 = await runBrowserOpenSourceAndAiScan({
+      text: words251,
       filename: "paste.txt",
       inputSource: "paste",
       isAuthenticated: false,
       fullMode: false,
     });
-    expect(res501.totalWords).toBe(501);
-    expect(res501.analyzedWords).toBe(500);
-    expect(res501.isTruncatedTo500).toBe(true);
-    expect(res501.hiddenWordCount).toBe(1);
-    expect(res501.blurredOverflowText).toBe("overflowword");
+    expect(res251.totalWords).toBe(251);
+    expect(res251.analyzedWords).toBe(250);
+    expect(res251.isTruncatedTo500).toBe(true);
+    expect(res251.hiddenWordCount).toBe(1);
+    expect(res251.blurredOverflowText).toBe("overflowword");
+  });
+
+  it("Case 15: exposes dual Check Turnitin routes (public /check-turnitin outside + portal /client/check-turnitin inside), sitemap entry, and EN translation", () => {
+    expect(LIVE_ROUTES.turnitinPublic).toBe("/check-turnitin");
+    expect(LIVE_ROUTES.turnitinPortal).toBe("/client/check-turnitin");
+    expect(ALL_CANONICAL_ROUTES).toContain("/check-turnitin");
+    expect(ALL_CANONICAL_ROUTES).not.toContain("/client/check-turnitin");
+
+    const sitemapEntries = sitemap();
+    expect(
+      sitemapEntries.some((entry) => entry.url.endsWith("/check-turnitin"))
+    ).toBe(true);
+    expect(
+      sitemapEntries.some((entry) => entry.url.endsWith("/client/check-turnitin"))
+    ).toBe(false);
+
+    const clientNav = getUnifiedWorkspaceNav({ role: "CLIENT", mentorProfile: null });
+    const pendingNav = getUnifiedWorkspaceNav({
+      role: "CLIENT",
+      mentorProfile: { verificationStatus: "PENDING" },
+    });
+    const mentorNav = getUnifiedWorkspaceNav({
+      role: "MENTOR",
+      mentorProfile: { verificationStatus: "VERIFIED" },
+    });
+    const adminNav = getUnifiedWorkspaceNav({ role: "ADMIN", mentorProfile: null });
+
+    for (const nav of [clientNav, pendingNav, mentorNav, adminNav]) {
+      expect(nav).toContainEqual({
+        href: "/client/check-turnitin",
+        label: "Check Turnitin",
+        matchExact: true,
+      });
+    }
+
+    expect(translateViToEn("Check Turnitin")).toBe("Turnitin Check");
   });
 });

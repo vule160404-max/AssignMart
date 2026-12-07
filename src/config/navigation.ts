@@ -86,6 +86,8 @@ export const HOME_ROUTE = "/" as const;
 export const LIVE_ROUTES = {
   board: "/sanh-don",
   boardAlias: "/marketplace",
+  turnitinPublic: "/check-turnitin",
+  turnitinPortal: "/client/check-turnitin",
   orderTracking: "/theo-doi-don",
   library: "/library",
   policies: "/policies",
@@ -272,6 +274,7 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
     { href: "/client/sanh-don", label: "Sảnh đơn", matchExact: true },
     { href: "/client/orders/new", label: "Đăng bài mới", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn" },
+    { href: "/client/check-turnitin", label: "Check Turnitin", matchExact: true },
     { href: "/mentor/kyc", label: "Đăng ký CTV", matchExact: true },
   ],
   MENTOR: [
@@ -280,6 +283,7 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
     { href: "/mentor", label: "Đơn nhận làm", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn" },
+    { href: "/client/check-turnitin", label: "Check Turnitin", matchExact: true },
     { href: "/mentor/kyc", label: "CTV", matchExact: true },
   ],
   ADMIN: [
@@ -287,6 +291,7 @@ export const WORKSPACE_NAV_BY_ROLE: Record<
     { href: "/mentor/market", label: "Sảnh nhận bài", matchExact: true },
     { href: "/theo-doi-don", label: "Theo dõi đơn" },
     { href: "/client", label: "Đơn tôi đăng", matchExact: true },
+    { href: "/client/check-turnitin", label: "Check Turnitin", matchExact: true },
   ],
 };
 
@@ -338,6 +343,7 @@ export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
     id: "tinh-nang",
     title: "Tính năng",
     links: [
+      { href: "/check-turnitin", label: "Check Turnitin & AI miễn phí" },
       { href: "/khoa-coc-hai-dau", label: "Giữ tiền trung gian 2 chiều" },
       { href: "/soi-bai-dau-mo", label: "Xem trước bài đóng dấu mờ" },
       { href: "/phong-an-danh", label: "Phòng làm việc ẩn danh" },
@@ -378,6 +384,7 @@ export const FOOTER_LINK_COLUMNS: readonly FooterLinkColumn[] = [
 ] as const;
 
 export const ALL_CANONICAL_ROUTES = [
+  "/check-turnitin",
   "/khoa-coc-hai-dau",
   "/sanh-don",
   "/soi-bai-dau-mo",

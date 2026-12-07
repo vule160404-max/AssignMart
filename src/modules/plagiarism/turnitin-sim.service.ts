@@ -14,7 +14,7 @@ import {
 
 export { isVietnameseDocumentText, VIETNAMESE_FILE_AI_BLOCKED_MESSAGE };
 
-export const GUEST_WORD_LIMIT = 500;
+export const GUEST_WORD_LIMIT = 250;
 export const MAX_PLAGIARISM_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
 export const FREE_FULL_CHECKS_PER_USER = 1;
 export const ALLOWED_CHECK_EXTENSIONS = new Set([".docx", ".pdf", ".txt", ".md"]);
@@ -702,7 +702,7 @@ function trimSegmentsForStorage(
 function buildSyntheticPdfBlurSample(hiddenWords: number): string {
   if (hiddenWords <= 0) return "";
   const filler =
-    "Phần nội dung tiếp theo trong tài liệu PDF của bạn vượt quá ngưỡng 500 từ xem trước miễn phí ngoài trang chủ. Đăng nhập bằng tài khoản Google để hệ thống đối chiếu toàn bộ các trang còn lại, kiểm tra chi tiết từng đoạn trùng lặp nguồn học thuật, đánh giá văn phong AI và tải trọn bộ 2 báo cáo PDF.";
+    "Phần nội dung tiếp theo trong tài liệu PDF của bạn vượt quá ngưỡng 250 từ xem trước miễn phí ngoài trang chủ. Đăng nhập bằng tài khoản Google để hệ thống đối chiếu toàn bộ các trang còn lại, kiểm tra chi tiết từng đoạn trùng lặp nguồn học thuật, đánh giá văn phong AI và tải trọn bộ 2 báo cáo PDF.";
   return `${filler} ${filler}`.slice(0, 520);
 }
 

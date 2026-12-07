@@ -14,7 +14,7 @@ import type {
   PlagiarismCheckPublicDto,
 } from "./turnitin-sim.service";
 
-const BROWSER_GUEST_WORD_LIMIT = 500;
+const BROWSER_GUEST_WORD_LIMIT = 250;
 const BROWSER_MAX_FILE_BYTES = 15 * 1024 * 1024;
 const CORS_FETCH_TIMEOUT_MS = 3800;
 

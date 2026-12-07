@@ -14,6 +14,7 @@ import {
   ChevronDown,
   LogOut,
   Settings,
+  Sparkles,
   UserCheck,
   Wallet,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 } from "@/components/portal/PageTransitionShell";
 import {
   getUnifiedWorkspaceNav,
+  LIVE_ROUTES,
   MEGA_MENU_GROUPS,
   MEGA_MENU_ORDER,
   type MegaMenuKey,
@@ -40,6 +42,7 @@ import { getMemberPrimaryBadgeVi } from "@/lib/member-tiers";
 import type { SessionUser } from "@/lib/auth";
 
 const MEGA_CLOSE_DELAY_MS = 150;
+const NAV_USER_CACHE_KEY = "am_cached_nav_user";
 
 function formatVndClient(val: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(Math.trunc(val))}đ`;
@@ -117,13 +120,57 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
   useEffect(() => {
     if (resolvedInitial !== undefined) {
       setCurrentUser(resolvedInitial);
-      // Sync client hint cookie when an authenticated server page renders MegaNavbar
-      if (resolvedInitial && typeof document !== "undefined") {
-        document.cookie =
-          "am_has_session=1; path=/; max-age=1209600; SameSite=Lax";
+      // Sync client hint cookie & cross-layout nav cache when an authenticated server page renders MegaNavbar
+      if (typeof document !== "undefined") {
+        if (resolvedInitial) {
+          document.cookie =
+            "am_has_session=1; path=/; max-age=1209600; SameSite=Lax";
+          try {
+            window.sessionStorage.setItem(
+              NAV_USER_CACHE_KEY,
+              JSON.stringify(resolvedInitial)
+            );
+          } catch {
+            // Ignore storage errors
+          }
+        } else {
+          try {
+            window.sessionStorage.removeItem(NAV_USER_CACHE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+        }
       }
     }
   }, [resolvedInitial]);
+
+  // Zero-flash session restore before paint when navigating from (portal) -> static (public) pages like /check-turnitin
+  useLayoutEffect(() => {
+    if (resolvedInitial !== undefined || currentUser) return;
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const hasHintCookie = document.cookie
+      .split(";")
+      .some((p) => p.trim() === "am_has_session=1");
+    if (!hasHintCookie) {
+      try {
+        window.sessionStorage.removeItem(NAV_USER_CACHE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
+    try {
+      const raw = window.sessionStorage.getItem(NAV_USER_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SessionUser;
+        if (parsed && typeof parsed.id === "string") {
+          setCurrentUser(parsed);
+        }
+      }
+    } catch {
+      // Ignore malformed cache
+    }
+  }, [resolvedInitial, currentUser]);
 
   // Load UI preferences (balance privacy & reduced motion)
   useEffect(() => {
@@ -172,7 +219,20 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
       if (!res.ok) return;
       const data = await res.json();
       if ("user" in data) {
-        setCurrentUser(data.user ?? null);
+        const nextUser = (data.user ?? null) as SessionUser | null;
+        setCurrentUser(nextUser);
+        try {
+          if (nextUser) {
+            window.sessionStorage.setItem(
+              NAV_USER_CACHE_KEY,
+              JSON.stringify(nextUser)
+            );
+          } else {
+            window.sessionStorage.removeItem(NAV_USER_CACHE_KEY);
+          }
+        } catch {
+          // Ignore storage errors
+        }
       }
     } catch {
       // Ignore background sync failure
@@ -453,6 +513,11 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
     setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      try {
+        window.sessionStorage.removeItem(NAV_USER_CACHE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       setCurrentUser(null);
       setSettingsModalOpen(false);
       closeAllMenus();
@@ -538,6 +603,25 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                   !isSetupComplete ? (
                     <div className="flex items-center gap-2.5">
                       <Link
+                        href={LIVE_ROUTES.turnitinPublic}
+                        className={[
+                          "am-nav-turnitin-btn",
+                          pathname === LIVE_ROUTES.turnitinPublic
+                            ? "is-current"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-current={
+                          pathname === LIVE_ROUTES.turnitinPublic
+                            ? "page"
+                            : undefined
+                        }
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span>Check Turnitin</span>
+                      </Link>
+                      <Link
                         href="/onboarding"
                         className="v4-btn-solid v4-btn-sm whitespace-nowrap"
                       >
@@ -558,7 +642,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                     {/* DEDICATED WORKSPACE NAV BAR WITH HARDWARE-ACCELERATED SLIDING PILL */}
                     <div
                       ref={wsListRef}
-                      className="am-nav-menu-list relative rounded-xl bg-[#F7FAFF] p-1 ring-1 ring-[#E5ECF9]"
+                      className="am-nav-menu-list relative max-w-full overflow-x-auto rounded-xl bg-[#F7FAFF] p-1 ring-1 ring-[#E5ECF9] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                     >
                       <span
                         aria-hidden="true"
@@ -608,13 +692,22 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                                 setPendingHref(item.href);
                               }
                             }}
-                            className={`relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors duration-150 ${
+                            className={`relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors duration-150 xl:px-3 xl:text-[13px] ${
                               isActive
                                 ? "text-[#1D4ED8]"
                                 : "text-[#36415C] hover:text-[#0B2559]"
                             }`}
                             aria-current={isActive ? "page" : undefined}
                           >
+                            {item.href === LIVE_ROUTES.turnitinPortal && (
+                              <Sparkles
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  isActive
+                                    ? "text-[#1D4ED8]"
+                                    : "text-[#2447E5]"
+                                }`}
+                              />
+                            )}
                             {isVerifiedContributor &&
                               item.href === "/mentor/kyc" && (
                                 <BlueVerifiedTick size="sm" />
@@ -640,7 +733,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                         className="inline-flex h-9 shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap rounded-full border border-[#12489B]/20 bg-[#F3F7FE] px-3 text-xs font-bold text-[#0B2559] transition-[background-color,border-color] duration-150 hover:border-[#12489B]/45 hover:bg-[#E8F1FE]"
                       >
                         <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#12489B]" />
-                        <span className="font-mono">
+                        <span className="max-w-[115px] truncate font-mono xl:max-w-none">
                           {activeUsername ? `@${activeUsername}` : `#${cleanCode}`}
                         </span>
                         <span aria-hidden="true" className="text-slate-300">
@@ -867,6 +960,27 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           </button>
                         );
                       })()}
+
+                      <Link
+                        href={LIVE_ROUTES.turnitinPublic}
+                        className={[
+                          "am-nav-turnitin-btn ml-1",
+                          pathname === LIVE_ROUTES.turnitinPublic
+                            ? "is-current"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        aria-current={
+                          pathname === LIVE_ROUTES.turnitinPublic
+                            ? "page"
+                            : undefined
+                        }
+                        onMouseEnter={closeMegaImmediate}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span>Check Turnitin</span>
+                      </Link>
                     </div>
 
                     <div className="am-nav-actions relative">
@@ -898,19 +1012,45 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
 
               {/* MOBILE CONTROLS (< 960px) */}
               <div className="am-nav-mobile-controls gap-1.5">
+                {(() => {
+                  const mobileTurnitinHref =
+                    currentUser && isSetupComplete
+                      ? LIVE_ROUTES.turnitinPortal
+                      : LIVE_ROUTES.turnitinPublic;
+                  const mobileTurnitinActive = pathname === mobileTurnitinHref;
+                  return (
+                    <Link
+                      href={mobileTurnitinHref}
+                      onClick={closeAllMenus}
+                      aria-current={mobileTurnitinActive ? "page" : undefined}
+                      className={`hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[11.5px] font-bold transition-colors min-[385px]:inline-flex ${
+                        mobileTurnitinActive
+                          ? "border-[#1631AE] bg-[#2447E5] text-white"
+                          : "border-[#2447E5]/30 bg-[#EEF3FF] text-[#1D4ED8] hover:bg-[#E2ECFE]"
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <span>Turnitin</span>
+                    </Link>
+                  );
+                })()}
+
                 {currentUser ? (
                   <button
                     type="button"
                     onClick={() => handleOpenModal("withdraw")}
                     className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#12489B]/20 bg-[#F3F7FE] px-2.5 font-mono text-[11px] font-bold text-[#0B2559]"
                   >
-                    <span>
+                    <span className="max-w-[92px] truncate">
                       {activeUsername ? `@${activeUsername}` : `#${cleanCode}`}
                     </span>
-                    <span aria-hidden="true" className="text-slate-300">
+                    <span
+                      aria-hidden="true"
+                      className="hidden text-slate-300 min-[460px]:inline"
+                    >
                       |
                     </span>
-                    <span className="text-[#059669] tabular-nums">
+                    <span className="hidden text-[#059669] tabular-nums min-[460px]:inline">
                       {displayedBalance}
                     </span>
                   </button>
@@ -1072,6 +1212,9 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                         }`}
                       >
                         <span className="inline-flex items-center gap-1.5">
+                          {item.href === LIVE_ROUTES.turnitinPortal && (
+                            <Sparkles className="h-4 w-4 text-[#2447E5]" />
+                          )}
                           {isVerifiedContributor &&
                             item.href === "/mentor/kyc" && (
                               <BlueVerifiedTick size="sm" />
@@ -1127,6 +1270,21 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                   className="am-mob-direct"
                   style={{ borderTop: "none", paddingTop: 0 }}
                 >
+                  <Link
+                    href={LIVE_ROUTES.turnitinPublic}
+                    className="mb-1.5 flex items-center gap-2.5 rounded-xl border border-[#2447E5]/25 bg-[#EEF3FF] px-3 py-2.5 text-[#0B2559] transition-colors hover:bg-[#E2ECFE]"
+                    onClick={closeAllMenus}
+                  >
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2447E5] text-white">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                    <span className="am-mob-link__text">
+                      <strong className="text-[#1D4ED8]">
+                        Check Turnitin &amp; AI
+                      </strong>
+                      <small>Quét đạo văn nguồn mở &amp; AI miễn phí 250 từ</small>
+                    </span>
+                  </Link>
                   {NAV_LIVE_LINKS.map((direct) => (
                     <Link
                       key={direct.href}
