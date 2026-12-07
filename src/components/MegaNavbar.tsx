@@ -117,6 +117,11 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
   useEffect(() => {
     if (resolvedInitial !== undefined) {
       setCurrentUser(resolvedInitial);
+      // Sync client hint cookie when an authenticated server page renders MegaNavbar
+      if (resolvedInitial && typeof document !== "undefined") {
+        document.cookie =
+          "am_has_session=1; path=/; max-age=1209600; SameSite=Lax";
+      }
     }
   }, [resolvedInitial]);
 

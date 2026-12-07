@@ -27,6 +27,7 @@ import {
   generateBrowserTurnitinSimPdfBlob,
   runBrowserOpenSourceAndAiScan,
 } from "@/modules/plagiarism/browser-plagiarism-engine";
+import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
 import type { PlagiarismCheckPublicDto } from "@/modules/plagiarism/turnitin-sim.service";
 
 interface QuotaLastReportDto {
@@ -417,6 +418,96 @@ export function PlagiarismCheckerSection() {
       (quota.isUnlimitedAdmin || quota.remainingFreeFullChecks > 0)
   );
   const activeMode: "paste" | "file" = isAuthenticated ? inputMode : "paste";
+  const pastedIsVietnamese = pastedText.trim()
+    ? isVietnameseDocumentText(pastedText)
+    : false;
+
+  const handleRunFullEnglishPasteScan = async () => {
+    setErrorMsg(null);
+    setClipboardNotice(null);
+    clearBlobUrls();
+    const cleaned = pastedText.trim();
+    const wc = countWordsClient(cleaned);
+    if (wc < 15) {
+      setErrorMsg("Vui lòng dán tối thiểu 15 từ để phân tích.");
+      return;
+    }
+    if (isVietnameseDocumentText(cleaned)) {
+      setErrorMsg(
+        "Lượt xuất full 2 PDF (Đạo văn + AI) chỉ áp dụng cho bài tiếng Anh. Với tiếng Việt bạn có thể dán kiểm tra AI trực tiếp miễn phí 500 từ/lần."
+      );
+      return;
+    }
+    setChecking(true);
+    try {
+      const qRes = await fetch("/api/plagiarism/consume-quota", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originalFilename: "English_Essay_Full.txt",
+          totalWords: wc,
+          isVietnameseFile: false,
+        }),
+      });
+      const qJson = (await qRes.json().catch(() => null)) as
+        | {
+            ok: true;
+            submissionId: string;
+            submissionDate: string;
+            remainingFreeFullChecks: number;
+          }
+        | { ok: false; error?: string }
+        | null;
+      if (!qRes.ok || !qJson || !qJson.ok) {
+        setErrorMsg(
+          (qJson && "error" in qJson && qJson.error) ||
+            "Không thể xác nhận lượt miễn phí."
+        );
+        return;
+      }
+
+      const scanResult = await runBrowserOpenSourceAndAiScan({
+        text: cleaned,
+        filename: "English_Essay_Full.txt",
+        inputSource: "file",
+        isAuthenticated: true,
+        fullMode: true,
+        submissionIdOverride: qJson.submissionId,
+        submissionDateOverride: qJson.submissionDate,
+        remainingFreeFullChecks: qJson.remainingFreeFullChecks,
+      });
+
+      const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
+      const [simBlob, aiBlob] = await Promise.all([
+        generateBrowserTurnitinSimPdfBlob({
+          type: "similarity",
+          result: scanResult,
+          author: authorLabel,
+        }),
+        generateBrowserTurnitinSimPdfBlob({
+          type: "ai",
+          result: scanResult,
+          author: authorLabel,
+        }),
+      ]);
+      const simUrl = URL.createObjectURL(simBlob);
+      const aiUrl = URL.createObjectURL(aiBlob);
+      blobUrlsRef.current.push(simUrl, aiUrl);
+      setBlobSimPdfUrl(simUrl);
+      setBlobAiPdfUrl(aiUrl);
+      setResult(scanResult);
+      setIsEditing(false);
+      void fetchQuota();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Không thể xuất báo cáo toàn bài. Vui lòng thử lại."
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const handleRunScan = async () => {
     setErrorMsg(null);
@@ -945,21 +1036,46 @@ export function PlagiarismCheckerSection() {
                                   <span>Đăng nhập lấy kết quả đầy đủ</span>
                                 </Link>
                               </>
-                            ) : hasFreeFullCredit ? (
+                            ) : hasFreeFullCredit &&
+                              activeMode === "paste" &&
+                              !pastedIsVietnamese ? (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setInputMode("file");
-                                  setResult(null);
-                                  setIsEditing(true);
-                                }}
+                                onClick={() => void handleRunFullEnglishPasteScan()}
                                 className="v4-btn-solid v4-btn-sm mt-2.5"
                               >
-                                <Upload className="h-3.5 w-3.5" />
+                                <ShieldCheck className="h-3.5 w-3.5" />
                                 <span>
-                                  Chuyển sang Tải file để dùng 1 lượt miễn phí toàn bài
+                                  Dùng 1 lượt miễn phí mở khóa toàn bài tiếng Anh
+                                  &amp; Xuất 2 PDF
                                 </span>
                               </button>
+                            ) : hasFreeFullCredit ? (
+                              <div className="mt-2 flex flex-col items-center gap-1.5">
+                                {activeMode === "paste" && pastedIsVietnamese && (
+                                  <p className="max-w-md text-[11px] text-[#475569]">
+                                    Mẹo: Bạn có thể chia từng đoạn ≤500 từ dán
+                                    kiểm tra AI tiếng Việt thoải mái không mất
+                                    lượt (lượt tải file PDF sau đăng nhập không
+                                    chạy check AI cho tệp tiếng Việt).
+                                  </p>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInputMode("file");
+                                    setResult(null);
+                                    setIsEditing(true);
+                                  }}
+                                  className="v4-btn-solid v4-btn-sm"
+                                >
+                                  <Upload className="h-3.5 w-3.5" />
+                                  <span>
+                                    Chuyển sang Tải file để dùng 1 lượt miễn phí
+                                    toàn bài
+                                  </span>
+                                </button>
+                              </div>
                             ) : (
                               <Link
                                 href="/client/orders/new"
@@ -1215,33 +1331,51 @@ export function PlagiarismCheckerSection() {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  disabled={checking || extractingFile}
-                  onClick={handleRunScan}
-                  className="v4-btn-solid px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-65"
-                >
-                  {checking ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Đang quét nguồn mở trực tiếp...</span>
-                    </>
-                  ) : activeMode === "file" && hasFreeFullCredit ? (
-                    <>
-                      <ShieldCheck className="h-4 w-4" />
-                      <span>
-                        {pickedFileInfo?.isVietnamese
-                          ? "Quét Đạo văn & Xuất PDF Trùng lặp"
-                          : "Quét toàn bài & Xuất 2 PDF miễn phí"}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      <span>Quét Đạo văn &amp; AI</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAuthenticated &&
+                    hasFreeFullCredit &&
+                    activeMode === "paste" &&
+                    wordCount >= 15 &&
+                    !pastedIsVietnamese && (
+                      <button
+                        type="button"
+                        disabled={checking || extractingFile}
+                        onClick={() => void handleRunFullEnglishPasteScan()}
+                        className="v4-btn-outline px-3.5 py-2.5 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-65"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Quét toàn bài &amp; 2 PDF (1 lượt)</span>
+                      </button>
+                    )}
+
+                  <button
+                    type="button"
+                    disabled={checking || extractingFile}
+                    onClick={handleRunScan}
+                    className="v4-btn-solid px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-65"
+                  >
+                    {checking ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Đang quét nguồn mở trực tiếp...</span>
+                      </>
+                    ) : activeMode === "file" && hasFreeFullCredit ? (
+                      <>
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>
+                          {pickedFileInfo?.isVietnamese
+                            ? "Quét Đạo văn & Xuất PDF Trùng lặp"
+                            : "Quét toàn bài & Xuất 2 PDF miễn phí"}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        <span>Quét Đạo văn &amp; AI</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
 

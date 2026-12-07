@@ -82,6 +82,10 @@ export function PageTransitionShell({
   const pathname = usePathname();
 
   useEffect(() => {
+    if (userId && typeof document !== "undefined") {
+      document.cookie =
+        "am_has_session=1; path=/; max-age=1209600; SameSite=Lax";
+    }
     const syncMotion = () => {
       const prefs = readUserUiPreferences(userId);
       document.documentElement.dataset.reducedMotion = prefs.reducedMotion

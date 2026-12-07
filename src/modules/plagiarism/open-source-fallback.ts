@@ -86,12 +86,20 @@ const AI_MARKERS_EN = [
   "synergy",
   "framework",
   "in conclusion",
+  "in summary",
   "it is important to note",
+  "it is essential",
   "plays a crucial role",
+  "plays a pivotal",
   "on the other hand",
   "in today's",
+  "rapidly evolving",
   "serves as a",
   "it is worth noting",
+  "not only",
+  "a wide range of",
+  "key takeaway",
+  "sustainable competitive advantage",
 ];
 
 const AI_MARKERS_VI = [
@@ -101,19 +109,62 @@ const AI_MARKERS_VI = [
   "tóm lại",
   "kết luận lại",
   "đóng vai trò quan trọng",
+  "đóng vai trò",
   "không thể phủ nhận",
   "tuy nhiên",
   "do đó",
   "hơn nữa",
   "mặt khác",
   "trong bối cảnh",
+  "bối cảnh hiện nay",
   "góp phần",
   "toàn diện",
   "nâng cao hiệu quả",
+  "nâng cao chất lượng",
+  "nâng cao nhận thức",
   "tối ưu hóa",
   "chìa khóa",
   "thúc đẩy sự phát triển",
+  "phát triển bền vững",
+  "không chỉ",
+  "mà còn",
+  "một cách hiệu quả",
+  "giải pháp đồng bộ",
+  "mang lại giá trị",
+  "dưới đây là",
 ];
+
+const ZERO_WIDTH_GLOBAL_RE = /[\u200B-\u200D\uFEFF\u2060]/g;
+const HOMOGLYPH_MAP: Record<string, string> = {
+  а: "a",
+  е: "e",
+  о: "o",
+  р: "p",
+  с: "c",
+  х: "x",
+  у: "y",
+  і: "i",
+  А: "A",
+  Е: "E",
+  О: "O",
+  Р: "P",
+  С: "C",
+  Х: "X",
+  І: "I",
+  α: "a",
+  ο: "o",
+  ε: "e",
+};
+
+function cleanForAiScoring(raw: string): string {
+  return raw
+    .replace(ZERO_WIDTH_GLOBAL_RE, "")
+    .replace(/[аеорсхуіАЕОРСХІαοε]/g, (ch) => HOMOGLYPH_MAP[ch] ?? ch)
+    .normalize("NFC");
+}
+
+const HUMAN_VOICE_RE =
+  /(?:^|[\s,.;:!?("'])((?:em|mình|tớ|tụi em|chúng em|thật ra|kiểu như|nói thật|thiệt sự|trời ơi|chắc chắn là|hồi trước|hôm bữa|nhớ lại|i think|honestly|personally|kinda|gonna|imo|tbh|actually i|my professor|in my class))(?=$|[\s,.;:!?)"'])/iu;
 
 const REF_HEADING_RE =
   /^(references|bibliography|works cited|tài liệu tham khảo|danh mục tài liệu tham khảo)\b/i;
@@ -776,40 +827,42 @@ function findCandidateSpans(
   return hits;
 }
 
-function scoreParagraphAi(text: string): { prob: number; signals: string[] } {
+function scoreParagraphAi(rawText: string): { prob: number; signals: string[] } {
+  const text = cleanForAiScoring(rawText);
   const words = normalizeTokens(text);
   if (words.length < 15) return { prob: 0, signals: [] };
 
   const sentences = text
     .trim()
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.trim())
     .filter((s) => s.split(/\s+/).length >= 3);
   const sentLens =
     sentences.length > 0 ? sentences.map((s) => s.split(/\s+/).length) : [words.length];
 
   const meanLen = sentLens.reduce((a, b) => a + b, 0) / sentLens.length;
-  let burstinessScore = 0.2;
+  let cv = 0.35;
+  let burstinessScore = 0.25;
   if (sentLens.length >= 2) {
     const variance =
       sentLens.reduce((acc, x) => acc + (x - meanLen) ** 2, 0) / sentLens.length;
-    const cv = Math.sqrt(variance) / Math.max(1, meanLen);
-    burstinessScore = Math.max(0, Math.min(1, 1 - cv / 0.55));
-  } else if (meanLen >= 14 && meanLen <= 28) {
-    burstinessScore = 0.45;
+    cv = Math.sqrt(variance) / Math.max(1, meanLen);
+    burstinessScore = Math.max(0, Math.min(1, 1 - cv / 0.58));
+  } else if (meanLen >= 13 && meanLen <= 32) {
+    burstinessScore = 0.52;
   }
 
   const lower = text.toLowerCase();
   let markerHits = 0;
   for (const m of AI_MARKERS_EN) if (lower.includes(m)) markerHits += 1;
   for (const m of AI_MARKERS_VI) if (lower.includes(m)) markerHits += 1;
-  const markerDensity = markerHits / Math.max(1, words.length / 50);
-  const markerScore = Math.min(1, markerDensity / 2.2);
+  const markerDensity = markerHits / Math.max(1, words.length / 55);
+  const markerScore = Math.min(1, markerDensity / 1.85);
 
   const uniq = new Set(words);
   const ttr = uniq.size / words.length;
   const expectedTtr = words.length < 60 ? 0.72 : 0.58;
-  const ttrScore = Math.max(0, Math.min(1, 1 - Math.abs(ttr - expectedTtr) * 2.4));
+  const ttrScore = Math.max(0, Math.min(1, 1 - Math.abs(ttr - expectedTtr) * 2.3));
 
   const counts = new Map<string, number>();
   for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
@@ -819,25 +872,41 @@ function scoreParagraphAi(text: string): { prob: number; signals: string[] } {
     entropy -= p * Math.log2(p);
   }
   const normEnt = Math.min(1, entropy / Math.max(1, Math.log2(words.length)));
-  const entScore = Math.max(0, Math.min(1, (normEnt - 0.65) / 0.3));
+  const entScore = Math.max(0, Math.min(1, (normEnt - 0.62) / 0.3));
+
+  const wordLens = words.map((w) => w.length);
+  const meanWLen = wordLens.reduce((a, b) => a + b, 0) / wordLens.length;
+  const wVar =
+    wordLens.reduce((acc, x) => acc + (x - meanWLen) ** 2, 0) / wordLens.length;
+  const wCv = Math.sqrt(wVar) / Math.max(1, meanWLen);
+  const cadenceScore = Math.max(0, Math.min(1, 1 - (wCv - 0.25) / 0.55));
 
   const starters = sentences
     .map((s) => s.split(/\s+/)[0]?.toLowerCase() ?? "")
     .filter(Boolean);
   const starterRep =
-    starters.length >= 3 ? 1 - new Set(starters).size / starters.length : 0.2;
+    starters.length >= 3 ? 1 - new Set(starters).size / starters.length : 0.22;
 
-  const prob = Math.max(
-    0,
-    Math.min(
-      1,
-      0.3 * burstinessScore +
-        0.3 * markerScore +
-        0.16 * ttrScore +
-        0.14 * entScore +
-        0.1 * starterRep
-    )
-  );
+  const hasMarkdownAiCue = /\*\*[^*]{2,60}\*\*|^#{1,4}\s/m.test(text) ? 0.09 : 0;
+  const hasBulletListAiCue =
+    (text.match(/(?:^|\n)\s*(?:[-•*]|\d+[.)])\s+/g) ?? []).length >= 3 ? 0.08 : 0;
+
+  let prob =
+    0.29 * burstinessScore +
+    0.24 * markerScore +
+    0.15 * ttrScore +
+    0.14 * entScore +
+    0.11 * cadenceScore +
+    0.07 * starterRep +
+    hasMarkdownAiCue +
+    hasBulletListAiCue;
+
+  const hasHumanVoice = HUMAN_VOICE_RE.test(lower);
+  const hasExpressivePunct = /[!?]/.test(text);
+  if (hasHumanVoice) prob -= 0.18;
+  if (cv >= 0.52) prob -= 0.14;
+  if (hasExpressivePunct && (hasHumanVoice || cv >= 0.36)) prob -= 0.08;
+  prob = Math.max(0, Math.min(1, prob));
 
   const signals: string[] = [];
   if (burstinessScore >= 0.55) signals.push("uniform_sentence_cadence");
@@ -872,6 +941,17 @@ function splitSentenceWordRanges(words: string[]): Array<{ ws: number; we: numbe
 }
 
 function detectHomoglyphFlags(plainText: string): MicroserviceIntegrityFlag[] {
+  const flags: MicroserviceIntegrityFlag[] = [];
+  const zwMatches = plainText.match(ZERO_WIDTH_GLOBAL_RE);
+  if (zwMatches && zwMatches.length > 0) {
+    flags.push({
+      flag_type: "Hidden Characters",
+      severity: "high",
+      count: zwMatches.length,
+      description: `Phát hiện ${zwMatches.length} ký tự ẩn Zero-Width chèn giữa văn bản (dấu hiệu né bộ lọc AI).`,
+      suspect_chars: zwMatches.length,
+    });
+  }
   let suspectWords = 0;
   for (const token of plainText.split(/\s+/)) {
     const hasLatin = /[A-Za-zÀ-ỹ]/.test(token);
@@ -880,16 +960,16 @@ function detectHomoglyphFlags(plainText: string): MicroserviceIntegrityFlag[] {
       suspectWords += 1;
     }
   }
-  if (suspectWords === 0) return [];
-  return [
-    {
+  if (suspectWords > 0) {
+    flags.push({
       flag_type: "Replaced Characters",
       severity: "high",
       count: suspectWords,
       description: `Phát hiện ${suspectWords} từ có dấu hiệu trộn ký tự Cyrillic/Hy Lạp thay thế chữ Latin.`,
       suspect_chars: suspectWords,
-    },
-  ];
+    });
+  }
+  return flags;
 }
 
 export async function runCloudOpenSourceAndAiAnalysis(
@@ -1151,54 +1231,104 @@ export async function runCloudOpenSourceAndAiAnalysis(
   let aiRevWords = 0;
   let weightedSum = 0;
 
-  for (const blk of bodyBlocks) {
-    if (blk.words.length < 12) continue;
-    aiQualifyingWords += blk.words.length;
-    const { prob: paraProb } = scoreParagraphAi(blk.text);
-    weightedSum += blk.words.length * paraProb;
+  const evalGroups: InternalBlock[][] = [];
+  let pendingShort: InternalBlock[] = [];
+  let pendingWords = 0;
 
-    const sentRanges = splitSentenceWordRanges(blk.words);
-    if (sentRanges.length >= 4) {
-      const winSize = 2;
-      const covered = new Set<number>();
-      for (let si = 0; si <= sentRanges.length - winSize; si += 1) {
-        const ws = sentRanges[si].ws;
-        const we = sentRanges[si + winSize - 1].we;
-        const { prob: wProb } = scoreParagraphAi(blk.words.slice(ws, we).join(" "));
-        const eff = 0.7 * wProb + 0.3 * paraProb;
-        if (eff >= 0.5) {
-          const label = eff >= 0.64 ? "ai_only" : "ai_revised";
-          const uncovered: number[] = [];
-          for (let k = ws; k < we; k += 1) {
-            if (!covered.has(k)) {
-              covered.add(k);
-              uncovered.push(k);
+  const flushPending = () => {
+    if (pendingShort.length === 0) return;
+    if (pendingWords >= 15 || evalGroups.length === 0) {
+      evalGroups.push(pendingShort);
+    } else {
+      evalGroups[evalGroups.length - 1].push(...pendingShort);
+    }
+    pendingShort = [];
+    pendingWords = 0;
+  };
+
+  for (const blk of bodyBlocks) {
+    if (blk.words.length >= 18) {
+      flushPending();
+      evalGroups.push([blk]);
+    } else {
+      pendingShort.push(blk);
+      pendingWords += blk.words.length;
+      if (pendingWords >= 28) flushPending();
+    }
+  }
+  flushPending();
+
+  for (const grp of evalGroups) {
+    const grpWordCount = grp.reduce((acc, b) => acc + b.words.length, 0);
+    if (grpWordCount < 15) continue;
+    aiQualifyingWords += grpWordCount;
+
+    if (grp.length === 1) {
+      const blk = grp[0];
+      const { prob: paraProb } = scoreParagraphAi(blk.text);
+      weightedSum += blk.words.length * paraProb;
+
+      const sentRanges = splitSentenceWordRanges(blk.words);
+      if (sentRanges.length >= 4) {
+        const winSize = 2;
+        const covered = new Set<number>();
+        for (let si = 0; si <= sentRanges.length - winSize; si += 1) {
+          const ws = sentRanges[si].ws;
+          const we = sentRanges[si + winSize - 1].we;
+          const { prob: wProb } = scoreParagraphAi(blk.words.slice(ws, we).join(" "));
+          const eff = 0.7 * wProb + 0.3 * paraProb;
+          if (eff >= 0.45) {
+            const label = eff >= 0.6 ? "ai_only" : "ai_revised";
+            const uncovered: number[] = [];
+            for (let k = ws; k < we; k += 1) {
+              if (!covered.has(k)) {
+                covered.add(k);
+                uncovered.push(k);
+              }
+            }
+            if (uncovered.length > 0) {
+              if (label === "ai_only") aiOnlyWords += uncovered.length;
+              else aiRevWords += uncovered.length;
+              aiSpans.push({
+                block_idx: blk.block_idx,
+                word_start: uncovered[0],
+                word_end: uncovered[uncovered.length - 1] + 1,
+                label,
+                confidence: Math.round(eff * 10000) / 10000,
+              });
             }
           }
-          if (uncovered.length > 0) {
-            if (label === "ai_only") aiOnlyWords += uncovered.length;
-            else aiRevWords += uncovered.length;
-            aiSpans.push({
-              block_idx: blk.block_idx,
-              word_start: uncovered[0],
-              word_end: uncovered[uncovered.length - 1] + 1,
-              label,
-              confidence: Math.round(eff * 10000) / 10000,
-            });
-          }
+        }
+      } else if (paraProb >= 0.45) {
+        const label = paraProb >= 0.6 ? "ai_only" : "ai_revised";
+        if (label === "ai_only") aiOnlyWords += blk.words.length;
+        else aiRevWords += blk.words.length;
+        aiSpans.push({
+          block_idx: blk.block_idx,
+          word_start: 0,
+          word_end: blk.words.length,
+          label,
+          confidence: paraProb,
+        });
+      }
+    } else {
+      const combined = grp.map((b) => b.text).join("\n");
+      const { prob: grpProb } = scoreParagraphAi(combined);
+      weightedSum += grpWordCount * grpProb;
+      if (grpProb >= 0.45) {
+        const label = grpProb >= 0.6 ? "ai_only" : "ai_revised";
+        for (const blk of grp) {
+          if (label === "ai_only") aiOnlyWords += blk.words.length;
+          else aiRevWords += blk.words.length;
+          aiSpans.push({
+            block_idx: blk.block_idx,
+            word_start: 0,
+            word_end: blk.words.length,
+            label,
+            confidence: grpProb,
+          });
         }
       }
-    } else if (paraProb >= 0.5) {
-      const label = paraProb >= 0.64 ? "ai_only" : "ai_revised";
-      if (label === "ai_only") aiOnlyWords += blk.words.length;
-      else aiRevWords += blk.words.length;
-      aiSpans.push({
-        block_idx: blk.block_idx,
-        word_start: 0,
-        word_end: blk.words.length,
-        label,
-        confidence: paraProb,
-      });
     }
   }
 
