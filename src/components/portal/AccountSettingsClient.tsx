@@ -440,10 +440,24 @@ export function AccountSettingsClient({
 
   useEffect(() => {
     if (activeTab !== "topup" || !topupQr || topupSuccess) return;
+    let ticks = 0;
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      ticks += 1;
+      if (ticks > 40) {
+        clearInterval(interval);
+        return;
+      }
       void verifyTopupTransaction(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    }, 8000);
+    const onVisible = () => {
+      if (!document.hidden) void verifyTopupTransaction(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [activeTab, topupQr, topupSuccess, verifyTopupTransaction]);
 
   async function handleSaveProfile(e: React.FormEvent) {

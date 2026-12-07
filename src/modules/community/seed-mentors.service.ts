@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { generateUniquePublicCode } from "@/lib/auth";
 import { COMMUNITY_SEED_EMAIL_SUFFIX } from "./seed-orders.service";
@@ -691,7 +690,7 @@ export async function seedShowcaseExpertProfiles(): Promise<{
 
   const categoryBySlug = new Map(categories.map((c) => [c.slug, c.id]));
   const fallbackCategoryId = categories[0].id;
-  const dummyHash = await bcrypt.hash("assignmart-showcase-locked-account", 6);
+  const dummyHash = "!VIRTUAL_LOCKED_NO_PASSWORD!";
 
   // Ensure a single community reviewer account exists for order-linked showcase reviews
   const reviewerEmail = `reviewer.pool${COMMUNITY_SEED_EMAIL_SUFFIX}`;

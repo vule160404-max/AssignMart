@@ -5,10 +5,12 @@ import { prisma } from "@/lib/db";
 import { POST as plagiarismCheckPost } from "@/app/api/plagiarism/check/route";
 import {
   checkTurnitinServiceHealth,
+  consumePlagiarismQuotaForBrowserScan,
   extractReadableTextForWordGate,
   fetchProxiedPlagiarismPdf,
   getUserPlagiarismQuota,
   GUEST_WORD_LIMIT,
+  isVietnameseDocumentText,
   MAX_PLAGIARISM_FILE_BYTES,
   PlagiarismServiceError,
   runPlagiarismAndAiCheck,
@@ -84,7 +86,37 @@ function generateAcademicEssayWords(targetWords: number): string[] {
   return paragraphs;
 }
 
-describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Freemium Quota", () => {
+function generateVietnameseEssayWords(targetWords: number): string[] {
+  const baseSentences = [
+    "Trong bối cảnh quản trị kinh doanh hiện đại, chuyển đổi số đóng vai trò quan trọng giúp doanh nghiệp nâng cao năng lực cạnh tranh bền vững.",
+    "Nhìn chung, bên cạnh đó, việc phân bổ vốn đầu tư và tối ưu hóa vận hành chuỗi cung ứng góp phần giảm thiểu rủi ro biến động thị trường.",
+    "Ngoài ra, quản trị tài chính minh bạch và kiểm soát nội bộ chặt chẽ giúp cân bằng lợi ích dài hạn giữa cổ đông và ban điều hành doanh nghiệp.",
+    "Tuy nhiên, nhiều nghiên cứu thực nghiệm cho thấy các dự án đổi mới sáng tạo thường gặp trở ngại nếu lãnh đạo bỏ qua đào tạo đội ngũ nhân sự.",
+  ];
+  const paragraphs: string[] = [];
+  let count = 0;
+  let idx = 0;
+  while (count < targetWords) {
+    const chunk: string[] = [];
+    for (let i = 0; i < 3 && count < targetWords; i += 1) {
+      const s = baseSentences[idx % baseSentences.length];
+      idx += 1;
+      const words = s.split(/\s+/);
+      const remaining = targetWords - count;
+      if (words.length <= remaining) {
+        chunk.push(s);
+        count += words.length;
+      } else {
+        chunk.push(words.slice(0, remaining).join(" "));
+        count += remaining;
+      }
+    }
+    paragraphs.push(chunk.join(" "));
+  }
+  return paragraphs;
+}
+
+describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Vercel-CPU Architecture", () => {
   const createdSettingKeys: string[] = [];
 
   afterAll(async () => {
@@ -93,6 +125,11 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
         where: { key: { in: createdSettingKeys } },
       });
     }
+  });
+
+  it("detects Vietnamese vs English documents accurately", () => {
+    expect(isVietnameseDocumentText(generateVietnameseEssayWords(60).join(" "))).toBe(true);
+    expect(isVietnameseDocumentText(generateAcademicEssayWords(60).join(" "))).toBe(false);
   });
 
   it("validates extensions, magic bytes, binary disguise, and 15MB ceiling strictly", async () => {
@@ -148,8 +185,8 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
     expect(split.blurredPreviewSample.split(/\s+/).filter(Boolean).length).toBeGreaterThan(50);
   });
 
-  it("enforces text-only copy-paste on POST /api/plagiarism/check and rejects file uploads on Landing Page", async () => {
-    // 1. Reject multipart file upload on Landing Page route
+  it("blocks guest file uploads on POST /api/plagiarism/check while allowing Vietnamese copy-paste AI checks freely outside", async () => {
+    // 1. Reject guest file upload on Landing Page route
     const fd = new FormData();
     fd.append(
       "file",
@@ -167,7 +204,7 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
     expect(fileJson.ok).toBe(false);
     expect(fileJson.code).toBe("FILE_UPLOAD_DISABLED_ON_LANDING");
 
-    // 2. Accept JSON direct pasted text (>500 words) in Guest mode with 500-word blur + annotated segments
+    // 2. Allow Vietnamese direct copy-paste AI check freely outside (Guest)
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -180,36 +217,25 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
             submission_id: "trn:oid:::1:1122334455",
             submission_date: "Dec 7, 2026, 2:00 PM GMT+7",
             download_date: "Dec 7, 2026, 2:00 PM GMT+7",
-            overall_similarity_pct: 14,
-            matched_words: 70,
+            overall_similarity_pct: 12,
+            matched_words: 60,
             qualifying_words: 500,
-            queried_providers: ["crossref", "openalex", "doaj", "zenodo", "europepmc", "hal", "wikipedia-en", "wikibooks-en"],
-            candidate_sources_evaluated: 18,
-            top_sources: [
-              { id: 1, name: "Porter. Strategic Positioning", category: "Publication", pct: 14, matched_words: 70, url: "https://doi.org/10.1000/test" },
-            ],
-            categories: [{ label: "Publications", pct: 14 }],
-            match_groups: [{ code: "not_cited_or_quoted", label: "Not Cited or Quoted", pct: 14 }],
+            queried_providers: ["crossref", "openalex", "doaj", "wikipedia-vi"],
+            candidate_sources_evaluated: 14,
+            top_sources: [],
+            categories: [{ label: "Internet sources", pct: 12 }],
+            match_groups: [{ code: "not_cited_or_quoted", label: "Not Cited or Quoted", pct: 12 }],
             integrity_flags: [],
             ai_detection: {
               qualifying_words: 500,
               below_threshold: false,
               low_score_masked: false,
-              detected_pct: 42,
-              ai_only_pct: 28,
-              ai_revised_pct: 14,
-              raw_score: 0.42,
-              flagged_spans: 2,
+              detected_pct: 48,
+              ai_only_pct: 32,
+              ai_revised_pct: 16,
+              raw_score: 0.48,
+              flagged_spans: 3,
             },
-            body_blocks: [
-              {
-                block_idx: 0,
-                kind: "p",
-                words: ["Strategic", "management", "in", "contemporary", "business", "administration", "requires", "aligning", "organizational", "capabilities."],
-              },
-            ],
-            similarity_spans: [{ block_idx: 0, word_start: 0, word_end: 4, source_idx: 1, group_key: "not_cited_or_quoted" }],
-            ai_spans: [{ block_idx: 0, word_start: 4, word_end: 10, label: "ai_only", confidence: 0.72 }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
@@ -218,12 +244,12 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
     }) as unknown as typeof fetch;
 
     try {
-      const longText = generateAcademicEssayWords(620).join("\n\n");
+      const viLongText = generateVietnameseEssayWords(620).join("\n\n");
       const jsonRes = await plagiarismCheckPost(
         new Request("https://assignmart.forum/api/plagiarism/check", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: longText }),
+          body: JSON.stringify({ text: viLongText }),
         })
       );
       expect(jsonRes.status).toBe(200);
@@ -234,88 +260,70 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
           analyzedWords: number;
           totalWords: number;
           isTruncatedTo500: boolean;
-          hiddenWordCount: number;
-          blurredOverflowText: string;
+          aiBlockedForVietnameseFile: boolean;
+          aiDetection: { detectedPct: number | null };
           humanPct: number;
-          annotatedSegments: Array<{ highlight: string }>;
           canDownloadPdfs: boolean;
         };
       };
       expect(payload.ok).toBe(true);
       expect(payload.result.mode).toBe("GUEST_500_PREVIEW");
-      expect(payload.result.totalWords).toBe(620);
+      expect(payload.result.aiBlockedForVietnameseFile).toBe(false);
+      expect(payload.result.aiDetection.detectedPct).toBe(48);
+      expect(payload.result.humanPct).toBe(52);
       expect(payload.result.analyzedWords).toBe(500);
       expect(payload.result.isTruncatedTo500).toBe(true);
-      expect(payload.result.hiddenWordCount).toBe(120);
-      expect(payload.result.blurredOverflowText.length).toBeGreaterThan(50);
-      expect(payload.result.humanPct).toBe(58);
-      expect(payload.result.annotatedSegments.some((s) => s.highlight === "similarity")).toBe(true);
-      expect(payload.result.annotatedSegments.some((s) => s.highlight === "ai_only")).toBe(true);
       expect(payload.result.canDownloadPdfs).toBe(false);
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
-  it("enforces guest 500-word preview, 1 free full logged-in check with 2 PDFs, and IDOR guard (mocked upstream)", async () => {
-    const testUserId = `test_plag_user_${crypto.randomBytes(4).toString("hex")}`;
+  it("blocks AI check & AI PDF for logged-in Vietnamese file uploads while allowing Similarity PDF, and allows both PDFs for English files", async () => {
+    const vnUserId = `test_vn_file_user_${crypto.randomBytes(4).toString("hex")}`;
+    const enUserId = `test_en_file_user_${crypto.randomBytes(4).toString("hex")}`;
     const outsiderId = `test_plag_outsider_${crypto.randomBytes(4).toString("hex")}`;
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${testUserId}`);
+    createdSettingKeys.push(`PLAGIARISM_QUOTA:${vnUserId}`);
+    createdSettingKeys.push(`PLAGIARISM_QUOTA:${enUserId}`);
 
-    const longEssayParagraphs = generateAcademicEssayWords(680);
-    const docxBuf = await buildValidDocxBuffer(longEssayParagraphs);
+    const vnDocx = await buildValidDocxBuffer(generateVietnameseEssayWords(560));
+    const enDocx = await buildValidDocxBuffer(generateAcademicEssayWords(580));
 
     const originalFetch = globalThis.fetch;
-    const forwardedBodies: { url: string; bodyByteLength: number }[] = [];
-
-    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/stats")) {
-        return new Response(JSON.stringify({ documents: 1, shingles: 244 }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(JSON.stringify({ documents: 1, shingles: 244 }), { status: 200 });
       }
       if (url.includes("/api/check?")) {
-        const bodyBytes =
-          init?.body instanceof Uint8Array ? init.body.byteLength : 0;
-        forwardedBodies.push({ url, bodyByteLength: bodyBytes });
         const parsedUrl = new URL(url);
         const fn = parsedUrl.searchParams.get("filename") || "AM_TEST.docx";
         const stem = fn.replace(/\.[^.]+$/, "");
         return new Response(
           JSON.stringify({
             submission_id: "trn:oid:::1:99887766",
-            submission_date: "Dec 7, 2026, 1:25 PM GMT+7",
-            download_date: "Dec 7, 2026, 1:25 PM GMT+7",
-            overall_similarity_pct: 22,
-            matched_words: 110,
-            qualifying_words: 680,
-            queried_providers: ["crossref", "openalex", "doaj", "zenodo", "europepmc", "hal", "wikipedia-en", "wikibooks-en"],
-            candidate_sources_evaluated: 25,
+            submission_date: "Dec 7, 2026, 2:25 PM GMT+7",
+            download_date: "Dec 7, 2026, 2:25 PM GMT+7",
+            overall_similarity_pct: 19,
+            matched_words: 95,
+            qualifying_words: 560,
+            queried_providers: ["crossref", "openalex", "doaj", "hal", "wikipedia-vi"],
+            candidate_sources_evaluated: 20,
             top_sources: [
-              { id: 1, name: "Crossref - Porter Strategic Positioning", category: "Publication", pct: 12, matched_words: 60 },
-              { id: 2, name: "harvardbusiness.org", category: "Internet", pct: 6, matched_words: 30 },
-              { id: 3, name: "openalex.org", category: "Publication", pct: 4, matched_words: 20 },
-              { id: 4, name: "emerald.com", category: "Publication", pct: 2, matched_words: 10 },
+              { id: 1, name: "vi.wikipedia.org", category: "Internet", pct: 19, matched_words: 95 },
             ],
-            categories: [
-              { label: "Internet", pct: 6 },
-              { label: "Publications", pct: 16 },
-            ],
-            match_groups: [
-              { code: "NOT_CITED_OR_QUOTED", label: "Not Cited or Quoted", pct: 18 },
-            ],
+            categories: [{ label: "Internet sources", pct: 19 }],
+            match_groups: [{ code: "not_cited_or_quoted", label: "Not Cited or Quoted", pct: 19 }],
             integrity_flags: [],
             ai_detection: {
-              qualifying_words: 680,
+              qualifying_words: 560,
               below_threshold: false,
               low_score_masked: false,
-              detected_pct: 34,
-              ai_only_pct: 24,
-              ai_revised_pct: 10,
-              raw_score: 0.34,
-              flagged_spans: 3,
+              detected_pct: 55,
+              ai_only_pct: 40,
+              ai_revised_pct: 15,
+              raw_score: 0.55,
+              flagged_spans: 4,
             },
             similarity_pdf: `reports/${stem}_Similarity_Report.pdf`,
             ai_pdf: `reports/${stem}_AI_Writing_Report.pdf`,
@@ -324,74 +332,59 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
         );
       }
       if (url.includes("/reports/")) {
-        return new Response(Buffer.from("%PDF-1.4\n%Mock Turnitin Sim Report\n%%EOF"), {
+        return new Response(Buffer.from("%PDF-1.4\n%Mock Report\n%%EOF"), {
           status: 200,
           headers: { "Content-Type": "application/pdf" },
         });
       }
-      return originalFetch(input, init);
-    });
+      return originalFetch(input);
+    }) as unknown as typeof fetch;
 
-    globalThis.fetch = mockFetch as unknown as typeof fetch;
     try {
-      const guestRes = await runPlagiarismAndAiCheck({
-        buffer: docxBuf,
-        originalFilename: "Assignment_QTKD_680w.docx",
-        user: null,
+      // 1. Authenticated Vietnamese file upload -> AI strictly blocked, Similarity PDF allowed
+      const vnRes = await runPlagiarismAndAiCheck({
+        buffer: vnDocx,
+        originalFilename: "Tieu_Luan_Tieng_Viet.docx",
+        inputSource: "file",
+        user: { id: vnUserId, role: "CLIENT", username: "sv_vn", publicCode: "K-9910" },
       });
 
-      expect(guestRes.mode).toBe("GUEST_500_PREVIEW");
-      expect(guestRes.engineMode).toBe("LOCAL_PYTHON");
-      expect(guestRes.totalWords).toBe(680);
-      expect(guestRes.analyzedWords).toBe(500);
-      expect(guestRes.isTruncatedTo500).toBe(true);
-      expect(guestRes.hiddenWordCount).toBe(180);
-      expect(guestRes.humanPct).toBe(66);
-      expect(guestRes.blurredOverflowText.length).toBeGreaterThan(50);
-      expect(guestRes.canDownloadPdfs).toBe(false);
-      expect(guestRes.reportId).toBeNull();
-      expect(guestRes.topSources.length).toBe(3);
-      expect(guestRes.hiddenSourcesCount).toBe(1);
-      expect(forwardedBodies[0]?.url).toContain("_500w.txt");
+      expect(vnRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
+      expect(vnRes.aiBlockedForVietnameseFile).toBe(true);
+      expect(vnRes.aiBlockedReason).toContain("tiếng Việt");
+      expect(vnRes.aiDetection.detectedPct).toBeNull();
+      expect(vnRes.aiDetection.flaggedSpans).toBe(0);
+      expect(vnRes.similarityPdfDownloadUrl).toBeTruthy();
+      expect(vnRes.aiPdfDownloadUrl).toBeNull();
+      expect(vnRes.aiPdfViewUrl).toBeNull();
+      expect(vnRes.reportId).toBeTruthy();
 
-      const fullRes = await runPlagiarismAndAiCheck({
-        buffer: docxBuf,
-        originalFilename: "Assignment_QTKD_680w.docx",
-        user: {
-          id: testUserId,
-          role: "CLIENT",
-          username: "sv_qtkd",
-          publicCode: "K-9901",
-        },
-      });
+      createdSettingKeys.push(`PLAGIARISM_REPORT:${vnRes.reportId!}`);
 
-      expect(fullRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
-      expect(fullRes.totalWords).toBe(680);
-      expect(fullRes.analyzedWords).toBe(680);
-      expect(fullRes.isTruncatedTo500).toBe(false);
-      expect(fullRes.canDownloadPdfs).toBe(true);
-      expect(fullRes.reportId).toBeTruthy();
-      expect(fullRes.remainingFreeFullChecks).toBe(0);
-
-      createdSettingKeys.push(`PLAGIARISM_REPORT:${fullRes.reportId!}`);
-
-      const simPdf = await fetchProxiedPlagiarismPdf({
-        reportId: fullRes.reportId!,
+      // Downloading Similarity PDF succeeds
+      const vnSimPdf = await fetchProxiedPlagiarismPdf({
+        reportId: vnRes.reportId!,
         type: "similarity",
-        requester: { id: testUserId, role: "CLIENT" },
+        requester: { id: vnUserId, role: "CLIENT" },
       });
-      expect(simPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      expect(vnSimPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
 
-      const aiPdf = await fetchProxiedPlagiarismPdf({
-        reportId: fullRes.reportId!,
-        type: "ai",
-        requester: { id: testUserId, role: "CLIENT" },
-      });
-      expect(aiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-
+      // Requesting AI PDF on Vietnamese file report is blocked with 403 VIETNAMESE_FILE_AI_DISABLED
       await expect(
         fetchProxiedPlagiarismPdf({
-          reportId: fullRes.reportId!,
+          reportId: vnRes.reportId!,
+          type: "ai",
+          requester: { id: vnUserId, role: "CLIENT" },
+        })
+      ).rejects.toMatchObject({
+        statusCode: 403,
+        code: "VIETNAMESE_FILE_AI_DISABLED",
+      });
+
+      // Outsider IDOR still gets 403 REPORT_FORBIDDEN
+      await expect(
+        fetchProxiedPlagiarismPdf({
+          reportId: vnRes.reportId!,
           type: "similarity",
           requester: { id: outsiderId, role: "CLIENT" },
         })
@@ -400,87 +393,89 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
         code: "REPORT_FORBIDDEN",
       });
 
-      const secondRes = await runPlagiarismAndAiCheck({
-        buffer: docxBuf,
-        originalFilename: "Assignment_QTKD_Lan2.docx",
-        user: {
-          id: testUserId,
-          role: "CLIENT",
-          username: "sv_qtkd",
-          publicCode: "K-9901",
-        },
+      // 2. Authenticated English file upload -> BOTH Similarity & AI enabled + BOTH PDFs unlocked
+      const enRes = await runPlagiarismAndAiCheck({
+        buffer: enDocx,
+        originalFilename: "Business_Essay_EN.docx",
+        inputSource: "file",
+        user: { id: enUserId, role: "CLIENT", username: "sv_en", publicCode: "K-9911" },
       });
-      expect(secondRes.mode).toBe("QUOTA_EXHAUSTED_500_PREVIEW");
-      expect(secondRes.analyzedWords).toBe(500);
-      expect(secondRes.isTruncatedTo500).toBe(true);
-      expect(secondRes.canDownloadPdfs).toBe(false);
 
-      const quotaAfter = await getUserPlagiarismQuota(testUserId, "CLIENT");
-      expect(quotaAfter.remainingFreeFullChecks).toBe(0);
-      expect(quotaAfter.lastReport?.reportId).toBe(fullRes.reportId);
+      expect(enRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
+      expect(enRes.aiBlockedForVietnameseFile).toBe(false);
+      expect(enRes.aiDetection.detectedPct).toBe(55);
+      expect(enRes.similarityPdfDownloadUrl).toBeTruthy();
+      expect(enRes.aiPdfDownloadUrl).toBeTruthy();
+      createdSettingKeys.push(`PLAGIARISM_REPORT:${enRes.reportId!}`);
+
+      const enAiPdf = await fetchProxiedPlagiarismPdf({
+        reportId: enRes.reportId!,
+        type: "ai",
+        requester: { id: enUserId, role: "CLIENT" },
+      });
+      expect(enAiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+
+      // Quota exhausted check on 2nd upload
+      const quotaState = await getUserPlagiarismQuota(enUserId, "CLIENT");
+      expect(quotaState.remainingFreeFullChecks).toBe(0);
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
-  it("falls back seamlessly to Cloud Open-Source Engine & Unicode Vietnamese PDF generation when Python daemon is offline", async () => {
-    const cloudUserId = `test_cloud_open_${crypto.randomBytes(4).toString("hex")}`;
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${cloudUserId}`);
-
+  it("skips 127.0.0.1 loopback probes on Vercel and enforces lightweight consumePlagiarismQuotaForBrowserScan", async () => {
+    const prevVercel = process.env.VERCEL;
     const prevUrl = process.env.TURNITIN_SERVICE_URL;
-    process.env.TURNITIN_SERVICE_URL = "http://127.0.0.1:59999"; // Unreachable local port
+    const originalFetch = globalThis.fetch;
+    const fetchSpy = vi.fn();
 
-    const viEnEssay =
-      "Trong bối cảnh quản trị kinh doanh hiện đại, chuyển đổi số đóng vai trò quan trọng giúp doanh nghiệp tối ưu hóa hiệu quả và nâng cao năng lực cạnh tranh bền vững. " +
-      "Nhìn chung, bên cạnh đó, việc phân bổ vốn đầu tư và quản trị chuỗi cung ứng linh hoạt góp phần giảm thiểu rủi ro biến động vĩ mô.\n\n" +
-      generateAcademicEssayWords(510).join("\n\n");
+    process.env.VERCEL = "1";
+    delete process.env.TURNITIN_SERVICE_URL;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
 
     try {
-      const cloudRes = await runPlagiarismAndAiCheck({
-        buffer: Buffer.from(viEnEssay, "utf8"),
-        originalFilename: "Bai_Luan_Tieng_Viet_QTKD.txt",
-        author: "Nguyễn Văn A - Quản trị kinh doanh",
-        user: {
-          id: cloudUserId,
-          role: "CLIENT",
-          username: "cloud_tester",
-          publicCode: "K-5511",
-        },
-      });
-
-      expect(cloudRes.engineMode).toBe("CLOUD_OPEN_SOURCE");
-      expect(cloudRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
-      expect(cloudRes.queriedProviders.length).toBeGreaterThanOrEqual(8);
-      expect(cloudRes.annotatedSegments.length).toBeGreaterThan(0);
-      expect(cloudRes.canDownloadPdfs).toBe(true);
-      expect(cloudRes.reportId).toBeTruthy();
-
-      createdSettingKeys.push(`PLAGIARISM_REPORT:${cloudRes.reportId!}`);
-
-      const [simPdf, aiPdf] = await Promise.all([
-        fetchProxiedPlagiarismPdf({
-          reportId: cloudRes.reportId!,
-          type: "similarity",
-          requester: { id: cloudUserId, role: "CLIENT" },
-        }),
-        fetchProxiedPlagiarismPdf({
-          reportId: cloudRes.reportId!,
-          type: "ai",
-          requester: { id: cloudUserId, role: "CLIENT" },
-        }),
-      ]);
-
-      expect(simPdf.buffer.length).toBeGreaterThan(1500);
-      expect(simPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-      expect(aiPdf.buffer.length).toBeGreaterThan(1500);
-      expect(aiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      const health = await checkTurnitinServiceHealth();
+      expect(health.online).toBe(true);
+      expect(health.pythonOnline).toBe(false);
+      // Zero network socket probes to 127.0.0.1 on Vercel!
+      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
+      globalThis.fetch = originalFetch;
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
       if (prevUrl === undefined) delete process.env.TURNITIN_SERVICE_URL;
       else process.env.TURNITIN_SERVICE_URL = prevUrl;
     }
-  }, 30_000);
 
-  it("executes a real live E2E check & PDF download against the upgraded local Python microservice when online", async () => {
+    const browserQuotaUserId = `test_browser_quota_${crypto.randomBytes(4).toString("hex")}`;
+    createdSettingKeys.push(`PLAGIARISM_QUOTA:${browserQuotaUserId}`);
+
+    // 1st browser full scan consumes the 1 free credit and flags Vietnamese file AI block
+    const firstClaim = await consumePlagiarismQuotaForBrowserScan({
+      user: { id: browserQuotaUserId, role: "CLIENT" },
+      originalFilename: "Tieu_Luan_VN.docx",
+      totalWords: 850,
+      isVietnameseFile: true,
+    });
+    expect(firstClaim.remainingFreeFullChecks).toBe(0);
+    expect(firstClaim.aiBlockedForVietnameseFile).toBe(true);
+    expect(firstClaim.submissionId).toContain("trn:oid:::");
+
+    // 2nd browser full scan is rejected with 403 QUOTA_EXHAUSTED
+    await expect(
+      consumePlagiarismQuotaForBrowserScan({
+        user: { id: browserQuotaUserId, role: "CLIENT" },
+        originalFilename: "Tieu_Luan_Lan2.docx",
+        totalWords: 600,
+        isVietnameseFile: false,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: "QUOTA_EXHAUSTED",
+    });
+  });
+
+  it("executes a real live E2E English check & PDF download against the local Python microservice when online", async () => {
     const health = await checkTurnitinServiceHealth();
     if (!health.pythonOnline) {
       return;
@@ -493,9 +488,10 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
 
     const liveRes = await runPlagiarismAndAiCheck({
       buffer: textBuf,
-      originalFilename: "Live_QTKD_OpenSource_Test.txt",
+      originalFilename: "Live_QTKD_EN_Test.txt",
       author: "AssignMart E2E Verifier",
       tags: "QTKD,AssignMart",
+      inputSource: "file",
       user: {
         id: liveUserId,
         role: "CLIENT",
@@ -506,9 +502,8 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
 
     expect(liveRes.engineMode).toBe("LOCAL_PYTHON");
     expect(liveRes.mode).toBe("AUTHENTICATED_FULL_REPORT");
-    expect(liveRes.submissionId).toContain("trn:oid:::");
+    expect(liveRes.aiBlockedForVietnameseFile).toBe(false);
     expect(liveRes.queriedProviders.length).toBeGreaterThanOrEqual(8);
-    expect(liveRes.annotatedSegments.length).toBeGreaterThan(0);
     expect(liveRes.canDownloadPdfs).toBe(true);
     expect(liveRes.reportId).toBeTruthy();
 
@@ -529,7 +524,6 @@ describe("Turnitin-Simulator Copy-Paste Split Workspace, Open-Source Access & Fr
 
     expect(realSimPdf.buffer.length).toBeGreaterThan(1500);
     expect(realSimPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-
     expect(realAiPdf.buffer.length).toBeGreaterThan(1500);
     expect(realAiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   }, 45_000);

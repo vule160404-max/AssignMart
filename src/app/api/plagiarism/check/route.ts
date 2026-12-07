@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { apiErrorResponse } from "@/components/portal/api-error";
 import {
+  MAX_PLAGIARISM_FILE_BYTES,
   PlagiarismServiceError,
   runPlagiarismAndAiCheck,
 } from "@/modules/plagiarism/turnitin-sim.service";
@@ -51,10 +52,13 @@ export async function POST(request: Request) {
   try {
     enforceCheckRateLimit(getClientIp(request));
 
+    const user = await getCurrentUser();
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
-    let rawText = "";
+    let buffer: Buffer;
+    let originalFilename = "Van_Ban_Kiem_Tra.txt";
     let authorInput = "";
     let tagsInput = "";
+    let inputSource: "paste" | "file" = "paste";
 
     if (contentType.includes("application/json")) {
       let body: Record<string, unknown>;
@@ -74,9 +78,25 @@ export async function POST(request: Request) {
           "FILE_UPLOAD_DISABLED_ON_LANDING"
         );
       }
-      rawText = typeof body.text === "string" ? body.text : "";
+      const rawText = typeof body.text === "string" ? body.text.trim() : "";
+      if (!rawText) {
+        throw new PlagiarismServiceError(
+          "Vui lòng dán hoặc nhập nội dung văn bản cần kiểm tra đạo văn & AI.",
+          400,
+          "MISSING_TEXT"
+        );
+      }
+      if (rawText.length > MAX_PASTED_TEXT_CHARS) {
+        throw new PlagiarismServiceError(
+          "Văn bản dán trực tiếp vượt quá độ dài tối đa 200.000 ký tự.",
+          413,
+          "TEXT_TOO_LONG"
+        );
+      }
+      buffer = Buffer.from(rawText, "utf8");
       authorInput = typeof body.author === "string" ? body.author : "";
       tagsInput = typeof body.tags === "string" ? body.tags : "";
+      inputSource = "paste";
     } else {
       let formData: FormData;
       try {
@@ -90,41 +110,55 @@ export async function POST(request: Request) {
       }
 
       const uploadedFile = formData.get("file");
-      if (uploadedFile && typeof uploadedFile !== "string") {
-        throw new PlagiarismServiceError(
-          "Công cụ ngoài trang chủ chỉ hỗ trợ dán hoặc nhập văn bản trực tiếp (không tải tệp lên).",
-          400,
-          "FILE_UPLOAD_DISABLED_ON_LANDING"
-        );
+      if (uploadedFile && typeof uploadedFile !== "string" && "arrayBuffer" in uploadedFile) {
+        if (!user) {
+          throw new PlagiarismServiceError(
+            "Công cụ ngoài trang chủ chỉ hỗ trợ dán hoặc nhập văn bản trực tiếp (vui lòng đăng nhập để tải tệp kiểm tra toàn bài).",
+            400,
+            "FILE_UPLOAD_DISABLED_ON_LANDING"
+          );
+        }
+        const fileObj = uploadedFile as File;
+        if (fileObj.size === 0) {
+          throw new PlagiarismServiceError("Tệp tải lên đang trống.", 400, "EMPTY_FILE");
+        }
+        if (fileObj.size > MAX_PLAGIARISM_FILE_BYTES) {
+          throw new PlagiarismServiceError(
+            "Tệp vượt quá giới hạn tối đa 15MB.",
+            413,
+            "FILE_TOO_LARGE"
+          );
+        }
+        buffer = Buffer.from(await fileObj.arrayBuffer());
+        originalFilename = fileObj.name || "Tai_Lieu.docx";
+        inputSource = "file";
+      } else {
+        const pasted = formData.get("text");
+        const rawText = typeof pasted === "string" ? pasted.trim() : "";
+        if (!rawText) {
+          throw new PlagiarismServiceError(
+            "Vui lòng dán hoặc nhập nội dung văn bản cần kiểm tra đạo văn & AI.",
+            400,
+            "MISSING_TEXT"
+          );
+        }
+        if (rawText.length > MAX_PASTED_TEXT_CHARS) {
+          throw new PlagiarismServiceError(
+            "Văn bản dán trực tiếp vượt quá độ dài tối đa 200.000 ký tự.",
+            413,
+            "TEXT_TOO_LONG"
+          );
+        }
+        buffer = Buffer.from(rawText, "utf8");
+        inputSource = "paste";
       }
 
-      const pasted = formData.get("text");
-      rawText = typeof pasted === "string" ? pasted : "";
       const a = formData.get("author");
       authorInput = typeof a === "string" ? a : "";
       const t = formData.get("tags");
       tagsInput = typeof t === "string" ? t : "";
     }
 
-    const cleanedText = rawText.trim();
-    if (!cleanedText) {
-      throw new PlagiarismServiceError(
-        "Vui lòng dán hoặc nhập nội dung văn bản cần kiểm tra đạo văn & AI.",
-        400,
-        "MISSING_TEXT"
-      );
-    }
-
-    if (cleanedText.length > MAX_PASTED_TEXT_CHARS) {
-      throw new PlagiarismServiceError(
-        "Văn bản dán trực tiếp vượt quá độ dài tối đa 200.000 ký tự.",
-        413,
-        "TEXT_TOO_LONG"
-      );
-    }
-
-    const buffer = Buffer.from(cleanedText, "utf8");
-    const user = await getCurrentUser();
     const author =
       authorInput.trim() ||
       (user ? user.displayAlias : "Khách kiểm tra AssignMart");
@@ -133,9 +167,10 @@ export async function POST(request: Request) {
 
     const result = await runPlagiarismAndAiCheck({
       buffer,
-      originalFilename: "Van_Ban_Kiem_Tra.txt",
+      originalFilename,
       author,
       tags,
+      inputSource,
       user: user
         ? {
             id: user.id,

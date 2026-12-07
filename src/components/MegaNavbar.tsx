@@ -247,6 +247,12 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
     if (resolvedInitial !== undefined) {
       return;
     }
+    const hasHintCookie =
+      typeof document !== "undefined" &&
+      document.cookie.split(";").some((p) => p.trim() === "am_has_session=1");
+    if (!hasHintCookie) {
+      return;
+    }
     if (!isFirstMount || resolvedInitial === undefined) {
       void fetchMe();
     }
@@ -258,8 +264,10 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
       void fetchMe();
     };
     const handleFocusSync = () => {
+      // Never fire /api/auth/me on window focus for anonymous guests
+      if (!currentUser) return;
       const now = Date.now();
-      if (now - lastFocusSyncRef.current < 15_000) return;
+      if (now - lastFocusSyncRef.current < 120_000) return;
       lastFocusSyncRef.current = now;
       void fetchMe();
     };
@@ -269,7 +277,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
       window.removeEventListener("uniescrow:wallet-sync", handleSync);
       window.removeEventListener("focus", handleFocusSync);
     };
-  }, [fetchMe]);
+  }, [fetchMe, currentUser]);
 
   useEffect(() => {
     return () => {

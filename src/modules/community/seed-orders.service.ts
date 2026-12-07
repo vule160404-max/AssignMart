@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import {
   assertUsernameAvailable,
@@ -528,15 +527,9 @@ async function generateAvailableCustomOrRandomPublicCode(
   return generateUniquePublicCode("CLIENT");
 }
 
-let cachedDummyHash: string | null = null;
 async function getSeedAccountPasswordHash(): Promise<string> {
-  if (!cachedDummyHash) {
-    cachedDummyHash = await bcrypt.hash(
-      crypto.randomBytes(24).toString("hex"),
-      8
-    );
-  }
-  return cachedDummyHash;
+  // Constant non-bcrypt sentinel: virtual Google-only seed accounts never use password auth (0ms CPU)
+  return "!VIRTUAL_LOCKED_NO_PASSWORD!";
 }
 
 /**
@@ -853,8 +846,13 @@ export async function convertUnclaimedNonOpenSeedOrdersToOpen(): Promise<number>
  * Ensures at least 10 natural community orders exist on first load so Sảnh đơn
  * immediately feels vibrant while reserving all generated usernames & #K-xxxx codes in DB.
  */
+let hasVerifiedCommunitySeedInProcess = false;
+
 export async function ensureInitialCommunitySeedOrders(): Promise<void> {
   if (process.env.NODE_ENV === "test") {
+    return;
+  }
+  if (hasVerifiedCommunitySeedInProcess) {
     return;
   }
   if (!convertedLegacySeedStatuses) {
@@ -867,6 +865,7 @@ export async function ensureInitialCommunitySeedOrders(): Promise<void> {
     },
   });
   if (count >= 8) {
+    hasVerifiedCommunitySeedInProcess = true;
     return;
   }
   if (!initialSeedPromise) {
@@ -880,6 +879,7 @@ export async function ensureInitialCommunitySeedOrders(): Promise<void> {
         if (currentCount < 8) {
           await generateBatchNaturalSeedOrders(10 - currentCount);
         }
+        hasVerifiedCommunitySeedInProcess = true;
       } finally {
         initialSeedPromise = null;
       }

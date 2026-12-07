@@ -66,12 +66,19 @@ export async function GET() {
               submissionDate: quota.lastReport.submissionDate,
               overallSimilarityPct: quota.lastReport.overallSimilarityPct,
               aiDetectedPct: quota.lastReport.aiDetectedPct,
+              aiBlockedForVietnameseFile: Boolean(
+                quota.lastReport.aiBlockedForVietnameseFile
+              ),
               totalWords: quota.lastReport.totalWords,
               createdAt: quota.lastReport.createdAt,
               similarityPdfViewUrl: `/api/plagiarism/reports/${quota.lastReport.reportId}?type=similarity`,
               similarityPdfDownloadUrl: `/api/plagiarism/reports/${quota.lastReport.reportId}?type=similarity&download=1`,
-              aiPdfViewUrl: `/api/plagiarism/reports/${quota.lastReport.reportId}?type=ai`,
-              aiPdfDownloadUrl: `/api/plagiarism/reports/${quota.lastReport.reportId}?type=ai&download=1`,
+              aiPdfViewUrl: quota.lastReport.aiBlockedForVietnameseFile
+                ? null
+                : `/api/plagiarism/reports/${quota.lastReport.reportId}?type=ai`,
+              aiPdfDownloadUrl: quota.lastReport.aiBlockedForVietnameseFile
+                ? null
+                : `/api/plagiarism/reports/${quota.lastReport.reportId}?type=ai&download=1`,
             }
           : null,
       },

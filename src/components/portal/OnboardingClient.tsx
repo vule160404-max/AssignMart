@@ -137,10 +137,24 @@ export function OnboardingClient({
 
   useEffect(() => {
     if (step !== "telegram" || !autoPolling || tgLinked) return;
+    let ticks = 0;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      ticks += 1;
+      if (ticks > 40) {
+        clearInterval(timer);
+        return;
+      }
       void checkTelegramVerification(true);
-    }, 3000);
-    return () => clearInterval(timer);
+    }, 8000);
+    const onVisible = () => {
+      if (!document.hidden) void checkTelegramVerification(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [step, autoPolling, tgLinked, checkTelegramVerification]);
 
   async function handleIdentitySubmit(e: React.FormEvent) {

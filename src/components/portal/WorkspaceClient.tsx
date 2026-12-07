@@ -266,28 +266,59 @@ export function WorkspaceClient({
     await Promise.all([refreshOrderState(), pollChatDelta()]);
   }, [refreshOrderState, pollChatDelta]);
 
+  const lastChatActivityRef = useRef<number>(Date.now());
+
   useEffect(() => {
-    const chatTimer = setInterval(() => {
-      void pollChatDelta();
-    }, 1500);
+    lastChatActivityRef.current = Date.now();
+  }, [messages.length]);
+
+  useEffect(() => {
+    const isTerminalStatus =
+      order.status === "COMPLETED" ||
+      order.status === "SETTLED" ||
+      order.status === "CANCELLED";
+    if (isTerminalStatus) return;
+
+    let cancelled = false;
+    let chatTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleChatPoll = () => {
+      if (cancelled) return;
+      const idleMs = Date.now() - lastChatActivityRef.current;
+      const nextDelay =
+        idleMs < 60_000 ? 6000 : idleMs < 300_000 ? 15000 : 30000;
+      chatTimeout = setTimeout(async () => {
+        if (cancelled) return;
+        if (typeof document === "undefined" || !document.hidden) {
+          await pollChatDelta();
+        }
+        scheduleChatPoll();
+      }, nextDelay);
+    };
+
+    scheduleChatPoll();
+
     const orderTimer = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         void refreshOrderState();
       }
-    }, 12000);
+    }, 30000);
+
     const onVisible = () => {
       if (!document.hidden) {
+        lastChatActivityRef.current = Date.now();
         void pollChatDelta();
         void refreshOrderState();
       }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      clearInterval(chatTimer);
+      cancelled = true;
+      if (chatTimeout) clearTimeout(chatTimeout);
       clearInterval(orderTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [pollChatDelta, refreshOrderState]);
+  }, [order.status, pollChatDelta, refreshOrderState]);
 
   async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();

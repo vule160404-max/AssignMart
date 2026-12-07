@@ -312,6 +312,12 @@ export function ClientDashboardClient({
             >
               <RefreshCw className="h-3.5 w-3.5" /> Làm mới
             </button>
+            <Link
+              href="/#kiem-tra-dao-van"
+              className="v4-btn-outline v4-btn-sm"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" /> Check Đạo văn &amp; PDF
+            </Link>
             <button
               type="button"
               onClick={() => openSettingsModal("topup")}

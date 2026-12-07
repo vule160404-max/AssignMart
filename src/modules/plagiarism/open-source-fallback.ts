@@ -25,7 +25,7 @@ export interface CloudReportPdfSnapshot {
   totalWords: number;
   overallSimilarityPct: number;
   matchedWords: number;
-  aiDetectedPct: number;
+  aiDetectedPct: number | null;
   aiOnlyPct: number;
   aiRevisedPct: number;
   flaggedSpans: number;
@@ -1387,7 +1387,8 @@ export async function renderFallbackTurnitinSimPdf(params: {
     borderWidth: 1,
   });
 
-  const primaryScore = isSim ? snapshot.overallSimilarityPct : snapshot.aiDetectedPct;
+  const safeAiPct = snapshot.aiDetectedPct ?? 0;
+  const primaryScore = isSim ? snapshot.overallSimilarityPct : safeAiPct;
   page.drawText(`${primaryScore}%`, {
     x: margin + 18,
     y: y - 52,
@@ -1402,7 +1403,7 @@ export async function renderFallbackTurnitinSimPdf(params: {
   page.drawText(
     isSim
       ? `${snapshot.matchedWords} / ${snapshot.totalWords} từ khớp nguồn mở`
-      : `Thuần AI: ${snapshot.aiOnlyPct}% · AI biên tập: ${snapshot.aiRevisedPct}% · Người viết: ${Math.max(0, 100 - snapshot.aiDetectedPct)}%`,
+      : `Thuần AI: ${snapshot.aiOnlyPct}% · AI biên tập: ${snapshot.aiRevisedPct}% · Người viết: ${Math.max(0, 100 - safeAiPct)}%`,
     { x: margin + 18, y: y - 89, size: 8.2, font: fontReg, color: slateColor }
   );
 
@@ -1481,7 +1482,7 @@ export async function renderFallbackTurnitinSimPdf(params: {
       color: inkColor,
     });
     y -= 18;
-    const humanPct = Math.max(0, 100 - snapshot.aiDetectedPct);
+    const humanPct = Math.max(0, 100 - safeAiPct);
     const aiRows = [
       `• Văn phong thuần AI tạo sinh (AI-only): ${snapshot.aiOnlyPct}%`,
       `• Văn phong AI biên tập / viết lại (AI-revised): ${snapshot.aiRevisedPct}%`,

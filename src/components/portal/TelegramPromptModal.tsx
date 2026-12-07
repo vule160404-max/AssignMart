@@ -212,10 +212,24 @@ export function TelegramPromptModal({ user }: { user: SessionUser }) {
 
   useEffect(() => {
     if (!open || needsUsernameFirst || !autoPolling || justLinked) return;
+    let ticks = 0;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      ticks += 1;
+      if (ticks > 40) {
+        clearInterval(timer);
+        return;
+      }
       void checkVerification(true);
-    }, 3000);
-    return () => clearInterval(timer);
+    }, 8000);
+    const onVisible = () => {
+      if (!document.hidden) void checkVerification(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [open, needsUsernameFirst, autoPolling, justLinked, checkVerification]);
 
   function handleDismiss() {

@@ -7,6 +7,12 @@ import {
   runCloudOpenSourceAndAiAnalysis,
   type CloudReportPdfSnapshot,
 } from "./open-source-fallback";
+import {
+  isVietnameseDocumentText,
+  VIETNAMESE_FILE_AI_BLOCKED_MESSAGE,
+} from "./language-utils";
+
+export { isVietnameseDocumentText, VIETNAMESE_FILE_AI_BLOCKED_MESSAGE };
 
 export const GUEST_WORD_LIMIT = 500;
 export const MAX_PLAGIARISM_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -116,13 +122,14 @@ export interface RawMicroserviceCheckResponse {
 export interface StoredPlagiarismReportMeta {
   reportId: string;
   userId: string;
-  engineMode?: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE";
+  engineMode?: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE" | "BROWSER_OPEN_SOURCE";
   originalFilename: string;
   submissionId: string;
   submissionDate: string;
   downloadDate: string;
   overallSimilarityPct: number;
-  aiDetectedPct: number;
+  aiDetectedPct: number | null;
+  aiBlockedForVietnameseFile?: boolean;
   totalWords: number;
   similarityPdfBasename: string;
   aiPdfBasename: string;
@@ -139,7 +146,7 @@ export interface UserPlagiarismQuotaState {
 
 export interface PlagiarismCheckPublicDto {
   mode: "GUEST_500_PREVIEW" | "QUOTA_EXHAUSTED_500_PREVIEW" | "AUTHENTICATED_FULL_REPORT";
-  engineMode: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE";
+  engineMode: "LOCAL_PYTHON" | "CLOUD_OPEN_SOURCE" | "BROWSER_OPEN_SOURCE";
   queriedProviders: string[];
   candidateSourcesEvaluated: number;
   submissionId: string;
@@ -157,8 +164,10 @@ export interface PlagiarismCheckPublicDto {
   overallSimilarityPct: number;
   matchedWords: number;
   humanPct: number;
+  aiBlockedForVietnameseFile: boolean;
+  aiBlockedReason: string | null;
   aiDetection: {
-    detectedPct: number;
+    detectedPct: number | null;
     aiOnlyPct: number;
     aiRevisedPct: number;
     flaggedSpans: number;
@@ -191,12 +200,19 @@ function getCandidateServiceUrls(): string[] {
   if (configured) {
     return [configured.replace(/\/+$/, "")];
   }
+  // Never probe localhost loopback ports on Vercel Serverless (saves Active Fluid CPU & sockets)
+  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+    return [];
+  }
   // Spec primary endpoint is 127.0.0.1:8080; 127.0.0.1:8088 is local fallback when Windows AgentService occupies 8080
   return ["http://127.0.0.1:8080", "http://127.0.0.1:8088"];
 }
 
 export async function resolveActiveTurnitinServiceUrl(): Promise<string> {
   const candidates = getCandidateServiceUrls();
+  if (candidates.length === 0) {
+    return "";
+  }
   if (candidates.length === 1) {
     return candidates[0];
   }
@@ -254,7 +270,7 @@ export async function checkTurnitinServiceHealth(): Promise<{
   return {
     online: true,
     pythonOnline: false,
-    baseUrl: candidates[0],
+    baseUrl: candidates[0] || "",
     openSourceProvidersCount: OPEN_SOURCE_PROVIDERS_COUNT,
   };
 }
@@ -695,12 +711,16 @@ export async function runPlagiarismAndAiCheck(params: {
   originalFilename: string;
   author?: string;
   tags?: string;
+  inputSource?: "paste" | "file";
   user: { id: string; role: string; username?: string | null; publicCode: string } | null;
 }): Promise<PlagiarismCheckPublicDto> {
   const { ext, safeStem } = validateUploadExtensionAndMagic(
     params.originalFilename,
     params.buffer
   );
+  const resolvedInputSource: "paste" | "file" =
+    params.inputSource ??
+    (ext === ".docx" || ext === ".pdf" ? "file" : "paste");
 
   // Determine whether this call executes as FULL report (consumes 1 free credit for logged-in user)
   // or 500-word preview (guest OR logged-in user who already used their 1 free check).
@@ -840,18 +860,32 @@ export async function runPlagiarismAndAiCheck(params: {
     );
   }
 
+  const textForLangCheck =
+    extractedText ||
+    (rawData.body_blocks ?? []).map((b) => b.words.join(" ")).join(" ");
+  const aiBlockedForVietnameseFile = Boolean(
+    params.user &&
+      resolvedInputSource === "file" &&
+      isVietnameseDocumentText(textForLangCheck)
+  );
+  const aiBlockedReason = aiBlockedForVietnameseFile
+    ? VIETNAMESE_FILE_AI_BLOCKED_MESSAGE
+    : null;
+
   const aiPctRaw =
     rawData.ai_detection?.detected_pct !== null &&
     rawData.ai_detection?.detected_pct !== undefined
       ? Number(rawData.ai_detection.detected_pct)
       : Math.round((rawData.ai_detection?.raw_score ?? 0) * 100);
-  const aiDetectedPct = Math.max(0, Math.min(100, Math.round(aiPctRaw)));
+  const aiDetectedPct: number | null = aiBlockedForVietnameseFile
+    ? null
+    : Math.max(0, Math.min(100, Math.round(aiPctRaw)));
 
   const similarityPct = Math.max(
     0,
     Math.min(100, Math.round(Number(rawData.overall_similarity_pct ?? 0)))
   );
-  const humanPct = Math.max(0, 100 - aiDetectedPct);
+  const humanPct = aiDetectedPct === null ? 0 : Math.max(0, 100 - aiDetectedPct);
   const queriedProviders =
     Array.isArray(rawData.queried_providers) && rawData.queried_providers.length > 0
       ? rawData.queried_providers
@@ -870,16 +904,24 @@ export async function runPlagiarismAndAiCheck(params: {
     0,
     Math.trunc(rawData.candidate_sources_evaluated ?? (rawData.top_sources?.length ?? 0))
   );
-  const aiOnlyPct = Math.max(0, Math.round(rawData.ai_detection?.ai_only_pct ?? 0));
-  const aiRevisedPct = Math.max(0, Math.round(rawData.ai_detection?.ai_revised_pct ?? 0));
-  const flaggedSpans = Math.max(0, Math.trunc(rawData.ai_detection?.flagged_spans ?? 0));
+  const aiOnlyPct = aiBlockedForVietnameseFile
+    ? 0
+    : Math.max(0, Math.round(rawData.ai_detection?.ai_only_pct ?? 0));
+  const aiRevisedPct = aiBlockedForVietnameseFile
+    ? 0
+    : Math.max(0, Math.round(rawData.ai_detection?.ai_revised_pct ?? 0));
+  const flaggedSpans = aiBlockedForVietnameseFile
+    ? 0
+    : Math.max(0, Math.trunc(rawData.ai_detection?.flagged_spans ?? 0));
   const matchedWords = Math.max(0, Math.trunc(rawData.matched_words ?? 0));
 
   const fallbackVisibleForHighlight = useFullMode
     ? extractedText || ""
     : splitInfo?.firstLimitText || "";
+  const sanitizedRawForHighlight: RawMicroserviceCheckResponse =
+    aiBlockedForVietnameseFile ? { ...rawData, ai_spans: [] } : rawData;
   const annotatedSegments = buildAnnotatedSegmentsFromResponse(
-    rawData,
+    sanitizedRawForHighlight,
     fallbackVisibleForHighlight
   );
 
@@ -888,13 +930,17 @@ export async function runPlagiarismAndAiCheck(params: {
     const simBase = rawData.similarity_pdf
       ? path.basename(rawData.similarity_pdf.replace(/\\/g, "/"))
       : "";
-    const aiBase = rawData.ai_pdf
-      ? path.basename(rawData.ai_pdf.replace(/\\/g, "/"))
-      : "";
+    const aiBase =
+      !aiBlockedForVietnameseFile && rawData.ai_pdf
+        ? path.basename(rawData.ai_pdf.replace(/\\/g, "/"))
+        : "";
 
-    if (engineMode === "LOCAL_PYTHON" && (!simBase || !aiBase)) {
+    if (
+      engineMode === "LOCAL_PYTHON" &&
+      (!simBase || (!aiBlockedForVietnameseFile && !aiBase))
+    ) {
       throw new PlagiarismServiceError(
-        "Dịch vụ phân tích chưa xuất đủ 2 tệp báo cáo PDF.",
+        "Dịch vụ phân tích chưa xuất đủ tệp báo cáo PDF.",
         502,
         "MISSING_PDF_OUTPUT"
       );
@@ -930,6 +976,7 @@ export async function runPlagiarismAndAiCheck(params: {
       downloadDate: rawData.download_date,
       overallSimilarityPct: similarityPct,
       aiDetectedPct,
+      aiBlockedForVietnameseFile,
       totalWords,
       similarityPdfBasename: simBase,
       aiPdfBasename: aiBase,
@@ -990,6 +1037,8 @@ export async function runPlagiarismAndAiCheck(params: {
       overallSimilarityPct: similarityPct,
       matchedWords,
       humanPct,
+      aiBlockedForVietnameseFile,
+      aiBlockedReason,
       aiDetection: {
         detectedPct: aiDetectedPct,
         aiOnlyPct,
@@ -1006,8 +1055,12 @@ export async function runPlagiarismAndAiCheck(params: {
       reportId,
       similarityPdfViewUrl: `/api/plagiarism/reports/${reportId}?type=similarity`,
       similarityPdfDownloadUrl: `/api/plagiarism/reports/${reportId}?type=similarity&download=1`,
-      aiPdfViewUrl: `/api/plagiarism/reports/${reportId}?type=ai`,
-      aiPdfDownloadUrl: `/api/plagiarism/reports/${reportId}?type=ai&download=1`,
+      aiPdfViewUrl: aiBlockedForVietnameseFile
+        ? null
+        : `/api/plagiarism/reports/${reportId}?type=ai`,
+      aiPdfDownloadUrl: aiBlockedForVietnameseFile
+        ? null
+        : `/api/plagiarism/reports/${reportId}?type=ai&download=1`,
       remainingFreeFullChecks: remainingAfter,
     };
   }
@@ -1042,6 +1095,8 @@ export async function runPlagiarismAndAiCheck(params: {
     overallSimilarityPct: similarityPct,
     matchedWords,
     humanPct,
+    aiBlockedForVietnameseFile,
+    aiBlockedReason,
     aiDetection: {
       detectedPct: aiDetectedPct,
       aiOnlyPct,
@@ -1064,6 +1119,82 @@ export async function runPlagiarismAndAiCheck(params: {
   };
 }
 
+/**
+ * Lightweight (<3ms CPU) quota consumption for 100%-browser-executed logged-in full scans.
+ * Zero external fetches, zero XML/shingle/fontkit compute on Vercel serverless CPU.
+ */
+export async function consumePlagiarismQuotaForBrowserScan(params: {
+  user: { id: string; role: string };
+  originalFilename: string;
+  totalWords: number;
+  overallSimilarityPct?: number;
+  aiDetectedPct?: number | null;
+  isVietnameseFile: boolean;
+}): Promise<{
+  submissionId: string;
+  submissionDate: string;
+  remainingFreeFullChecks: number;
+  aiBlockedForVietnameseFile: boolean;
+  aiBlockedReason: string | null;
+}> {
+  const quota = await getUserPlagiarismQuota(params.user.id, params.user.role);
+  if (!quota.isUnlimitedAdmin && quota.remainingFreeFullChecks <= 0) {
+    throw new PlagiarismServiceError(
+      "Tài khoản đã sử dụng hết 1 lượt kiểm tra tệp toàn bài miễn phí.",
+      403,
+      "QUOTA_EXHAUSTED"
+    );
+  }
+
+  const subDigits = Array.from(crypto.randomBytes(5))
+    .map((b) => String(b % 10))
+    .join("")
+    .padEnd(10, "0")
+    .slice(0, 10);
+  const submissionId = `trn:oid:::1:${subDigits}`;
+  const submissionDate = `${new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date())} GMT+7`;
+
+  const nextUsedCount =
+    quota.freeChecksUsed + (quota.isUnlimitedAdmin ? 0 : 1);
+  const nextQuotaState: UserPlagiarismQuotaState = {
+    usedCount: nextUsedCount,
+    lastReportId: quota.lastReport?.reportId ?? null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await prisma.systemSetting.upsert({
+    where: { key: quotaSettingKey(params.user.id) },
+    update: { value: JSON.stringify(nextQuotaState) },
+    create: {
+      key: quotaSettingKey(params.user.id),
+      value: JSON.stringify(nextQuotaState),
+      description: `Free plagiarism check quota for user ${params.user.id}`,
+    },
+  });
+
+  const remainingAfter = quota.isUnlimitedAdmin
+    ? 999
+    : Math.max(0, FREE_FULL_CHECKS_PER_USER - nextUsedCount);
+
+  return {
+    submissionId,
+    submissionDate,
+    remainingFreeFullChecks: remainingAfter,
+    aiBlockedForVietnameseFile: Boolean(params.isVietnameseFile),
+    aiBlockedReason: params.isVietnameseFile
+      ? VIETNAMESE_FILE_AI_BLOCKED_MESSAGE
+      : null,
+  };
+}
+
 export async function fetchProxiedPlagiarismPdf(params: {
   reportId: string;
   type: "similarity" | "ai";
@@ -1083,6 +1214,14 @@ export async function fetchProxiedPlagiarismPdf(params: {
       "Bạn không có quyền truy cập báo cáo PDF của tài khoản khác.",
       403,
       "REPORT_FORBIDDEN"
+    );
+  }
+
+  if (params.type === "ai" && meta.aiBlockedForVietnameseFile) {
+    throw new PlagiarismServiceError(
+      VIETNAMESE_FILE_AI_BLOCKED_MESSAGE,
+      403,
+      "VIETNAMESE_FILE_AI_DISABLED"
     );
   }
 

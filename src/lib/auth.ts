@@ -19,6 +19,7 @@ import {
 } from "@/lib/member-tiers";
 
 export const SESSION_COOKIE_NAME = "uniescrow_session";
+export const SESSION_HINT_COOKIE_NAME = "am_has_session";
 
 export type UserRole = "CLIENT" | "MENTOR" | "ADMIN";
 
@@ -273,10 +274,19 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function setSessionCookie(userId: string): Promise<void> {
   const cookieStore = await cookies();
   const signed = createSignedSessionToken(userId);
+  const isProd = process.env.NODE_ENV === "production";
   cookieStore.set(SESSION_COOKIE_NAME, signed, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isProd,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 14,
+  });
+  // Non-sensitive hint cookie so static public pages avoid calling /api/auth/me for anonymous guests
+  cookieStore.set(SESSION_HINT_COOKIE_NAME, "1", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: isProd,
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
   });
@@ -285,6 +295,7 @@ export async function setSessionCookie(userId: string): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE_NAME);
+  cookieStore.delete(SESSION_HINT_COOKIE_NAME);
 }
 
 function formatDisplayAlias(role: string, publicCode: string): string {
