@@ -24,7 +24,9 @@ export interface TelegramConfig {
 function getAppBaseUrl(): string {
   return (
     process.env.APP_BASE_URL ||
-    (process.env.VERCEL ? "https://assignmart.forum" : "http://localhost:3000")
+    (process.env.VERCEL || process.env.RENDER
+      ? "https://assignmart.forum"
+      : "http://localhost:3000")
   )
     .trim()
     .replace(/\/+$/, "");

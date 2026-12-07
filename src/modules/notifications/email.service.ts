@@ -43,7 +43,9 @@ async function getEmailProviderConfig(): Promise<EmailProviderConfig> {
       savedWebhookUrl || (process.env.EMAIL_WEBHOOK_URL ?? "").trim(),
     appBaseUrl: (
       process.env.APP_BASE_URL ||
-      (process.env.VERCEL ? "https://assignmart.forum" : "http://localhost:3000")
+      (process.env.VERCEL || process.env.RENDER
+        ? "https://assignmart.forum"
+        : "http://localhost:3000")
     )
       .trim()
       .replace(/\/+$/, ""),

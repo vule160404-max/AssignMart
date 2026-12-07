@@ -215,8 +215,12 @@ function getCandidateServiceUrls(): string[] {
   if (configured) {
     return [configured.replace(/\/+$/, "")];
   }
-  // Never probe localhost loopback ports on Vercel Serverless (saves Active Fluid CPU & sockets)
-  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+  // Never probe localhost loopback ports on Vercel/Render cloud runtimes
+  if (
+    process.env.VERCEL === "1" ||
+    process.env.VERCEL === "true" ||
+    process.env.RENDER === "true"
+  ) {
     return [];
   }
   // Spec primary endpoint is 127.0.0.1:8080; 127.0.0.1:8088 is local fallback when Windows AgentService occupies 8080
