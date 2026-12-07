@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import "@/styles/v4-home.css";
-import { PortalPage } from "./PortalHero";
+import { ArrowRight } from "lucide-react";
 import {
   PlagiarismCheckerSection,
   type QuotaApiResponse,
@@ -18,35 +17,36 @@ export function PortalTurnitinClient({
   initialQuota: QuotaApiResponse;
 }) {
   const cleanCode = publicCode.replace(/^#+/, "");
-  const quotaEyebrow = initialQuota.isUnlimitedAdmin
-    ? "Quản trị · Không giới hạn lượt xuất PDF"
-    : initialQuota.remainingFreeFullChecks > 0
-      ? `Còn ${initialQuota.remainingFreeFullChecks}/${initialQuota.freeChecksLimit} lượt quét toàn bài & xuất PDF miễn phí`
-      : "Đã dùng 1/1 lượt PDF miễn phí · Vẫn check dán chữ thoải mái";
+  const priceLabel = initialQuota.isUnlimitedAdmin
+    ? "Admin · Miễn phí nội bộ"
+    : `${(initialQuota.fullCheckPriceVnd ?? 25_000).toLocaleString("vi-VN")}đ / lần xuất báo cáo PDF`;
 
   return (
-    <PortalPage
-      hero={{
-        crumbs: [{ label: "Check Turnitin" }],
-        eyebrow: `${memberBadgeLabel} · #${cleanCode} · ${quotaEyebrow}`,
-        title: "Check Turnitin & AI,",
-        accent: "tải tệp toàn bài & xuất báo cáo PDF.",
-        description:
-          "Tải tệp .docx, .pdf, .txt hoặc .md quét đạo văn nguồn mở và xuất báo cáo PDF trực tiếp trên trình duyệt (tệp tiếng Anh xuất đủ 2 PDF Đạo văn + AI; tệp tiếng Việt xuất PDF Đạo văn, không chạy AI cho tệp tải lên). Tab Dán văn bản hỗ trợ kiểm tra AI cả tiếng Việt và tiếng Anh.",
-        actions: (
-          <Link href="/client/orders/new" className="v4-btn-outline v4-btn-sm">
-            <span>Đăng bài nhờ cố vấn sửa →</span>
+    <div className="min-h-[calc(100vh-64px)] bg-[#FFFFFF] py-6 sm:py-8">
+      <div className="mx-auto w-full max-w-[1220px] px-4 sm:px-6">
+        {/* Tight Utilitarian Tool Header — Zero Hero Bloat */}
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-[#111827] sm:text-2xl">
+              Check Turnitin &amp; Văn phong AI
+            </h1>
+            <p className="mt-1 text-xs text-[#6B7280] sm:text-[13.5px]">
+              {memberBadgeLabel} #{cleanCode} · {priceLabel} · Dán nhanh ≤ 250 từ miễn phí
+            </p>
+          </div>
+
+          <Link
+            href="/client/orders/new"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition hover:bg-[#F9FAFB]"
+          >
+            <span>Đăng bài nhờ cố vấn sửa</span>
+            <ArrowRight className="h-3.5 w-3.5 text-[#6B7280]" />
           </Link>
-        ),
-      }}
-    >
-      <div className="v4-home-root">
-        <PlagiarismCheckerSection
-          surface="portal"
-          initialQuota={initialQuota}
-        />
+        </div>
+
+        <PlagiarismCheckerSection surface="portal" initialQuota={initialQuota} />
       </div>
-    </PortalPage>
+    </div>
   );
 }
 

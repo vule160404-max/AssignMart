@@ -3,25 +3,26 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  Ban,
-  CheckCircle2,
-  ClipboardPaste,
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Clipboard,
+  Copy,
   Download,
-  Edit3,
   ExternalLink,
-  Eye,
-  FileCheck2,
   FileText,
-  Globe,
   Info,
   Loader2,
   Lock,
-  ShieldCheck,
-  Sparkles,
+  Plus,
+  QrCode,
+  RefreshCw,
   Trash2,
   Upload,
+  Wallet,
+  X,
 } from "lucide-react";
+import "@/styles/turnitin-studio.css";
 import {
   extractFileTextInBrowser,
   generateBrowserTurnitinSimPdfBlob,
@@ -57,6 +58,10 @@ export interface QuotaApiResponse {
   freeChecksLimit: number;
   freeChecksUsed: number;
   remainingFreeFullChecks: number;
+  paidChecksCount?: number;
+  fullCheckPriceVnd?: number;
+  availableBalance?: number;
+  canAffordFullCheck?: boolean;
   isUnlimitedAdmin: boolean;
   user: {
     publicCode: string;
@@ -81,20 +86,32 @@ interface ExtractedPickedFile {
   fileSizeBytes?: number;
 }
 
+interface InlineTopupQr {
+  qrImageUrl: string;
+  bankCode: string;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  amount: number;
+  addInfo: string;
+}
+
 const SESSION_STORAGE_KEY = "am_pending_plagiarism_text";
 const DRAFT_STORAGE_KEY = "am_draft_plagiarism_text";
 const LOGIN_REDIRECT_HREF = "/login?redirect=%2Fclient%2Fcheck-turnitin";
 const PORTAL_TURNITIN_HREF = "/client/check-turnitin";
 const GUEST_PREVIEW_WORD_LIMIT = 250;
+const DEFAULT_CHECK_PRICE_VND = 25_000;
+const TOPUP_PRESETS = [
+  { amount: 25_000, label: "25.000đ", sub: "1 lượt" },
+  { amount: 50_000, label: "50.000đ", sub: "2 lượt" },
+  { amount: 100_000, label: "100.000đ", sub: "4 lượt" },
+] as const;
 
-const OPEN_SOURCE_INDEX_LABELS = [
-  "Crossref",
-  "OpenAlex",
-  "DOAJ",
-  "HAL Open Science",
-  "Wikipedia EN/VI",
-  "Wikibooks",
-  "Wikiversity",
+const SCAN_PHASES = [
+  "Đang phân tích cấu trúc đoạn văn và nhịp câu...",
+  "Đang đối chiếu nguồn mở học thuật trực tiếp...",
+  "Đang tổng hợp kết quả và dựng báo cáo...",
 ];
 
 const SAMPLE_EN_ESSAY_590W = `Strategic Management and Competitive Advantage in Modern Business Administration
@@ -137,128 +154,164 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatVnd(amount: number): string {
+  return `${Math.max(0, Math.round(amount)).toLocaleString("vi-VN")}đ`;
+}
+
+function createClientIdempotencyKey(): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+      : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+  return `chk_${Date.now().toString(36)}_${rand}`;
+}
+
 function hasSessionHintCookie(): boolean {
   if (typeof document === "undefined") return false;
   return document.cookie.split(";").some((part) => part.trim() === "am_has_session=1");
 }
 
-function getVerdict(
+function getCleanVerdict(
   aiPct: number | null,
   simPct: number,
   aiBlockedForVnFile: boolean
 ): {
   headline: string;
   subline: string;
-  toneClass: string;
+  accentColor: string;
 } {
   if (aiBlockedForVnFile) {
     if (simPct >= 25) {
       return {
-        headline: `Trùng lặp nguồn mở đáng lưu ý (${simPct}%)`,
+        headline: "Phát hiện trùng lặp nguồn mở đáng lưu ý",
         subline:
-          "Đã hoàn tất đối chiếu Đạo văn nguồn mở cho tệp tiếng Việt (tính năng kiểm tra AI không áp dụng cho tệp tiếng Việt sau khi đăng nhập).",
-        toneClass: "border-amber-200 bg-amber-50/90 text-amber-950",
+          "Đã hoàn tất đối chiếu đạo văn nguồn mở toàn bài cho tệp tiếng Việt (tệp tải lên tiếng Việt không chạy kiểm tra AI).",
+        accentColor: "#D97706",
       };
     }
     return {
-      headline: `Tỷ lệ trùng lặp nguồn mở thấp (${simPct}%)`,
+      headline: "Tỷ lệ trùng lặp nguồn mở ở mức thấp",
       subline:
-        "Đã hoàn tất đối chiếu Đạo văn nguồn mở cho tệp tiếng Việt (tính năng kiểm tra AI chỉ áp dụng cho tệp tiếng Anh hoặc chế độ Copy-Paste bên ngoài).",
-      toneClass: "border-emerald-200 bg-emerald-50/85 text-emerald-950",
+        "Đã hoàn tất đối chiếu đạo văn nguồn mở toàn bài cho tệp tiếng Việt (chế độ dán văn bản vẫn hỗ trợ check AI tiếng Việt).",
+      accentColor: "#15803D",
     };
   }
 
   const safeAi = aiPct ?? 0;
   if (safeAi >= 55) {
     return {
-      headline: "Mật độ văn phong AI cao",
+      headline: "Văn bản mang nhiều dấu hiệu AI",
       subline:
         simPct >= 20
-          ? "Phát hiện đồng thời nhiều đoạn mang dấu hiệu AI và trùng khớp nguồn mở."
-          : "Nhiều câu có nhịp văn đều và cụm từ đặc trưng của mô hình ngôn ngữ lớn.",
-      toneClass: "border-violet-200 bg-violet-50/85 text-violet-950",
+          ? "Phát hiện đồng thời mật độ văn phong AI cao và nhiều đoạn trùng khớp nguồn mở."
+          : "Cấu trúc câu đồng đều và nhiều cụm từ đặc trưng của mô hình ngôn ngữ lớn.",
+      accentColor: "#DC2626",
     };
   }
   if (safeAi >= 25 || simPct >= 25) {
     return {
-      headline: "Văn phong hỗn hợp (AI & Người viết)",
+      headline: "Văn phong hỗn hợp AI và người viết",
       subline:
         simPct >= 25
-          ? "Có tỷ lệ trùng lặp nguồn mở đáng lưu ý kèm một số đoạn có dấu hiệu biên tập AI."
-          : "Một phần đoạn văn mang dấu hiệu hỗ trợ AI hoặc cấu trúc câu đồng đều.",
-      toneClass: "border-amber-200 bg-amber-50/90 text-amber-950",
+          ? "Có tỷ lệ trùng lặp nguồn mở đáng lưu ý đi kèm một số đoạn có dấu hiệu AI biên tập."
+          : "Một số đoạn có dấu hiệu hỗ trợ viết lại bằng AI xen kẽ phần người tự viết.",
+      accentColor: "#D97706",
     };
   }
   return {
-    headline: "Văn phong tự nhiên của người viết",
+    headline: "Văn bản chủ yếu do người viết",
     subline:
-      "Độ biến thiên câu tự nhiên và tỷ lệ trùng lặp nguồn mở ở mức thấp an toàn.",
-    toneClass: "border-emerald-200 bg-emerald-50/85 text-emerald-950",
+      "Nhịp độ câu tự nhiên, độ biến thiên từ vựng tốt và tỷ lệ trùng lặp nguồn mở thấp.",
+    accentColor: "#15803D",
   };
 }
 
-function RadialScoreRing({
+/**
+ * ZeroGPT-inspired 180-degree precision semicircular dial with smooth count-up.
+ * Calm monochrome track, traffic-light semantic stroke, crisp tabular numbers.
+ */
+function ZeroGptGauge({
   value,
   label,
-  sublabel,
-  strokeColor,
   isIdle = false,
-  isBlocked = false,
 }: {
   value: number | null;
   label: string;
-  sublabel: string;
-  strokeColor: string;
   isIdle?: boolean;
-  isBlocked?: boolean;
 }) {
-  const radius = 29;
-  const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, value ?? 0));
-  const dashOffset =
-    isIdle || isBlocked
-      ? circumference
-      : circumference * (1 - clamped / 100);
+  const target = isIdle || value === null ? 0 : Math.max(0, Math.min(100, Math.round(value)));
+  const [displayValue, setDisplayValue] = useState<number>(target);
+
+  useEffect(() => {
+    if (isIdle || value === null) {
+      setDisplayValue(0);
+      return;
+    }
+    let frameId = 0;
+    const duration = 560;
+    const start = performance.now();
+    const from = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / duration);
+      // ease-out cubic
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayValue(Math.round(from + (target - from) * eased));
+      if (t < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [target, isIdle, value]);
+
+  const radius = 76;
+  const arcLen = Math.PI * radius; // semicircle length
+  const strokeDashoffset = isIdle || value === null ? arcLen : arcLen * (1 - target / 100);
+
+  const strokeColor =
+    isIdle || value === null
+      ? "#D1D5DB"
+      : target >= 55
+        ? "#DC2626"
+        : target >= 25
+          ? "#D97706"
+          : "#16A34A";
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[#E4EAF7] bg-white p-3.5 shadow-2xs">
-      <div className="relative h-[68px] w-[68px] shrink-0">
-        <svg className="h-full w-full -rotate-90" viewBox="0 0 72 72" aria-hidden="true">
-          <circle
-            cx="36"
-            cy="36"
-            r={radius}
+    <div className="flex flex-col items-center">
+      <div className="relative h-[106px] w-[188px]">
+        <svg viewBox="0 0 188 106" className="h-full w-full overflow-visible" aria-hidden="true">
+          <path
+            d="M 18 94 A 76 76 0 0 1 170 94"
             fill="none"
-            stroke="#EDF2FC"
-            strokeWidth="6.5"
-          />
-          <circle
-            cx="36"
-            cy="36"
-            r={radius}
-            fill="none"
-            stroke={isIdle || isBlocked ? "#CBD5E1" : strokeColor}
-            strokeWidth="6.5"
+            stroke="#E5E7EB"
+            strokeWidth="12"
             strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className="transition-all duration-700 ease-out"
+          />
+          <path
+            d="M 18 94 A 76 76 0 0 1 170 94"
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={arcLen}
+            strokeDashoffset={strokeDashoffset}
+            className="ts-gauge-arc"
           />
         </svg>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span
-            className="font-mono text-sm font-black tracking-tight"
-            style={{ color: isIdle || isBlocked ? "#94A3B8" : strokeColor }}
-          >
-            {isBlocked ? "N/A" : isIdle ? "--%" : `${clamped}%`}
-          </span>
-        </div>
-      </div>
 
-      <div className="min-w-0">
-        <div className="text-xs font-extrabold text-[#06162D]">{label}</div>
-        <div className="mt-0.5 text-[11px] leading-snug text-[#5C6884]">
-          {sublabel}
+        <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
+          <span
+            className="text-[32px] font-bold leading-none tracking-tight tabular-nums"
+            style={{ color: isIdle || value === null ? "#9CA3AF" : "#111827" }}
+          >
+            {isIdle || value === null ? "--%" : `${displayValue}%`}
+          </span>
+          <span className="mt-1.5 text-[12px] font-medium text-[#6B7280]">
+            {label}
+          </span>
         </div>
       </div>
     </div>
@@ -279,21 +332,33 @@ export function PlagiarismCheckerSection({
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
   const [isEditing, setIsEditing] = useState<boolean>(true);
+  const [highlightFilter, setHighlightFilter] = useState<"all" | "ai" | "sim">("all");
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
   const [quota, setQuota] = useState<QuotaApiResponse | null>(initialQuota);
-  const [quotaLoading, setQuotaLoading] = useState<boolean>(false);
-
   const [checking, setChecking] = useState<boolean>(false);
+  const [scanPhaseIdx, setScanPhaseIdx] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<PlagiarismCheckPublicDto | null>(null);
+  const [lastChargedVnd, setLastChargedVnd] = useState<number | null>(null);
 
-  // Client-side generated Blob PDF URLs (0 ms Vercel Fluid CPU!)
+  // Inline VietQR top-up drawer (right rail) when balance < 25,000đ
+  const [showTopupPanel, setShowTopupPanel] = useState<boolean>(false);
+  const [topupAmount, setTopupAmount] = useState<number>(DEFAULT_CHECK_PRICE_VND);
+  const [topupQr, setTopupQr] = useState<InlineTopupQr | null>(null);
+  const [topupLoading, setTopupLoading] = useState<boolean>(false);
+  const [topupVerifying, setTopupVerifying] = useState<boolean>(false);
+  const [topupNotice, setTopupNotice] = useState<{ type: "ok" | "err" | "info"; text: string } | null>(null);
+  const [topupBaseline, setTopupBaseline] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Client-side generated Blob PDF URLs (0 ms Vercel Fluid CPU)
   const [blobSimPdfUrl, setBlobSimPdfUrl] = useState<string | null>(null);
   const [blobAiPdfUrl, setBlobAiPdfUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rightPanelRef = useRef<HTMLDivElement | null>(null);
+  const highlightScrollRef = useRef<HTMLDivElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
   const draftHydratedRef = useRef<boolean>(false);
 
@@ -307,13 +372,30 @@ export function PlagiarismCheckerSection({
   }, []);
 
   useEffect(() => {
+    if (result && !isEditing && highlightScrollRef.current) {
+      highlightScrollRef.current.scrollTop = 0;
+    }
+  }, [result, isEditing]);
+
+  useEffect(() => {
     return () => {
       clearBlobUrls();
     };
   }, [clearBlobUrls]);
 
+  // Quiet phase text cycle while scanning
+  useEffect(() => {
+    if (!checking) {
+      setScanPhaseIdx(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setScanPhaseIdx((prev) => (prev + 1) % SCAN_PHASES.length);
+    }, 1700);
+    return () => clearInterval(timer);
+  }, [checking]);
+
   const fetchQuota = useCallback(async () => {
-    setQuotaLoading(true);
     try {
       const res = await fetch("/api/plagiarism/quota", { cache: "no-store" });
       if (!res.ok) return;
@@ -323,14 +405,10 @@ export function PlagiarismCheckerSection({
       }
     } catch {
       // Non-fatal
-    } finally {
-      setQuotaLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    // ZERO Vercel serverless calls on Landing Page load for anonymous guests,
-    // and skip redundant fetch inside (portal)/check-turnitin when server provided initialQuota.
     if (!initialQuota && hasSessionHintCookie()) {
       void fetchQuota();
     }
@@ -369,6 +447,147 @@ export function PlagiarismCheckerSection({
     }
   }, [pastedText]);
 
+  const isAuthenticated = Boolean(quota?.authenticated);
+  const isUnlimitedAdmin = Boolean(quota?.isUnlimitedAdmin);
+  const checkPriceVnd = quota?.fullCheckPriceVnd ?? DEFAULT_CHECK_PRICE_VND;
+  const availableBalance = quota?.availableBalance ?? 0;
+  const canAffordFullCheck = Boolean(
+    isAuthenticated && (isUnlimitedAdmin || availableBalance >= checkPriceVnd)
+  );
+  const activeMode: "paste" | "file" =
+    isPortalSurface && isAuthenticated ? inputMode : "paste";
+  const pastedIsVietnamese = pastedText.trim()
+    ? isVietnameseDocumentText(pastedText)
+    : false;
+
+  const generateInlineTopupQr = useCallback(
+    async (amountVnd: number) => {
+      setTopupLoading(true);
+      setTopupNotice(null);
+      setTopupAmount(amountVnd);
+      try {
+        const res = await fetch("/api/wallet/topup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: amountVnd }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          setTopupNotice({
+            type: "err",
+            text: data?.error || "Không thể tạo mã VietQR lúc này. Vui lòng thử lại.",
+          });
+          return;
+        }
+        setTopupBaseline(availableBalance);
+        setTopupQr({
+          qrImageUrl: data.qrImageUrl,
+          bankCode: data.bankCode,
+          bankName: data.bankName,
+          accountNumber: data.accountNumber,
+          accountHolder: data.accountHolder,
+          amount: data.amount ?? amountVnd,
+          addInfo: data.addInfo,
+        });
+      } catch {
+        setTopupNotice({
+          type: "err",
+          text: "Lỗi kết nối khi tạo mã VietQR. Vui lòng thử lại.",
+        });
+      } finally {
+        setTopupLoading(false);
+      }
+    },
+    [availableBalance]
+  );
+
+  const openTopupPanel = useCallback(
+    (suggestedAmount?: number) => {
+      const missing = Math.max(checkPriceVnd, checkPriceVnd - availableBalance);
+      const initialAmt =
+        suggestedAmount ??
+        (missing <= 25_000 ? 25_000 : missing <= 50_000 ? 50_000 : 100_000);
+      setShowTopupPanel(true);
+      setErrorMsg(null);
+      void generateInlineTopupQr(initialAmt);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        requestAnimationFrame(() => {
+          rightPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    },
+    [availableBalance, checkPriceVnd, generateInlineTopupQr]
+  );
+
+  const handleVerifyTopup = async () => {
+    setTopupVerifying(true);
+    setTopupNotice(null);
+    try {
+      const res = await fetch("/api/wallet/topup/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          triggerScan: true,
+          baselineBalance: topupBaseline ?? availableBalance,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTopupNotice({
+          type: "err",
+          text: data?.error || "Không thể kiểm tra giao dịch lúc này.",
+        });
+        return;
+      }
+
+      const nextBal =
+        typeof data.availableBalance === "number"
+          ? data.availableBalance
+          : availableBalance;
+
+      setQuota((prev) =>
+        prev
+          ? {
+              ...prev,
+              availableBalance: nextBal,
+              canAffordFullCheck: prev.isUnlimitedAdmin || nextBal >= checkPriceVnd,
+            }
+          : prev
+      );
+
+      if (data.credited && typeof data.deltaVnd === "number" && data.deltaVnd > 0) {
+        setTopupNotice({
+          type: "ok",
+          text: `Đã nhận +${formatVnd(data.deltaVnd)}. Số dư khả dụng hiện tại: ${formatVnd(nextBal)}.`,
+        });
+        setTopupBaseline(nextBal);
+      } else if (nextBal >= checkPriceVnd) {
+        setTopupNotice({
+          type: "ok",
+          text: `Ví hiện có ${formatVnd(nextBal)} — bạn đã đủ số dư thanh toán xuất báo cáo.`,
+        });
+      } else {
+        setTopupNotice({
+          type: "info",
+          text: "Chưa thấy giao dịch mới ghi nhận. Vui lòng đợi 10–20 giây sau khi chuyển khoản rồi bấm kiểm tra lại.",
+        });
+      }
+    } catch {
+      setTopupNotice({
+        type: "err",
+        text: "Không thể kết nối máy chủ kiểm tra số dư.",
+      });
+    } finally {
+      setTopupVerifying(false);
+    }
+  };
+
+  const handleCopyText = (key: string, val: string) => {
+    navigator.clipboard?.writeText(val).catch(() => undefined);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1600);
+  };
+
   const handleSavePendingBeforeLogin = () => {
     try {
       if (pastedText.trim()) {
@@ -384,23 +603,19 @@ export function PlagiarismCheckerSection({
     setErrorMsg(null);
     try {
       if (!navigator.clipboard?.readText) {
-        setClipboardNotice(
-          "Trình duyệt không hỗ trợ đọc tự động — hãy bấm Ctrl+V trực tiếp vào ô văn bản."
-        );
+        setClipboardNotice("Trình duyệt không hỗ trợ đọc tự động — hãy bấm Ctrl+V vào khung soạn thảo.");
         return;
       }
       const clip = await navigator.clipboard.readText();
       if (!clip.trim()) {
-        setClipboardNotice("Bộ nhớ tạm hiện đang trống.");
+        setClipboardNotice("Bộ nhớ tạm đang trống.");
         return;
       }
       setInputMode("paste");
       setPastedText(clip);
       setIsEditing(true);
     } catch {
-      setClipboardNotice(
-        "Vui lòng bấm Ctrl+V (hoặc Cmd+V) trực tiếp vào ô soạn thảo bên dưới."
-      );
+      setClipboardNotice("Vui lòng bấm Ctrl+V (hoặc Cmd+V) trực tiếp vào khung văn bản.");
     }
   };
 
@@ -408,6 +623,7 @@ export function PlagiarismCheckerSection({
     setInputMode("paste");
     setPastedText(sample);
     setResult(null);
+    setLastChargedVnd(null);
     clearBlobUrls();
     setIsEditing(true);
     setErrorMsg(null);
@@ -418,8 +634,10 @@ export function PlagiarismCheckerSection({
     setPastedText("");
     setPickedFileInfo(null);
     setResult(null);
+    setLastChargedVnd(null);
     clearBlobUrls();
     setIsEditing(true);
+    setHighlightFilter("all");
     setErrorMsg(null);
     setClipboardNotice(null);
     try {
@@ -433,6 +651,7 @@ export function PlagiarismCheckerSection({
   const handleSelectFile = async (file: File | null) => {
     setErrorMsg(null);
     setResult(null);
+    setLastChargedVnd(null);
     clearBlobUrls();
     if (!file) {
       setPickedFileInfo(null);
@@ -462,21 +681,16 @@ export function PlagiarismCheckerSection({
     }
   };
 
-  const isAuthenticated = Boolean(quota?.authenticated);
-  const hasFreeFullCredit = Boolean(
-    quota?.authenticated &&
-      (quota.isUnlimitedAdmin || quota.remainingFreeFullChecks > 0)
-  );
-  const activeMode: "paste" | "file" =
-    isPortalSurface && isAuthenticated ? inputMode : "paste";
-  const pastedIsVietnamese = pastedText.trim()
-    ? isVietnameseDocumentText(pastedText)
-    : false;
-
   const handleRunFullEnglishPasteScan = async () => {
     setErrorMsg(null);
     setClipboardNotice(null);
     clearBlobUrls();
+
+    if (!canAffordFullCheck) {
+      openTopupPanel();
+      return;
+    }
+
     const cleaned = pastedText.trim();
     const wc = countWordsClient(cleaned);
     if (wc < 15) {
@@ -485,10 +699,12 @@ export function PlagiarismCheckerSection({
     }
     if (isVietnameseDocumentText(cleaned)) {
       setErrorMsg(
-        "Lượt xuất full 2 PDF (Đạo văn + AI) chỉ áp dụng cho bài tiếng Anh. Với tiếng Việt bạn có thể dán kiểm tra AI trực tiếp miễn phí 250 từ/lần."
+        "Xuất full 2 PDF (Đạo văn + AI) áp dụng cho bài tiếng Anh. Với tiếng Việt, bạn có thể dán kiểm tra AI miễn phí theo từng đoạn 250 từ."
       );
       return;
     }
+
+    setShowTopupPanel(false);
     setChecking(true);
     try {
       const qRes = await fetch("/api/plagiarism/consume-quota", {
@@ -498,6 +714,7 @@ export function PlagiarismCheckerSection({
           originalFilename: "English_Essay_Full.txt",
           totalWords: wc,
           isVietnameseFile: false,
+          idempotencyKey: createClientIdempotencyKey(),
         }),
       });
       const qJson = (await qRes.json().catch(() => null)) as
@@ -505,17 +722,35 @@ export function PlagiarismCheckerSection({
             ok: true;
             submissionId: string;
             submissionDate: string;
+            chargedVnd: number;
+            availableBalanceAfter: number;
             remainingFreeFullChecks: number;
           }
-        | { ok: false; error?: string }
+        | { ok: false; error?: string; code?: string }
         | null;
+
       if (!qRes.ok || !qJson || !qJson.ok) {
+        if (qRes.status === 402 || (qJson && "code" in qJson && qJson.code === "INSUFFICIENT_BALANCE")) {
+          openTopupPanel();
+        }
         setErrorMsg(
           (qJson && "error" in qJson && qJson.error) ||
-            "Không thể xác nhận lượt miễn phí."
+            "Không thể thanh toán lượt xuất báo cáo PDF."
         );
         return;
       }
+
+      setLastChargedVnd(qJson.chargedVnd ?? 0);
+      setQuota((prev) =>
+        prev
+          ? {
+              ...prev,
+              availableBalance: qJson.availableBalanceAfter,
+              canAffordFullCheck:
+                prev.isUnlimitedAdmin || qJson.availableBalanceAfter >= checkPriceVnd,
+            }
+          : prev
+      );
 
       const scanResult = await runBrowserOpenSourceAndAiScan({
         text: cleaned,
@@ -548,6 +783,7 @@ export function PlagiarismCheckerSection({
       setBlobAiPdfUrl(aiUrl);
       setResult(scanResult);
       setIsEditing(false);
+      setHighlightFilter("all");
       void fetchQuota();
     } catch (err) {
       setErrorMsg(
@@ -565,46 +801,44 @@ export function PlagiarismCheckerSection({
     setClipboardNotice(null);
     clearBlobUrls();
 
-    // Validate input based on active mode
     if (activeMode === "file") {
       if (!pickedFileInfo) {
-        setErrorMsg(
-          "Vui lòng chọn tệp (.docx, .pdf, .txt hoặc .md) để quét toàn bài."
-        );
+        setErrorMsg("Vui lòng chọn tệp (.docx, .pdf, .txt hoặc .md) trước khi kiểm tra.");
+        return;
+      }
+      if (!canAffordFullCheck) {
+        openTopupPanel();
         return;
       }
     } else {
       const wc = countWordsClient(pastedText);
       if (wc < 15) {
-        setErrorMsg(
-          "Vui lòng dán hoặc gõ tối thiểu 15 từ để hệ thống phân tích đạo văn nguồn mở & văn phong AI."
-        );
+        setErrorMsg("Vui lòng dán hoặc nhập tối thiểu 15 từ để hệ thống phân tích.");
         return;
       }
     }
 
+    setShowTopupPanel(false);
     setChecking(true);
     try {
-      // CASE A: Copy-Paste Mode (Guest Outside OR Logged-In Quick Paste)
-      // Always runs 100% IN THE USER'S BROWSER (0.000 ms Vercel Active Fluid CPU!)
-      // Vietnamese & English AI + Plagiarism are BOTH freely allowed!
       if (activeMode === "paste") {
+        // Free Copy-Paste 250-word scan (0ms Vercel Fluid CPU)
+        setLastChargedVnd(null);
         const scanResult = await runBrowserOpenSourceAndAiScan({
           text: pastedText.trim(),
           filename: "Van_Ban_Dan_Truc_Tiep.txt",
           inputSource: "paste",
           isAuthenticated: isPortalSurface && isAuthenticated,
-          fullMode: false, // Quick paste mode is 250-word preview without burning 1 free file PDF credit
+          fullMode: false,
         });
         setResult(scanResult);
         setIsEditing(false);
+        setHighlightFilter("all");
       } else if (pickedFileInfo) {
-        // CASE B: Logged-In FILE Upload Mode
-        // Strictly blocks AI checking on Vietnamese files!
+        // Paid 25,000đ Full File Upload & Exact Turnitin-report-gen PDF Export
         const useLocalPython = quota?.engineMode === "LOCAL_PYTHON";
 
         if (useLocalPython) {
-          // Local PC with Python ReportLab server online
           const fd = new FormData();
           fd.append("file", pickedFileInfo.file);
           const res = await fetch("/api/plagiarism/check", {
@@ -613,98 +847,109 @@ export function PlagiarismCheckerSection({
           });
           const data = (await res.json().catch(() => null)) as
             | { ok: true; result: PlagiarismCheckPublicDto }
-            | { ok: false; error?: string }
+            | { ok: false; error?: string; code?: string }
             | null;
           if (!res.ok || !data || !data.ok) {
+            if (res.status === 402 || (data && "code" in data && data.code === "INSUFFICIENT_BALANCE")) {
+              openTopupPanel();
+            }
             setErrorMsg(
               (data && "error" in data && data.error) ||
                 "Không thể phân tích tệp lúc này. Vui lòng thử lại."
             );
             return;
           }
+          setLastChargedVnd(isUnlimitedAdmin ? 0 : checkPriceVnd);
           setResult(data.result);
           setIsEditing(false);
+          setHighlightFilter("all");
           void fetchQuota();
         } else {
-          // Production Vercel Zero-Fluid-CPU Architecture:
-          // Only claims 1 free credit via tiny <3ms DB route, while full open-source scan + Unicode PDF build run 100% in the browser!
-          let submissionIdOverride: string | undefined;
-          let submissionDateOverride: string | undefined;
-          let remainingAfter = 0;
-          const runAsFull = hasFreeFullCredit;
+          // Zero-Fluid-CPU Production Flow: Atomic 25,000đ debit via <5ms API,
+          // then full open-source scan + exact turnitin-report-gen PDF generation in browser!
+          const qRes = await fetch("/api/plagiarism/consume-quota", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              originalFilename: pickedFileInfo.file.name,
+              totalWords: pickedFileInfo.wordCount,
+              isVietnameseFile: pickedFileInfo.isVietnamese,
+              idempotencyKey: createClientIdempotencyKey(),
+            }),
+          });
+          const qJson = (await qRes.json().catch(() => null)) as
+            | {
+                ok: true;
+                submissionId: string;
+                submissionDate: string;
+                chargedVnd: number;
+                availableBalanceAfter: number;
+                remainingFreeFullChecks: number;
+              }
+            | { ok: false; error?: string; code?: string }
+            | null;
 
-          if (runAsFull) {
-            const qRes = await fetch("/api/plagiarism/consume-quota", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                originalFilename: pickedFileInfo.file.name,
-                totalWords: pickedFileInfo.wordCount,
-                isVietnameseFile: pickedFileInfo.isVietnamese,
-              }),
-            });
-            const qJson = (await qRes.json().catch(() => null)) as
-              | {
-                  ok: true;
-                  submissionId: string;
-                  submissionDate: string;
-                  remainingFreeFullChecks: number;
-                }
-              | { ok: false; error?: string }
-              | null;
-
-            if (!qRes.ok || !qJson || !qJson.ok) {
-              setErrorMsg(
-                (qJson && "error" in qJson && qJson.error) ||
-                  "Không thể xác nhận lượt kiểm tra miễn phí."
-              );
-              return;
+          if (!qRes.ok || !qJson || !qJson.ok) {
+            if (qRes.status === 402 || (qJson && "code" in qJson && qJson.code === "INSUFFICIENT_BALANCE")) {
+              openTopupPanel();
             }
-            submissionIdOverride = qJson.submissionId;
-            submissionDateOverride = qJson.submissionDate;
-            remainingAfter = qJson.remainingFreeFullChecks;
+            setErrorMsg(
+              (qJson && "error" in qJson && qJson.error) ||
+                "Không thể thanh toán lượt xuất báo cáo PDF."
+            );
+            return;
           }
+
+          setLastChargedVnd(qJson.chargedVnd ?? 0);
+          setQuota((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  availableBalance: qJson.availableBalanceAfter,
+                  canAffordFullCheck:
+                    prev.isUnlimitedAdmin || qJson.availableBalanceAfter >= checkPriceVnd,
+                }
+              : prev
+          );
 
           const scanResult = await runBrowserOpenSourceAndAiScan({
             text: pickedFileInfo.text,
             filename: pickedFileInfo.file.name,
             inputSource: "file",
             isAuthenticated: true,
-            fullMode: runAsFull,
-            submissionIdOverride,
-            submissionDateOverride,
-            remainingFreeFullChecks: remainingAfter,
+            fullMode: true,
+            submissionIdOverride: qJson.submissionId,
+            submissionDateOverride: qJson.submissionDate,
+            remainingFreeFullChecks: qJson.remainingFreeFullChecks,
             richBlocks: pickedFileInfo.richBlocks,
             fileSizeBytes: pickedFileInfo.fileSizeBytes ?? pickedFileInfo.file.size,
           });
 
-          if (runAsFull) {
-            const authorLabel =
-              quota?.user?.displayAlias || "Thành viên AssignMart";
-            const simBlob = await generateBrowserTurnitinSimPdfBlob({
-              type: "similarity",
+          const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
+          const simBlob = await generateBrowserTurnitinSimPdfBlob({
+            type: "similarity",
+            result: scanResult,
+            author: authorLabel,
+          });
+          const simUrl = URL.createObjectURL(simBlob);
+          blobUrlsRef.current.push(simUrl);
+          setBlobSimPdfUrl(simUrl);
+
+          if (!scanResult.aiBlockedForVietnameseFile) {
+            const aiBlob = await generateBrowserTurnitinSimPdfBlob({
+              type: "ai",
               result: scanResult,
               author: authorLabel,
             });
-            const simUrl = URL.createObjectURL(simBlob);
-            blobUrlsRef.current.push(simUrl);
-            setBlobSimPdfUrl(simUrl);
-
-            if (!scanResult.aiBlockedForVietnameseFile) {
-              const aiBlob = await generateBrowserTurnitinSimPdfBlob({
-                type: "ai",
-                result: scanResult,
-                author: authorLabel,
-              });
-              const aiUrl = URL.createObjectURL(aiBlob);
-              blobUrlsRef.current.push(aiUrl);
-              setBlobAiPdfUrl(aiUrl);
-            }
-            void fetchQuota();
+            const aiUrl = URL.createObjectURL(aiBlob);
+            blobUrlsRef.current.push(aiUrl);
+            setBlobAiPdfUrl(aiUrl);
           }
 
           setResult(scanResult);
           setIsEditing(false);
+          setHighlightFilter("all");
+          void fetchQuota();
         }
       }
 
@@ -757,68 +1002,67 @@ export function PlagiarismCheckerSection({
     .slice(0, 48);
 
   const verdict = result
-    ? getVerdict(
+    ? getCleanVerdict(
         result.aiDetection.detectedPct,
         result.overallSimilarityPct,
         result.aiBlockedForVietnameseFile
       )
     : null;
 
+  const primaryGaugeValue = result
+    ? result.aiBlockedForVietnameseFile
+      ? result.overallSimilarityPct
+      : result.aiDetection.detectedPct
+    : null;
+  const primaryGaugeLabel = result
+    ? result.aiBlockedForVietnameseFile
+      ? "Trùng lặp nguồn mở"
+      : "Văn phong AI"
+    : activeMode === "file" && pickedFileInfo?.isVietnamese
+      ? "Trùng lặp nguồn mở"
+      : "Văn phong AI";
+
   const studioContent = (
-    <>
-      {/* Mandatory Transparent Simulation Disclaimer */}
+    <div className="ts-studio">
+      {/* Compact Exact Disclaimer Bar (Boss Man's exact wording) */}
       <div
         role="note"
-        aria-label="Lưu ý công cụ giả lập Turnitin"
-        className={
-          isPortalSurface
-            ? "rounded-2xl border border-amber-200/90 bg-amber-50/85 px-4 py-2.5 text-xs leading-relaxed text-amber-950 shadow-2xs sm:px-5"
-            : "mx-auto mt-5 max-w-5xl rounded-2xl border border-amber-200/90 bg-amber-50/85 px-4 py-2.5 text-xs leading-relaxed text-amber-950 shadow-2xs sm:px-5"
-        }
+        aria-label="Lưu ý giả lập Turnitin AI"
+        className="flex items-center gap-2.5 rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-2.5 text-[13px] leading-snug text-[#374151]"
       >
-        <div className="flex items-start gap-2.5">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-          <p>
-            <strong>Lưu ý minh bạch:</strong> Đây là{" "}
-            <strong className="underline decoration-amber-500/60 underline-offset-2">
-              công cụ giả lập Turnitin
-            </strong>{" "}
-            phân tích trùng lặp nguồn mở &amp; đánh giá xác suất văn phong AI
-            phục vụ tự rà soát học thuật,{" "}
-            <strong>
-              không phải kết quả chính thức của Turnitin hay bất kỳ đơn vị bên
-              thứ ba nào
-            </strong>{" "}
-            (bài viết của bạn được xử lý kín đáo, không lưu vào kho trường đại
-            học).
-          </p>
-        </div>
+        <Info className="h-4 w-4 shrink-0 text-[#6B7280]" aria-hidden="true" />
+        <p>
+          <strong className="font-semibold text-[#111827]">Lưu ý:</strong> Đây là giả lập
+          Turnitin AI, độ chính xác khoảng{" "}
+          <strong className="font-semibold tabular-nums text-[#111827]">80%</strong>. Không phải
+          kết quả chính thức của Turnitin.
+        </p>
       </div>
 
-      {/* ================================================================
-          GPTZERO-STYLE SIDE-BY-SIDE DOUBLE-BEZEL SPLIT STUDIO
-          ================================================================ */}
-      <div
-        className={
-          isPortalSurface
-            ? "mt-4 overflow-hidden rounded-[24px] border border-[#DCE5FA] bg-white shadow-[0_0_0_4px_#EEF3FD,0_16px_40px_rgba(6,22,45,0.06)]"
-            : "mt-6 overflow-hidden rounded-[24px] border border-[#DCE5FA] bg-white shadow-[0_0_0_5px_#EEF3FD,0_20px_48px_rgba(6,22,45,0.07)]"
-        }
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-12">
+      {/* Main Single-Frame Clean Split Studio */}
+      <div className="mt-4 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04),0_10px_28px_-14px_rgba(16,24,40,0.08)]">
+        {/* Hairline Indeterminate Scan Bar (only active during scan) */}
+        {checking ? (
+          <div className="ts-scan-track" aria-hidden="true">
+            <div className="ts-scan-bar" />
+          </div>
+        ) : (
+          <div className="h-[2px] w-full bg-transparent" aria-hidden="true" />
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-[#E5E7EB]">
           {/* ============================================================
-              LEFT PANE (7 cols): OUTSIDE COPY-PASTE OR PORTAL FILE/PASTE
+              LEFT WORKSPACE (7 COLS): PURE PAPER EDITOR / UPLOAD / HIGHLIGHTS
               ============================================================ */}
-          <div className="flex flex-col bg-white lg:col-span-7 lg:border-r lg:border-[#E5EAF5]">
-            {/* Editor Top Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EEF9] bg-[#FAFBFD] px-4 py-3 sm:px-5">
+          <div className="flex flex-col bg-white lg:col-span-7">
+            {/* Minimal Utilitarian Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-2.5 sm:px-5">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Dedicated File Upload + Copy-Paste switcher lives ONLY inside the authenticated Portal tab */}
-                {isPortalSurface && isAuthenticated && (
+                {isPortalSurface && isAuthenticated ? (
                   <div
                     role="tablist"
-                    aria-label="Chọn hình thức kiểm tra trong khu làm việc"
-                    className="inline-flex rounded-xl border border-[#DCE5FA] bg-white p-0.5 shadow-2xs"
+                    aria-label="Chế độ kiểm tra"
+                    className="inline-flex rounded-lg bg-[#F3F4F6] p-0.5"
                   >
                     <button
                       type="button"
@@ -827,18 +1071,21 @@ export function PlagiarismCheckerSection({
                       onClick={() => {
                         setInputMode("file");
                         setResult(null);
+                        setLastChargedVnd(null);
                         clearBlobUrls();
                         setIsEditing(true);
                         setErrorMsg(null);
                       }}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                      className={`ts-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
                         activeMode === "file"
-                          ? "bg-[#2447E5] text-white"
-                          : "text-[#5C6884] hover:text-[#06162D]"
+                          ? "bg-white text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                          : "text-[#6B7280] hover:text-[#111827]"
                       }`}
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      <span>Tải file xuất PDF</span>
+                      <span>
+                        {isUnlimitedAdmin ? "Tải tệp xuất PDF" : "Tải tệp · 25.000đ"}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -847,1195 +1094,1233 @@ export function PlagiarismCheckerSection({
                       onClick={() => {
                         setInputMode("paste");
                         setResult(null);
+                        setLastChargedVnd(null);
                         clearBlobUrls();
                         setIsEditing(true);
                         setErrorMsg(null);
                       }}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                      className={`ts-press inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold ${
                         activeMode === "paste"
-                          ? "bg-[#2447E5] text-white"
-                          : "text-[#5C6884] hover:text-[#06162D]"
+                          ? "bg-white text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                          : "text-[#6B7280] hover:text-[#111827]"
                       }`}
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>Dán văn bản (AI VI/EN)</span>
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Dán văn bản</span>
                     </button>
                   </div>
-                )}
-
-                {!isPortalSurface && !result && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#06162D]">
-                    <Edit3 className="h-3.5 w-3.5 text-[#2447E5]" />
-                    <span>Dán hoặc nhập văn bản trực tiếp (Hỗ trợ tiếng Việt &amp; Anh)</span>
+                ) : (
+                  <span className="text-[13px] font-semibold text-[#111827]">
+                    Văn bản kiểm tra nhanh
                   </span>
                 )}
 
-                  {result && (
-                    <div
-                      role="tablist"
-                      aria-label="Chế độ xem văn bản"
-                      className="inline-flex rounded-xl border border-[#DCE5FA] bg-white p-0.5 shadow-2xs"
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={!isEditing}
-                        onClick={() => setIsEditing(false)}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                          !isEditing
-                            ? "bg-[#06162D] text-white"
-                            : "text-[#5C6884] hover:text-[#06162D]"
-                        }`}
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Đánh dấu câu</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isEditing}
-                        onClick={() => setIsEditing(true)}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                          isEditing
-                            ? "bg-[#06162D] text-white"
-                            : "text-[#5C6884] hover:text-[#06162D]"
-                        }`}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        <span>{activeMode === "file" ? "Đổi tệp" : "Chỉnh sửa"}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Quick Paste / Sample / Clear Controls */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activeMode === "paste" && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handlePasteFromClipboard}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#D8E2F8] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#06162D] transition hover:border-[#2447E5] hover:text-[#2447E5]"
-                      >
-                        <ClipboardPaste className="h-3.5 w-3.5 text-[#2447E5]" />
-                        <span>Dán nhanh</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleLoadSample(SAMPLE_EN_ESSAY_590W)}
-                        className="rounded-lg border border-[#E2E9F8] bg-[#F3F6FF] px-2.5 py-1 text-[11.5px] font-bold text-[#2447E5] transition hover:bg-[#E7EEFF]"
-                      >
-                        Mẫu EN
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleLoadSample(SAMPLE_VI_ESSAY_560W)}
-                        className="rounded-lg border border-[#E2E9F8] bg-[#F3F6FF] px-2.5 py-1 text-[11.5px] font-bold text-[#2447E5] transition hover:bg-[#E7EEFF]"
-                      >
-                        Mẫu VI
-                      </button>
-                    </>
-                  )}
-                  {(pastedText || pickedFileInfo) && (
+                {result && (
+                  <div
+                    role="tablist"
+                    aria-label="Chế độ xem"
+                    className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5"
+                  >
                     <button
                       type="button"
-                      onClick={handleClear}
-                      aria-label="Xóa nội dung"
-                      className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-[11.5px] font-semibold text-[#5C6884] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                      role="tab"
+                      aria-selected={!isEditing}
+                      onClick={() => setIsEditing(false)}
+                      className={`ts-press rounded-md px-2.5 py-1 text-xs font-medium ${
+                        !isEditing
+                          ? "bg-[#111827] text-white"
+                          : "text-[#6B7280] hover:text-[#111827]"
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Xóa</span>
+                      Đánh dấu câu
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isEditing}
+                      onClick={() => setIsEditing(true)}
+                      className={`ts-press rounded-md px-2.5 py-1 text-xs font-medium ${
+                        isEditing
+                          ? "bg-[#111827] text-white"
+                          : "text-[#6B7280] hover:text-[#111827]"
+                      }`}
+                    >
+                      {activeMode === "file" ? "Đổi tệp" : "Chỉnh sửa"}
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {clipboardNotice && (
-                <div className="border-b border-blue-100 bg-blue-50/70 px-5 py-2 text-xs font-medium text-[#1532B5]">
-                  {clipboardNotice}
-                </div>
-              )}
+              {/* Quiet Flat Utility Buttons */}
+              <div className="flex items-center gap-1">
+                {activeMode === "paste" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePasteFromClipboard}
+                      className="ts-press inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                    >
+                      <Clipboard className="h-3.5 w-3.5" />
+                      <span>Dán</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSample(SAMPLE_EN_ESSAY_590W)}
+                      className="ts-press rounded-md px-2 py-1 text-xs font-medium text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                    >
+                      Mẫu EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSample(SAMPLE_VI_ESSAY_560W)}
+                      className="ts-press rounded-md px-2 py-1 text-xs font-medium text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                    >
+                      Mẫu VI
+                    </button>
+                  </>
+                )}
+                {(pastedText || pickedFileInfo) && (
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    aria-label="Xóa nội dung"
+                    className="ts-press inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#6B7280] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Xóa</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-              {/* Editor Canvas OR Logged-In File Dropzone OR Annotated Highlight View */}
-              <div className="relative flex flex-1 min-h-[380px] sm:min-h-[440px] flex-col">
-                {result && !isEditing ? (
-                  /* Annotated GPTZero-Style Highlight View */
-                  <div className="flex flex-1 flex-col">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[#EDF1FA] bg-[#FCFDFF] px-5 py-2.5 text-[11px] font-semibold text-[#5C6884]">
+            {clipboardNotice && (
+              <div className="border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-2 text-xs text-[#4B5563]">
+                {clipboardNotice}
+              </div>
+            )}
+
+            {/* Main Paper Canvas */}
+            <div className="relative flex min-h-[400px] flex-1 flex-col sm:min-h-[460px]">
+              {result && !isEditing ? (
+                /* ZeroGPT-Style Clean Highlighted Prose View */
+                <div className="ts-reveal flex flex-1 flex-col">
+                  {/* Interactive Highlight Filter Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] bg-[#FCFCFD] px-5 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setHighlightFilter("all")}
+                        className={`ts-press rounded-md px-2 py-0.5 text-[11.5px] font-medium ${
+                          highlightFilter === "all"
+                            ? "bg-[#111827] text-white"
+                            : "text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                        }`}
+                      >
+                        Tất cả
+                      </button>
                       {!result.aiBlockedForVietnameseFile && (
-                        <>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 rounded-xs bg-violet-200 ring-1 ring-violet-400" />
-                            <span>Thuần AI tạo sinh</span>
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="h-2.5 w-2.5 rounded-xs bg-amber-200 ring-1 ring-amber-400" />
-                            <span>AI biên tập</span>
-                          </span>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHighlightFilter((prev) => (prev === "ai" ? "all" : "ai"))
+                          }
+                          className={`ts-press inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium ${
+                            highlightFilter === "ai"
+                              ? "bg-[#FEF08A] text-[#111827]"
+                              : "text-[#4B5563] hover:bg-[#F3F4F6]"
+                          }`}
+                        >
+                          <span className="h-2.5 w-2.5 rounded-[2px] bg-[#FEF08A] ring-1 ring-[#EAB308]/60" />
+                          <span>Văn phong AI</span>
+                        </button>
                       )}
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-xs bg-rose-200 ring-1 ring-rose-400" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHighlightFilter((prev) => (prev === "sim" ? "all" : "sim"))
+                        }
+                        className={`ts-press inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium ${
+                          highlightFilter === "sim"
+                            ? "bg-[#FFE4E6] text-[#111827]"
+                            : "text-[#4B5563] hover:bg-[#F3F4F6]"
+                        }`}
+                      >
+                        <span className="h-2.5 w-2.5 rounded-[2px] bg-[#FFE4E6] ring-1 ring-[#FB7185]/70" />
                         <span>Trùng nguồn mở</span>
-                      </span>
+                      </button>
                     </div>
 
-                    <div className="max-h-[460px] flex-1 overflow-y-auto px-5 py-4 text-[14.5px] leading-[1.82] text-[#06162D]">
-                      <div className="whitespace-pre-wrap">
-                        {result.annotatedSegments.map((seg, idx) => {
-                          if (seg.highlight === "none") {
-                            return <span key={idx}>{seg.text}</span>;
-                          }
-                          if (seg.highlight === "both") {
-                            return (
-                              <mark
-                                key={idx}
-                                title={
-                                  seg.sourceIdx
-                                    ? `Trùng nguồn mở #${seg.sourceIdx} & dấu hiệu văn phong AI`
-                                    : "Trùng nguồn mở & dấu hiệu văn phong AI"
-                                }
-                                className="rounded-xs bg-fuchsia-100/95 px-0.5 text-[#06162D] underline decoration-fuchsia-500 decoration-2 underline-offset-2"
-                              >
-                                {seg.text}
-                              </mark>
-                            );
-                          }
-                          if (seg.highlight === "similarity") {
-                            return (
-                              <mark
-                                key={idx}
-                                title={
-                                  seg.sourceIdx
-                                    ? `Trùng khớp nguồn mở #${seg.sourceIdx}`
-                                    : "Trùng khớp nguồn mở"
-                                }
-                                className="rounded-xs border-b-2 border-rose-400 bg-rose-100/95 px-0.5 text-[#06162D]"
-                              >
-                                {seg.text}
-                              </mark>
-                            );
-                          }
-                          if (seg.highlight === "ai_only") {
-                            return (
-                              <mark
-                                key={idx}
-                                title="Đoạn câu mang đặc trưng văn phong thuần AI"
-                                className="rounded-xs border-b-2 border-violet-400 bg-violet-100/95 px-0.5 text-[#06162D]"
-                              >
-                                {seg.text}
-                              </mark>
-                            );
-                          }
+                    <span className="text-[11.5px] tabular-nums text-[#6B7280]">
+                      {result.analyzedWords.toLocaleString("vi-VN")}/
+                      {result.totalWords.toLocaleString("vi-VN")} từ
+                    </span>
+                  </div>
+
+                  {/* Readable Document Surface */}
+                  <div
+                    ref={highlightScrollRef}
+                    className="ts-scroll max-h-[500px] flex-1 overflow-y-auto px-5 py-5 text-[15px] leading-[1.85] text-[#111827] sm:px-6"
+                  >
+                    <div className="whitespace-pre-wrap">
+                      {result.annotatedSegments.map((seg, idx) => {
+                        if (seg.highlight === "none") {
+                          return <span key={idx}>{seg.text}</span>;
+                        }
+                        const isAiKind =
+                          seg.highlight === "ai_only" || seg.highlight === "ai_revised";
+                        const isSimKind = seg.highlight === "similarity";
+                        const dimmed =
+                          (highlightFilter === "ai" && isSimKind) ||
+                          (highlightFilter === "sim" && isAiKind);
+
+                        if (seg.highlight === "both") {
+                          const cls =
+                            highlightFilter === "ai"
+                              ? "ts-hl-ai"
+                              : highlightFilter === "sim"
+                                ? "ts-hl-sim"
+                                : "ts-hl-both";
                           return (
                             <mark
                               key={idx}
-                              title="Đoạn câu có dấu hiệu AI biên tập / viết lại"
-                              className="rounded-xs border-b-2 border-amber-400 bg-amber-100/95 px-0.5 text-[#06162D]"
+                              title={
+                                seg.sourceIdx
+                                  ? `Trùng nguồn mở #${seg.sourceIdx} & dấu hiệu văn phong AI`
+                                  : "Trùng nguồn mở & dấu hiệu văn phong AI"
+                              }
+                              className={cls}
                             >
                               {seg.text}
                             </mark>
                           );
-                        })}
-                      </div>
-
-                      {/* 500-Word Cutoff Blurred Overflow Right Inside The Document */}
-                      {result.isTruncatedTo500 && result.blurredOverflowText && (
-                        <div className="relative mt-4 overflow-hidden rounded-2xl border border-[#DCE5FA] bg-[#F8FAFF] p-4">
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none select-none whitespace-pre-wrap text-[14px] leading-[1.78] text-[#334155] blur-[5px]"
-                          >
-                            {result.blurredOverflowText}
-                          </div>
-
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-white/55 via-white/85 to-white/95 px-4 text-center backdrop-blur-[2px]">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#06162D] px-3 py-1 text-[11px] font-bold text-white shadow-xs">
-                              <Lock className="h-3 w-3" />
-                              <span>
-                                Đang che mờ{" "}
-                                {result.hiddenWordCount.toLocaleString("vi-VN")}{" "}
-                                từ còn lại (vượt giới hạn 250 từ xem trước)
-                              </span>
-                            </span>
-
-                            {!isAuthenticated ? (
-                              <>
-                                <p className="mt-1.5 max-w-md text-xs font-medium text-[#334155]">
-                                  Đăng nhập miễn phí để mở tab Check Turnitin bên
-                                  trong: tải tệp toàn bài và xuất báo cáo PDF
-                                  chi tiết.
-                                </p>
-                                <Link
-                                  href={LOGIN_REDIRECT_HREF}
-                                  onClick={handleSavePendingBeforeLogin}
-                                  className="v4-btn-solid v4-btn-sm mt-2.5"
-                                >
-                                  <Lock className="h-3.5 w-3.5" />
-                                  <span>Đăng nhập lấy kết quả đầy đủ</span>
-                                </Link>
-                              </>
-                            ) : !isPortalSurface ? (
-                              <Link
-                                href={PORTAL_TURNITIN_HREF}
-                                onClick={handleSavePendingBeforeLogin}
-                                className="v4-btn-solid v4-btn-sm mt-2.5"
-                              >
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                                <span>
-                                  Mở Tab Check Turnitin đầy đủ bên trong →
-                                </span>
-                              </Link>
-                            ) : hasFreeFullCredit &&
-                              activeMode === "paste" &&
-                              !pastedIsVietnamese ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleRunFullEnglishPasteScan()}
-                                className="v4-btn-solid v4-btn-sm mt-2.5"
-                              >
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                                <span>
-                                  Dùng 1 lượt miễn phí mở khóa toàn bài tiếng Anh
-                                  &amp; Xuất 2 PDF
-                                </span>
-                              </button>
-                            ) : hasFreeFullCredit ? (
-                              <div className="mt-2 flex flex-col items-center gap-1.5">
-                                {activeMode === "paste" && pastedIsVietnamese && (
-                                  <p className="max-w-md text-[11px] text-[#475569]">
-                                    Mẹo: Bạn có thể chia từng đoạn ≤250 từ dán
-                                    kiểm tra AI tiếng Việt thoải mái không mất
-                                    lượt (lượt tải file PDF sau đăng nhập không
-                                    chạy check AI cho tệp tiếng Việt).
-                                  </p>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setInputMode("file");
-                                    setResult(null);
-                                    setIsEditing(true);
-                                  }}
-                                  className="v4-btn-solid v4-btn-sm"
-                                >
-                                  <Upload className="h-3.5 w-3.5" />
-                                  <span>
-                                    Chuyển sang Tải file để dùng 1 lượt miễn phí
-                                    toàn bài
-                                  </span>
-                                </button>
-                              </div>
-                            ) : (
-                              <Link
-                                href="/client/orders/new"
-                                className="v4-btn-solid v4-btn-sm mt-2.5"
-                              >
-                                <span>Đăng yêu cầu cố vấn chỉnh sửa bài</span>
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : activeMode === "file" && isAuthenticated ? (
-                  /* Logged-In File Upload Panel (ONLY rendered after Login!) */
-                  <div className="flex flex-1 flex-col justify-center p-5 sm:p-6">
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setIsDragging(true);
-                      }}
-                      onDragLeave={() => setIsDragging(false)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setIsDragging(false);
-                        const dropped = e.dataTransfer.files?.[0] ?? null;
-                        void handleSelectFile(dropped);
-                      }}
-                      onClick={() => fileInputRef.current?.click()}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          fileInputRef.current?.click();
                         }
-                      }}
-                      className={`flex min-h-[240px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-8 text-center transition ${
-                        isDragging
-                          ? "border-[#2447E5] bg-[#EEF3FF]"
-                          : pickedFileInfo
-                            ? pickedFileInfo.isVietnamese
-                              ? "border-amber-400 bg-amber-50/40"
-                              : "border-emerald-400 bg-emerald-50/40"
-                            : "border-[#CBD7F5] bg-[#FAFBFD] hover:border-[#2447E5] hover:bg-[#F4F7FF]"
-                      }`}
-                    >
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] ?? null;
-                          void handleSelectFile(f);
-                        }}
-                      />
-
-                      {extractingFile ? (
-                        <>
-                          <Loader2 className="h-8 w-8 animate-spin text-[#2447E5]" />
-                          <p className="mt-3 text-sm font-bold text-[#06162D]">
-                            Đang đọc cấu trúc tệp &amp; nhận diện ngôn ngữ trên máy
-                            bạn...
-                          </p>
-                        </>
-                      ) : pickedFileInfo ? (
-                        <>
-                          <div
-                            className={`flex h-12 w-12 items-center justify-center rounded-xl ${
-                              pickedFileInfo.isVietnamese
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-700"
-                            }`}
-                          >
-                            <FileText className="h-6 w-6" />
-                          </div>
-                          <p className="mt-3 text-sm font-extrabold text-[#06162D]">
-                            {pickedFileInfo.file.name}
-                          </p>
-                          <p className="mt-1 text-xs text-[#5C6884]">
-                            {formatBytes(pickedFileInfo.file.size)} ·{" "}
-                            <strong className="font-mono text-[#06162D]">
-                              {pickedFileInfo.wordCount.toLocaleString("vi-VN")}{" "}
-                              từ
-                            </strong>{" "}
-                            · Bấm để đổi tệp khác
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#EEF2FC] text-[#2447E5]">
-                            <Upload className="h-6 w-6" />
-                          </div>
-                          <p className="mt-3 text-sm font-extrabold text-[#06162D]">
-                            Kéo thả tệp bài luận vào đây hoặc{" "}
-                            <span className="text-[#2447E5] underline">
-                              chọn tệp từ máy
-                            </span>
-                          </p>
-                          <p className="mt-1 text-xs text-[#5C6884]">
-                            Hỗ trợ <strong>.docx, .pdf, .txt, .md</strong> (tối
-                            đa 15MB) · Xử lý ngay trên trình duyệt, không lưu bài
-                          </p>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Immediate File Language Rule Feedback */}
-                    {pickedFileInfo && pickedFileInfo.isVietnamese ? (
-                      <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950">
-                        <div className="flex items-start gap-2.5">
-                          <Ban className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                          <div>
-                            <div className="font-extrabold">
-                              Phát hiện tệp nội dung tiếng Việt — Không kiểm tra AI trên tệp tải lên
-                            </div>
-                            <p className="mt-1">
-                              Theo quy chuẩn kiểm tra tệp sau đăng nhập, hệ thống{" "}
-                              <strong>không kiểm tra AI</strong> và{" "}
-                              <strong>không xuất PDF AI</strong> cho tệp tiếng
-                              Việt. Tệp này vẫn sẽ được quét{" "}
-                              <strong>Đạo văn nguồn mở toàn bài</strong> &amp;
-                              xuất <strong>1 báo cáo PDF Trùng lặp</strong>. Nếu
-                              bạn muốn ước lượng nhanh văn phong AI tiếng Việt,
-                              hãy dùng tab{" "}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPastedText(pickedFileInfo.text);
-                                  setInputMode("paste");
-                                  setErrorMsg(null);
-                                }}
-                                className="font-extrabold text-[#2447E5] underline"
-                              >
-                                Dán văn bản (AI VI/EN)
-                              </button>
-                              .
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ) : pickedFileInfo ? (
-                      <div className="mt-4 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs font-semibold text-emerald-900">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                        <span>
-                          Tệp tiếng Anh hợp lệ — Đủ điều kiện quét toàn bài &amp;
-                          xuất trọn bộ <strong>2 file PDF</strong> (Trùng lặp
-                          nguồn mở + Văn phong AI).
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="mt-4 rounded-xl border border-[#E4EAF7] bg-[#F7F9FF] px-3.5 py-2.5 text-xs text-[#5C6884]">
-                        <strong>Quy định kiểm tra tệp sau đăng nhập:</strong> Tệp{" "}
-                        <strong>tiếng Anh</strong> được kiểm tra &amp; xuất đủ{" "}
-                        <strong>2 PDF (Đạo văn + AI)</strong>. Tệp{" "}
-                        <strong>tiếng Việt</strong> chỉ quét{" "}
-                        <strong>Đạo văn nguồn mở (1 PDF)</strong> và không chạy
-                        kiểm tra AI.
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  /* Direct Copy-Paste Editor (Guest Outside + Quick Paste Tab) */
-                  <div className="relative flex flex-1 flex-col">
-                    <textarea
-                      aria-label="Văn bản kiểm tra đạo văn và AI"
-                      value={pastedText}
-                      onChange={(e) => {
-                        setPastedText(e.target.value);
-                        if (errorMsg) setErrorMsg(null);
-                      }}
-                      placeholder="Dán (Ctrl+V) hoặc gõ trực tiếp đoạn tiểu luận, assignment tiếng Việt hoặc tiếng Anh vào đây (tối thiểu 15 từ) — kiểm tra nhanh Đạo văn nguồn mở & Văn phong AI hoàn toàn thoải mái..."
-                      className="min-h-[380px] sm:min-h-[440px] w-full flex-1 resize-none bg-white px-5 py-4 text-[14.5px] leading-[1.78] text-[#06162D] placeholder:text-[#8A96B2] focus:outline-none"
-                    />
-
-                    {!pastedText && (
-                      <div className="pointer-events-none absolute inset-x-5 bottom-5 flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-[#8A96B2]">
-                          Thử nhanh ngay:
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleLoadSample(SAMPLE_VI_ESSAY_560W)}
-                          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#DCE5FA] bg-[#F7F9FF] px-3 py-1 text-xs font-bold text-[#2447E5] shadow-2xs transition hover:border-[#2447E5] hover:bg-[#EEF2FC]"
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          <span>Tiểu luận tiếng Việt (560 từ)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleLoadSample(SAMPLE_EN_ESSAY_590W)}
-                          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#DCE5FA] bg-[#F7F9FF] px-3 py-1 text-xs font-bold text-[#2447E5] shadow-2xs transition hover:border-[#2447E5] hover:bg-[#EEF2FC]"
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          <span>Assignment EN (590 từ)</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="mx-4 mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 sm:mx-5"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {/* Bottom Editor Action Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8EEF9] bg-[#FAFBFD] px-4 py-3.5 sm:px-5">
-                <div className="flex flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-extrabold text-[#06162D]">
-                      {activeMode === "file" && hasFreeFullCredit
-                        ? `${wordCount.toLocaleString("vi-VN")} từ`
-                        : `${Math.min(wordCount, GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} / ${GUEST_PREVIEW_WORD_LIMIT} từ`}
-                    </span>
-
-                    {activeMode === "file" && hasFreeFullCredit ? (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                        {pickedFileInfo?.isVietnamese
-                          ? "Toàn bài · Đạo văn PDF (Không check AI tệp VI)"
-                          : "Toàn bài · Xuất đủ 2 file PDF miễn phí"}
-                      </span>
-                    ) : wordCount > GUEST_PREVIEW_WORD_LIMIT ? (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">
-                        +{(wordCount - GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} từ vượt
-                        ngưỡng sẽ bị che mờ
-                      </span>
-                    ) : (
-                      <span className="text-[11.5px] text-[#5C6884]">
-                        Copy-Paste kiểm tra AI tiếng Việt &amp; Anh thoải mái
-                      </span>
-                    )}
-                  </div>
-
-                  {!(activeMode === "file" && hasFreeFullCredit) && (
-                    <div className="h-1.5 w-44 overflow-hidden rounded-full bg-[#E5EAF5]">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{
-                          width: `${wordLimitPct}%`,
-                          backgroundColor:
-                            wordCount > GUEST_PREVIEW_WORD_LIMIT
-                              ? "#D97706"
-                              : "#2447E5",
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {isPortalSurface &&
-                    isAuthenticated &&
-                    hasFreeFullCredit &&
-                    activeMode === "paste" &&
-                    wordCount >= 15 &&
-                    !pastedIsVietnamese && (
-                      <button
-                        type="button"
-                        disabled={checking || extractingFile}
-                        onClick={() => void handleRunFullEnglishPasteScan()}
-                        className="v4-btn-outline px-3.5 py-2.5 text-xs font-extrabold disabled:cursor-not-allowed disabled:opacity-65"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Quét toàn bài &amp; 2 PDF (1 lượt)</span>
-                      </button>
-                    )}
-
-                  <button
-                    type="button"
-                    disabled={checking || extractingFile}
-                    onClick={handleRunScan}
-                    className="v4-btn-solid px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-65"
-                  >
-                    {checking ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Đang quét nguồn mở trực tiếp...</span>
-                      </>
-                    ) : activeMode === "file" && hasFreeFullCredit ? (
-                      <>
-                        <ShieldCheck className="h-4 w-4" />
-                        <span>
-                          {pickedFileInfo?.isVietnamese
-                            ? "Quét Đạo văn & Xuất PDF Trùng lặp"
-                            : "Quét toàn bài & Xuất 2 PDF miễn phí"}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-4 w-4" />
-                        <span>Quét Đạo văn &amp; AI</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* ============================================================
-                RIGHT PANE (5 cols): GPTZERO-STYLE LIVE DIAGNOSTICS SIDEBAR
-                ============================================================ */}
-            <div
-              ref={rightPanelRef}
-              aria-live="polite"
-              className="flex flex-col bg-[#F7F9FF] p-4 sm:p-5 lg:col-span-5"
-            >
-              {/* Right Top Status Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3EAF8] pb-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  <span>Quét nguồn mở trực tiếp · Sẵn sàng</span>
-                </span>
-
-                {!isPortalSurface ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#3B4A6B] ring-1 ring-[#DCE5FA]">
-                    <Lock className="h-3 w-3 text-[#2447E5]" />
-                    <span>Bản ngoài · Giới hạn 250 từ</span>
-                  </span>
-                ) : !quotaLoading && isAuthenticated && hasFreeFullCredit ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FC] px-2.5 py-1 text-[11px] font-extrabold text-[#2447E5] ring-1 ring-[#2447E5]/25">
-                    <ShieldCheck className="h-3 w-3" />
-                    <span>
-                      {quota?.isUnlimitedAdmin
-                        ? "Admin · Không giới hạn"
-                        : `Còn ${quota?.remainingFreeFullChecks} lượt tải file Full PDF`}
-                    </span>
-                  </span>
-                ) : !quotaLoading && isAuthenticated && !hasFreeFullCredit ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                    <span>Đã dùng 1/1 lượt PDF</span>
-                  </span>
-                ) : null}
-              </div>
-
-              {/* STATE 1: SCANNING PROGRESS */}
-              {checking ? (
-                <div className="flex flex-1 flex-col justify-center py-8">
-                  <div className="rounded-2xl border border-[#DCE5FA] bg-white p-5 shadow-2xs">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEF2FC] text-[#2447E5]">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                      </div>
-                      <div>
-                        <div className="text-sm font-extrabold text-[#06162D]">
-                          Đang đối chiếu nguồn mở trực tiếp...
-                        </div>
-                        <div className="text-xs text-[#5C6884]">
-                          Xử lý tốc độ cao ngay trên trình duyệt
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 space-y-2.5 text-xs text-[#3B4A6B]">
-                      <div className="flex items-center gap-2 rounded-xl bg-[#F7F9FF] px-3 py-2">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-[#2447E5]" />
-                        <span>
-                          01. Truy vấn song song Crossref, OpenAlex, DOAJ, HAL
-                          Open Science &amp; Wikipedia EN/VI
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 rounded-xl bg-[#F7F9FF] px-3 py-2">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-violet-500" />
-                        <span>
-                          {activeMode === "file" && pickedFileInfo?.isVietnamese
-                            ? "02. Bỏ qua kiểm tra AI theo quy định tệp tiếng Việt sau đăng nhập"
-                            : "02. Đo nhịp câu (Burstiness), Entropy & nhận diện dấu hiệu AI"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 rounded-xl bg-[#F7F9FF] px-3 py-2">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                        <span>
-                          03. Tô màu đoạn khớp &amp; xuất báo cáo kết quả
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : !result ? (
-                /* STATE 2: IDLE / READY PREVIEW */
-                <div className="mt-4 flex flex-1 flex-col justify-between gap-4">
-                  <div className="space-y-3.5">
-                    <div className="rounded-2xl border border-[#DCE5FA] bg-white p-4">
-                      <div className="text-xs font-extrabold tracking-wide text-[#5C6884] uppercase">
-                        Bảng kết quả đối chiếu tức thì
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#5C6884]">
-                        {activeMode === "file"
-                          ? "Tải lên tệp .docx, .pdf, .txt hoặc .md bên trái để quét toàn văn bản. Tệp tiếng Anh xuất đủ 2 file PDF (Đạo văn + AI); tệp tiếng Việt chỉ quét Đạo văn & xuất 1 PDF Trùng lặp."
-                          : "Dán văn bản tiếng Việt hoặc tiếng Anh vào khung bên trái rồi bấm Quét Đạo văn & AI — kết quả phân rã % AI và nguồn mở sẽ hiển thị ngay tại đây."}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <RadialScoreRing
-                        value={null}
-                        label="Văn phong AI"
-                        sublabel={
-                          activeMode === "file" && pickedFileInfo?.isVietnamese
-                            ? "Không áp dụng tệp VI"
-                            : "Thuần AI & AI biên tập"
-                        }
-                        strokeColor="#7C3AED"
-                        isIdle
-                        isBlocked={Boolean(
-                          activeMode === "file" && pickedFileInfo?.isVietnamese
-                        )}
-                      />
-                      <RadialScoreRing
-                        value={null}
-                        label="Trùng nguồn mở"
-                        sublabel="Học thuật & Internet"
-                        strokeColor="#2447E5"
-                        isIdle
-                      />
-                    </div>
-
-                    <div className="rounded-2xl border border-[#E4EAF7] bg-white p-3.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wide text-[#06162D] uppercase">
-                        <Globe className="h-3.5 w-3.5 text-[#2447E5]" />
-                        <span>Cổng học thuật &amp; nguồn mở đang kết nối</span>
-                      </div>
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {OPEN_SOURCE_INDEX_LABELS.map((name) => (
-                          <span
-                            key={name}
-                            className="rounded-full border border-[#E4EAF7] bg-[#F7F9FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#3B4A6B]"
-                          >
-                            {name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    {isPortalSurface && isAuthenticated && quota?.lastReport && (
-                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-3.5 text-xs text-emerald-950">
-                        <div className="flex items-center gap-2 font-extrabold">
-                          <FileCheck2 className="h-4 w-4 text-emerald-700" />
-                          <span>Báo cáo miễn phí gần nhất của bạn</span>
-                        </div>
-                        <p className="mt-1 text-[11.5px] text-emerald-900">
-                          Trùng lặp{" "}
-                          <strong>{quota.lastReport.overallSimilarityPct}%</strong>
-                          {quota.lastReport.aiDetectedPct !== null
-                            ? ` · AI ${quota.lastReport.aiDetectedPct}%`
-                            : " · Tệp tiếng Việt (không check AI)"}{" "}
-                          ({quota.lastReport.totalWords.toLocaleString("vi-VN")}{" "}
-                          từ)
-                        </p>
-                        <div className="mt-2.5 flex flex-wrap gap-2">
-                          <a
-                            href={quota.lastReport.similarityPdfDownloadUrl}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11.5px] font-bold text-emerald-800 hover:bg-emerald-100"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>Tải PDF Trùng lặp</span>
-                          </a>
-                          {quota.lastReport.aiPdfDownloadUrl && (
-                            <a
-                              href={quota.lastReport.aiPdfDownloadUrl}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11.5px] font-bold text-emerald-800 hover:bg-emerald-100"
+                        if (seg.highlight === "similarity") {
+                          return (
+                            <mark
+                              key={idx}
+                              title={
+                                seg.sourceIdx
+                                  ? `Trùng khớp nguồn mở #${seg.sourceIdx}`
+                                  : "Trùng khớp nguồn mở"
+                              }
+                              className={`ts-hl-sim ${dimmed ? "ts-hl-dim" : ""}`}
                             >
-                              <Download className="h-3.5 w-3.5" />
-                              <span>Tải PDF Văn phong AI</span>
-                            </a>
+                              {seg.text}
+                            </mark>
+                          );
+                        }
+                        if (seg.highlight === "ai_only") {
+                          return (
+                            <mark
+                              key={idx}
+                              title="Đoạn câu mang đặc trưng văn phong AI"
+                              className={`ts-hl-ai ${dimmed ? "ts-hl-dim" : ""}`}
+                            >
+                              {seg.text}
+                            </mark>
+                          );
+                        }
+                        return (
+                          <mark
+                            key={idx}
+                            title="Đoạn câu có dấu hiệu AI biên tập"
+                            className={`ts-hl-ai-rev ${dimmed ? "ts-hl-dim" : ""}`}
+                          >
+                            {seg.text}
+                          </mark>
+                        );
+                      })}
+                    </div>
+
+                    {/* 250-Word Preview Cutoff Overlay */}
+                    {result.isTruncatedTo500 && result.blurredOverflowText && (
+                      <div className="relative mt-5 max-h-[168px] overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] p-4">
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none select-none whitespace-pre-wrap text-[14.5px] leading-[1.75] text-[#4B5563] blur-[5px]"
+                        >
+                          {result.blurredOverflowText}
+                        </div>
+
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-white/55 via-white/90 to-white px-5 text-center backdrop-blur-[1.5px]">
+                          <p className="text-xs font-semibold text-[#111827] tabular-nums">
+                            Đã ẩn {result.hiddenWordCount.toLocaleString("vi-VN")} từ còn lại (giới
+                            hạn xem trước 250 từ)
+                          </p>
+                          <p className="mt-1 max-w-sm text-xs text-[#6B7280]">
+                            {!isAuthenticated
+                              ? "Đăng nhập để kiểm tra toàn bài không giới hạn từ và xuất báo cáo PDF (25.000đ/lần)."
+                              : "Chuyển sang chế độ Tải tệp toàn bài để quét hết văn bản và tải báo cáo PDF (25.000đ/lần)."}
+                          </p>
+
+                          {!isAuthenticated ? (
+                            <Link
+                              href={LOGIN_REDIRECT_HREF}
+                              onClick={handleSavePendingBeforeLogin}
+                              className="ts-press mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                              <span>Đăng nhập kiểm tra toàn bài</span>
+                            </Link>
+                          ) : !isPortalSurface ? (
+                            <Link
+                              href={PORTAL_TURNITIN_HREF}
+                              onClick={handleSavePendingBeforeLogin}
+                              className="ts-press mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                            >
+                              <span>Mở Tab Check Turnitin đầy đủ</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          ) : !pastedIsVietnamese ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleRunFullEnglishPasteScan()}
+                              className="ts-press mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                            >
+                              <span>
+                                {isUnlimitedAdmin
+                                  ? "Quét toàn bài & xuất 2 PDF"
+                                  : canAffordFullCheck
+                                    ? `Thanh toán ${formatVnd(checkPriceVnd)} · Xuất 2 PDF toàn bài`
+                                    : `Nạp ${formatVnd(checkPriceVnd)} để mở khóa toàn bài`}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInputMode("file");
+                                setResult(null);
+                                setIsEditing(true);
+                              }}
+                              className="ts-press mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1F2937]"
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>Chuyển sang tải tệp toàn bài (25.000đ)</span>
+                            </button>
                           )}
                         </div>
                       </div>
                     )}
                   </div>
+                </div>
+              ) : activeMode === "file" && isAuthenticated ? (
+                /* Minimalist File Dropzone (Portal Only) */
+                <div className="flex flex-1 flex-col justify-center p-5 sm:p-6">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const dropped = e.dataTransfer.files?.[0] ?? null;
+                      void handleSelectFile(dropped);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    className={`ts-press flex min-h-[250px] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-8 text-center ${
+                      isDragging
+                        ? "border-[#1D4ED8] bg-[#F0F5FF]"
+                        : pickedFileInfo
+                          ? "border-[#D1D5DB] bg-[#FAFAFB] hover:border-[#9CA3AF]"
+                          : "border-[#D1D5DB] bg-[#FAFAFB] hover:border-[#1D4ED8] hover:bg-[#F8FAFF]"
+                    }`}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".docx,.pdf,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        void handleSelectFile(f);
+                      }}
+                    />
 
-                  {!isAuthenticated ? (
-                    <div className="rounded-2xl border border-[#2447E5]/20 bg-[#EEF3FF] p-3.5 text-xs">
-                      <div className="font-extrabold text-[#06162D]">
-                        Đăng nhập để mở Tab Check Turnitin bên trong (1 lượt miễn phí)
+                    {extractingFile ? (
+                      <>
+                        <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
+                        <p className="mt-3 text-sm font-medium text-[#111827]">
+                          Đang đọc tệp trên trình duyệt...
+                        </p>
+                      </>
+                    ) : pickedFileInfo ? (
+                      <>
+                        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#111827]">
+                          <FileText className="h-5 w-5" />
+                        </div>
+                        <p className="mt-3 max-w-full truncate text-sm font-semibold text-[#111827]">
+                          {pickedFileInfo.file.name}
+                        </p>
+                        <p className="mt-1 text-xs text-[#6B7280] tabular-nums">
+                          {formatBytes(pickedFileInfo.file.size)} ·{" "}
+                          {pickedFileInfo.wordCount.toLocaleString("vi-VN")} từ ·{" "}
+                          <span className="font-medium text-[#1D4ED8] underline underline-offset-2">
+                            Chọn tệp khác
+                          </span>
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#374151]">
+                          <Upload className="h-5 w-5" />
+                        </div>
+                        <p className="mt-3 text-sm font-semibold text-[#111827]">
+                          Kéo thả tệp vào đây hoặc{" "}
+                          <span className="text-[#1D4ED8] underline underline-offset-2">
+                            chọn từ máy
+                          </span>
+                        </p>
+                        <p className="mt-1 text-xs text-[#6B7280]">
+                          Hỗ trợ .docx, .pdf, .txt, .md (tối đa 15MB) · Không lưu bài lên kho
+                          trường
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Clean Single-Row Language & Billing Note */}
+                  <div className="mt-4 rounded-xl border border-[#E5E7EB] bg-[#FAFAFB] px-4 py-3 text-xs leading-relaxed text-[#4B5563]">
+                    {pickedFileInfo && pickedFileInfo.isVietnamese ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong className="font-semibold text-[#111827]">
+                            Tệp tiếng Việt:
+                          </strong>{" "}
+                          Xuất 1 file PDF Trùng lặp đạo văn (không chạy AI cho tệp tiếng Việt).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPastedText(pickedFileInfo.text);
+                            setInputMode("paste");
+                            setErrorMsg(null);
+                          }}
+                          className="font-semibold text-[#1D4ED8] hover:underline"
+                        >
+                          Dán chữ để check AI VI →
+                        </button>
                       </div>
-                      <p className="mt-1 leading-relaxed text-[#475569]">
-                        Mở khóa tải tệp <strong>.docx / .pdf / .txt / .md</strong>{" "}
-                        không giới hạn 250 từ &amp; xuất báo cáo PDF chi tiết.
+                    ) : pickedFileInfo ? (
+                      <div className="flex items-center gap-2 text-[#111827]">
+                        <Check className="h-4 w-4 shrink-0 text-[#16A34A]" />
+                        <span>
+                          <strong>Tệp tiếng Anh hợp lệ:</strong> Quét toàn bài và xuất trọn bộ 2
+                          file PDF (Trùng lặp nguồn mở + Văn phong AI).
+                        </span>
+                      </div>
+                    ) : (
+                      <span>
+                        <strong className="font-semibold text-[#111827]">
+                          Phí xuất báo cáo:
+                        </strong>{" "}
+                        {isUnlimitedAdmin
+                          ? "Miễn phí nội bộ (Admin)."
+                          : `${formatVnd(checkPriceVnd)} / lần kiểm tra toàn bài & tải báo cáo PDF (trừ trực tiếp từ Ví AssignMart).`}{" "}
+                        Tệp tiếng Anh xuất đủ 2 PDF; tệp tiếng Việt xuất 1 PDF Trùng lặp.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* ZeroGPT-Style Distraction-Free Pure Paper Textarea */
+                <div className="relative flex flex-1 flex-col">
+                  <textarea
+                    aria-label="Văn bản kiểm tra đạo văn và AI"
+                    value={pastedText}
+                    onChange={(e) => {
+                      setPastedText(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder="Dán (Ctrl+V) hoặc nhập đoạn bài viết tiếng Việt / tiếng Anh tại đây (tối thiểu 15 từ)..."
+                    className="ts-scroll min-h-[400px] w-full flex-1 resize-none bg-white px-5 py-5 text-[15px] leading-[1.82] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none sm:min-h-[460px] sm:px-6"
+                  />
+
+                  {!pastedText && (
+                    <div className="pointer-events-none absolute inset-x-5 bottom-4 flex flex-wrap items-center gap-2 sm:inset-x-6">
+                      <span className="text-xs text-[#9CA3AF]">Hoặc thử nhanh:</span>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample(SAMPLE_VI_ESSAY_560W)}
+                        className="ts-press pointer-events-auto rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                      >
+                        Đoạn mẫu tiếng Việt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample(SAMPLE_EN_ESSAY_590W)}
+                        className="ts-press pointer-events-auto rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                      >
+                        Đoạn mẫu tiếng Anh
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mx-4 mb-3 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B] sm:mx-5"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {/* Clean Bottom Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-[#FAFAFB] px-4 py-3 sm:px-5">
+              {/* Left: Word Count / Wallet Fee Status */}
+              <div className="flex flex-col gap-1">
+                {activeMode === "file" ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B5563] tabular-nums">
+                    <span className="font-semibold text-[#111827]">
+                      {wordCount.toLocaleString("vi-VN")} từ
+                    </span>
+                    <span className="text-[#D1D5DB]">|</span>
+                    {isUnlimitedAdmin ? (
+                      <span className="font-medium text-[#15803D]">Admin · Miễn phí</span>
+                    ) : (
+                      <span>
+                        Phí:{" "}
+                        <strong className="font-semibold text-[#111827]">
+                          {formatVnd(checkPriceVnd)}
+                        </strong>{" "}
+                        · Ví:{" "}
+                        <strong
+                          className={`font-semibold ${
+                            canAffordFullCheck ? "text-[#15803D]" : "text-[#DC2626]"
+                          }`}
+                        >
+                          {formatVnd(availableBalance)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 text-xs tabular-nums">
+                      <span className="font-semibold text-[#111827]">
+                        {Math.min(wordCount, GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} /{" "}
+                        {GUEST_PREVIEW_WORD_LIMIT} từ
+                      </span>
+                      {wordCount > GUEST_PREVIEW_WORD_LIMIT ? (
+                        <span className="text-[#B45309]">
+                          (+{(wordCount - GUEST_PREVIEW_WORD_LIMIT).toLocaleString("vi-VN")} từ vượt
+                          giới hạn xem trước)
+                        </span>
+                      ) : (
+                        <span className="text-[#6B7280]">Xem trước miễn phí</span>
+                      )}
+                    </div>
+                    <div className="h-[3px] w-40 overflow-hidden rounded-full bg-[#E5E7EB]">
+                      <div
+                        className="h-full rounded-full transition-[width,background-color] duration-200 ease-out"
+                        style={{
+                          width: `${wordLimitPct}%`,
+                          backgroundColor:
+                            wordCount > GUEST_PREVIEW_WORD_LIMIT ? "#D97706" : "#1D4ED8",
+                        }}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Right: Single Primary Action */}
+              <div className="flex flex-wrap items-center gap-2">
+                {isPortalSurface &&
+                  isAuthenticated &&
+                  activeMode === "paste" &&
+                  wordCount >= 15 &&
+                  !pastedIsVietnamese && (
+                    <button
+                      type="button"
+                      disabled={checking || extractingFile}
+                      onClick={() => void handleRunFullEnglishPasteScan()}
+                      className="ts-press inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F3F4F6] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span>
+                        {isUnlimitedAdmin
+                          ? "Xuất 2 PDF toàn bài"
+                          : `Xuất 2 PDF · ${formatVnd(checkPriceVnd)}`}
+                      </span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  disabled={checking || extractingFile}
+                  onClick={handleRunScan}
+                  className="ts-press inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {checking ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Đang phân tích...</span>
+                    </>
+                  ) : activeMode === "file" ? (
+                    isUnlimitedAdmin ? (
+                      <>
+                        <span>Quét toàn bài &amp; Xuất PDF</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    ) : canAffordFullCheck ? (
+                      <>
+                        <span>Thanh toán {formatVnd(checkPriceVnd)} &amp; Xuất PDF</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    ) : (
+                      <>
+                        <QrCode className="h-4 w-4" />
+                        <span>Nạp {formatVnd(checkPriceVnd)} để xuất báo cáo</span>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <span>Kiểm tra văn bản</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ============================================================
+              RIGHT INSPECTOR RAIL (5 COLS): CLEAN ZEROGPT GAUGE & REPORT
+              ============================================================ */}
+          <div
+            ref={rightPanelRef}
+            aria-live="polite"
+            className="flex flex-col bg-[#FAFAFB] lg:col-span-5"
+          >
+            {/* Compact Top Wallet / Mode Strip */}
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] px-5 py-3 text-xs">
+              <span className="font-semibold text-[#111827]">
+                {showTopupPanel ? "Nạp ví thanh toán PDF" : "Kết quả phân tích"}
+              </span>
+
+              {isPortalSurface && isAuthenticated ? (
+                <div className="flex items-center gap-2 tabular-nums">
+                  {isUnlimitedAdmin ? (
+                    <span className="font-medium text-[#15803D]">Admin · Miễn phí</span>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1 text-[#4B5563]">
+                        <Wallet className="h-3.5 w-3.5 text-[#6B7280]" />
+                        <strong className="font-semibold text-[#111827]">
+                          {formatVnd(availableBalance)}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          showTopupPanel ? setShowTopupPanel(false) : openTopupPanel()
+                        }
+                        className="ts-press inline-flex items-center gap-0.5 rounded-md border border-[#D1D5DB] bg-white px-2 py-0.5 text-[11.5px] font-semibold text-[#111827] hover:bg-[#F3F4F6]"
+                      >
+                        {showTopupPanel ? (
+                          <>
+                            <X className="h-3 w-3" />
+                            <span>Đóng</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3 w-3" />
+                            <span>Nạp ví</span>
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[#6B7280] tabular-nums">Giới hạn 250 từ</span>
+              )}
+            </div>
+
+            {/* INLINE VIETQR TOP-UP PANEL (25.000đ / lượt) */}
+            {showTopupPanel && isPortalSurface && isAuthenticated ? (
+              <div className="ts-reveal flex flex-1 flex-col divide-y divide-[#E5E7EB]">
+                <div className="p-5">
+                  <p className="text-xs leading-relaxed text-[#4B5563]">
+                    Mỗi lượt kiểm tra toàn bài và xuất báo cáo PDF chuẩn Turnitin có phí{" "}
+                    <strong className="font-semibold text-[#111827] tabular-nums">
+                      {formatVnd(checkPriceVnd)}
+                    </strong>
+                    . Chọn mức nạp qua VietQR, hệ thống tự cộng vào ví sau vài giây.
+                  </p>
+
+                  {/* Preset Amount Selector */}
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {TOPUP_PRESETS.map((preset) => (
+                      <button
+                        key={preset.amount}
+                        type="button"
+                        onClick={() => void generateInlineTopupQr(preset.amount)}
+                        className={`ts-press rounded-lg border px-2.5 py-2 text-left ${
+                          topupAmount === preset.amount
+                            ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+                            : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#D1D5DB]"
+                        }`}
+                      >
+                        <div className="text-xs font-bold tabular-nums">{preset.label}</div>
+                        <div className="text-[11px] text-[#6B7280]">{preset.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* QR Display */}
+                  <div className="mt-4 flex flex-col items-center rounded-xl border border-[#E5E7EB] bg-white p-4">
+                    {topupLoading ? (
+                      <div className="flex h-40 w-40 flex-col items-center justify-center gap-2 text-xs text-[#6B7280]">
+                        <Loader2 className="h-5 w-5 animate-spin text-[#1D4ED8]" />
+                        <span>Đang tạo mã QR...</span>
+                      </div>
+                    ) : topupQr?.qrImageUrl ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={topupQr.qrImageUrl}
+                          alt={`Mã VietQR nạp ví ${topupQr.addInfo}`}
+                          className="h-44 w-44 rounded-lg object-contain"
+                        />
+                        <div className="mt-3 w-full divide-y divide-[#F3F4F6] text-xs">
+                          <div className="flex items-center justify-between gap-2 py-1.5">
+                            <span className="text-[#6B7280]">Ngân hàng</span>
+                            <span className="font-medium text-[#111827]">
+                              {topupQr.bankCode} · {topupQr.accountHolder}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 py-1.5">
+                            <span className="text-[#6B7280]">Số tài khoản</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText("acc", topupQr.accountNumber)}
+                              className="inline-flex items-center gap-1 font-mono font-semibold text-[#111827] hover:text-[#1D4ED8]"
+                            >
+                              <span>{topupQr.accountNumber}</span>
+                              {copiedKey === "acc" ? (
+                                <Check className="h-3.5 w-3.5 text-[#16A34A]" />
+                              ) : (
+                                <Copy className="h-3 w-3 text-[#9CA3AF]" />
+                              )}
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 py-1.5">
+                            <span className="text-[#6B7280]">Số tiền</span>
+                            <span className="font-semibold text-[#111827] tabular-nums">
+                              {formatVnd(topupQr.amount)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 py-1.5">
+                            <span className="text-[#6B7280]">Nội dung CK</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText("memo", topupQr.addInfo)}
+                              className="inline-flex items-center gap-1 font-mono font-bold text-[#1D4ED8] hover:underline"
+                            >
+                              <span>{topupQr.addInfo}</span>
+                              {copiedKey === "memo" ? (
+                                <Check className="h-3.5 w-3.5 text-[#16A34A]" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="py-8 text-xs text-[#6B7280]">
+                        Chọn mức nạp phía trên để hiển thị mã VietQR.
+                      </div>
+                    )}
+                  </div>
+
+                  {topupNotice && (
+                    <div
+                      className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+                        topupNotice.type === "ok"
+                          ? "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]"
+                          : topupNotice.type === "err"
+                            ? "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]"
+                            : "border-[#E5E7EB] bg-white text-[#4B5563]"
+                      }`}
+                    >
+                      {topupNotice.text}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      disabled={topupVerifying}
+                      onClick={() => void handleVerifyTopup()}
+                      className="ts-press inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1F2937] disabled:opacity-60"
+                    >
+                      {topupVerifying ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>Tôi đã chuyển khoản · Kiểm tra số dư</span>
+                    </button>
+
+                    {canAffordFullCheck && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTopupPanel(false)}
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                      >
+                        <span>Tiếp tục thanh toán {formatVnd(checkPriceVnd)} &amp; Xuất PDF</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : checking ? (
+              /* STATE 1: CALM SCANNING STATE (Zero pulsing rainbow dots!) */
+              <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+                <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
+                <p className="mt-4 text-sm font-semibold text-[#111827]">
+                  Đang phân tích văn bản
+                </p>
+                <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#6B7280]">
+                  {SCAN_PHASES[scanPhaseIdx]}
+                </p>
+              </div>
+            ) : !result ? (
+              /* STATE 2: CALM IDLE STATE */
+              <div className="flex flex-1 flex-col justify-between divide-y divide-[#E5E7EB]">
+                <div className="px-5 py-7">
+                  <ZeroGptGauge value={null} label={primaryGaugeLabel} isIdle />
+                  <p className="mx-auto mt-4 max-w-xs text-center text-xs leading-relaxed text-[#6B7280]">
+                    {activeMode === "file"
+                      ? "Tải lên tệp .docx, .pdf, .txt hoặc .md bên trái để quét toàn bài và xuất báo cáo PDF chuẩn Turnitin."
+                      : "Dán đoạn văn bản tiếng Việt hoặc tiếng Anh bên trái rồi bấm Kiểm tra văn bản để xem tỷ lệ AI và nguồn trùng khớp."}
+                  </p>
+                </div>
+
+                {/* Clean 2-Row Utilitarian Pricing & Scope Summary */}
+                <div className="divide-y divide-[#E5E7EB] px-5 py-3 text-xs">
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <span className="text-[#4B5563]">Dán chữ kiểm tra nhanh (≤ 250 từ)</span>
+                    <span className="font-semibold text-[#15803D]">Miễn phí</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <span className="text-[#4B5563]">Quét tệp toàn bài &amp; xuất PDF</span>
+                    <span className="font-semibold text-[#111827] tabular-nums">
+                      {isUnlimitedAdmin ? "Admin · 0đ" : `${formatVnd(checkPriceVnd)} / lần`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Bottom Action Prompt when on Public Tab or Last Report Available */}
+                <div className="p-5">
+                  {isPortalSurface && isAuthenticated && quota?.lastReport ? (
+                    <div className="space-y-2">
+                      <div className="text-[11.5px] font-medium text-[#6B7280]">
+                        Báo cáo gần nhất: {quota.lastReport.originalFilename}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={quota.lastReport.similarityPdfDownloadUrl}
+                          className="ts-press inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#F3F4F6]"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>PDF Trùng lặp</span>
+                        </a>
+                        {quota.lastReport.aiPdfDownloadUrl && (
+                          <a
+                            href={quota.lastReport.aiPdfDownloadUrl}
+                            className="ts-press inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#F3F4F6]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>PDF Văn phong AI</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ) : !isAuthenticated ? (
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Đăng nhập để mở tab tải tệp toàn bài (không giới hạn 250 từ) và xuất báo cáo
+                        PDF với phí <strong className="text-[#111827]">25.000đ/lần</strong>.
                       </p>
                       <Link
                         href={LOGIN_REDIRECT_HREF}
                         onClick={handleSavePendingBeforeLogin}
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-extrabold text-[#2447E5] hover:underline"
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F3F4F6]"
                       >
-                        <span>Đăng nhập bằng Google ngay →</span>
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Đăng nhập để tải file &amp; xuất PDF</span>
                       </Link>
                     </div>
                   ) : !isPortalSurface ? (
-                    <div className="rounded-2xl border border-[#2447E5]/20 bg-[#EEF3FF] p-3.5 text-xs">
-                      <div className="font-extrabold text-[#06162D]">
-                        Bạn đã đăng nhập — Mở Tab Check Turnitin đầy đủ bên trong
-                      </div>
-                      <p className="mt-1 leading-relaxed text-[#475569]">
-                        Tab bên ngoài chỉ giới hạn dán 250 từ (không tải tệp &amp;
-                        không xuất PDF). Chuyển vào tab{" "}
-                        <strong>Check Turnitin</strong> bên trong khu làm việc để
-                        dùng full chức năng tải tệp &amp; xuất PDF.
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Chuyển vào tab Check Turnitin bên trong khu làm việc để tải tệp toàn bài và
+                        xuất báo cáo PDF ({formatVnd(checkPriceVnd)}/lần).
                       </p>
                       <Link
                         href={PORTAL_TURNITIN_HREF}
                         onClick={handleSavePendingBeforeLogin}
-                        className="v4-btn-solid v4-btn-sm mt-2.5 w-full justify-center"
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1F2937]"
                       >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Mở Tab Check Turnitin đầy đủ bên trong →</span>
+                        <span>Mở Tab Check Turnitin đầy đủ</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
-                  ) : null}
-                </div>
-              ) : (
-                /* STATE 3: INSTANT GPTZERO-STYLE ANALYSIS RESULTS */
-                <div className="mt-3.5 flex flex-1 flex-col justify-between gap-3.5">
-                  <div className="space-y-3.5">
-                    {/* 1. Verdict Classification Card */}
-                    {verdict && (
-                      <div
-                        className={`rounded-2xl border p-3.5 ${verdict.toneClass}`}
+                  ) : !canAffordFullCheck ? (
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Số dư ví hiện tại là{" "}
+                        <strong className="font-semibold text-[#111827] tabular-nums">
+                          {formatVnd(availableBalance)}
+                        </strong>
+                        . Nạp tối thiểu{" "}
+                        <strong className="font-semibold text-[#111827] tabular-nums">
+                          {formatVnd(checkPriceVnd)}
+                        </strong>{" "}
+                        để quét tệp toàn bài và tải báo cáo PDF.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openTopupPanel()}
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1F2937]"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-[11px] font-extrabold tracking-wide uppercase opacity-75">
-                              Phân loại tổng hợp
-                            </div>
-                            <h3 className="mt-0.5 text-base font-black leading-snug">
-                              {verdict.headline}
-                            </h3>
-                          </div>
-                          <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#06162D] ring-1 ring-black/5">
-                            {result.analyzedWords}/{result.totalWords} từ
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs leading-relaxed opacity-90">
-                          {verdict.subline}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold opacity-80">
-                          <span>
-                            Đối chiếu{" "}
-                            <strong>{result.queriedProviders.length}</strong>{" "}
-                            cổng nguồn mở ({result.candidateSourcesEvaluated}{" "}
-                            tài liệu)
-                          </span>
-                          <span className="font-mono">
-                            #{result.submissionId.slice(-8)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Nạp 25.000đ qua VietQR ngay</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#6B7280]">
+                      Số dư ví đủ điều kiện thanh toán. Chọn tệp ở khung bên trái để bắt đầu.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* STATE 3: ZEROGPT-INSPIRED CLEAN ANALYSIS REPORT */
+              <div className="ts-reveal flex flex-1 flex-col divide-y divide-[#E5E7EB]">
+                {/* 1. Primary Gauge & Verdict */}
+                <div className="px-5 py-6 text-center">
+                  <ZeroGptGauge value={primaryGaugeValue} label={primaryGaugeLabel} />
+                  {verdict && (
+                    <>
+                      <h3 className="mt-3 text-[15px] font-bold text-[#111827]">
+                        {verdict.headline}
+                      </h3>
+                      <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-[#6B7280]">
+                        {verdict.subline}
+                      </p>
+                    </>
+                  )}
+                  <div className="mt-2.5 text-[11.5px] text-[#9CA3AF] tabular-nums">
+                    {result.analyzedWords.toLocaleString("vi-VN")}/
+                    {result.totalWords.toLocaleString("vi-VN")} từ ·{" "}
+                    {result.queriedProviders.length} cổng nguồn mở · #
+                    {result.submissionId.slice(-8)}
+                  </div>
+                </div>
 
-                    {/* 2. AI Breakdown Bar OR Vietnamese-File AI Disabled Notice */}
-                    {result.aiBlockedForVietnameseFile ? (
-                      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-                        <div className="flex items-start gap-2">
-                          <Ban className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                          <div>
-                            <div className="font-extrabold">
-                              Không kiểm tra AI cho tệp tiếng Việt sau đăng nhập
-                            </div>
-                            <p className="mt-1 leading-relaxed text-amber-900">
-                              {result.aiBlockedReason}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (pickedFileInfo?.text) {
-                                  setPastedText(pickedFileInfo.text);
-                                }
-                                setInputMode("paste");
-                                setResult(null);
-                                setIsEditing(true);
-                              }}
-                              className="mt-2 inline-flex items-center gap-1 font-extrabold text-[#2447E5] underline"
-                            >
-                              <span>
-                                Chuyển sang Copy-Paste để kiểm tra nhanh AI tiếng
-                                Việt →
-                              </span>
-                            </button>
-                          </div>
-                        </div>
+                {/* 2. Flat Unified Proportions Bar (No pastel mini-card soup!) */}
+                <div className="px-5 py-4">
+                  {!result.aiBlockedForVietnameseFile ? (
+                    <>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#374151]">Tỷ lệ phân rã văn phong</span>
+                        <span className="text-[#6B7280] tabular-nums">
+                          {result.aiDetection.flaggedSpans} đoạn nghi vấn
+                        </span>
                       </div>
-                    ) : (
-                      <div className="rounded-2xl border border-[#E4EAF7] bg-white p-3.5 shadow-2xs">
-                        <div className="flex items-center justify-between text-[11px] font-extrabold text-[#06162D]">
-                          <span>Phân rã xác suất câu chữ</span>
-                          <span className="font-mono text-[#5C6884]">
-                            {result.aiDetection.flaggedSpans} đoạn nghi vấn AI
-                          </span>
-                        </div>
 
-                        <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                          {result.aiDetection.aiOnlyPct > 0 && (
-                            <div
-                              style={{
-                                width: `${result.aiDetection.aiOnlyPct}%`,
-                              }}
-                              className="h-full bg-violet-600 transition-all duration-500"
-                            />
-                          )}
-                          {result.aiDetection.aiRevisedPct > 0 && (
-                            <div
-                              style={{
-                                width: `${result.aiDetection.aiRevisedPct}%`,
-                              }}
-                              className="h-full bg-amber-500 transition-all duration-500"
-                            />
-                          )}
+                      <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
+                        {result.aiDetection.aiOnlyPct > 0 && (
                           <div
-                            style={{ width: `${result.humanPct}%` }}
-                            className="h-full bg-emerald-500 transition-all duration-500"
+                            style={{ width: `${result.aiDetection.aiOnlyPct}%` }}
+                            className="h-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
                           />
-                        </div>
+                        )}
+                        {result.aiDetection.aiRevisedPct > 0 && (
+                          <div
+                            style={{ width: `${result.aiDetection.aiRevisedPct}%` }}
+                            className="h-full bg-[#FDE047] transition-[width] duration-500 ease-out"
+                          />
+                        )}
+                        <div
+                          style={{ width: `${result.humanPct}%` }}
+                          className="h-full bg-[#16A34A] transition-[width] duration-500 ease-out"
+                        />
+                      </div>
 
-                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
-                          <div className="rounded-xl bg-violet-50/80 px-2 py-1.5">
-                            <div className="font-mono text-sm font-black text-violet-700">
-                              {result.aiDetection.aiOnlyPct}%
-                            </div>
-                            <div className="text-[10.5px] font-semibold text-violet-900">
-                              Thuần AI
-                            </div>
+                      <div className="mt-3 grid grid-cols-3 divide-x divide-[#E5E7EB] text-center tabular-nums">
+                        <div>
+                          <div className="text-sm font-bold text-[#111827]">
+                            {result.aiDetection.aiOnlyPct}%
                           </div>
-                          <div className="rounded-xl bg-amber-50/80 px-2 py-1.5">
-                            <div className="font-mono text-sm font-black text-amber-700">
-                              {result.aiDetection.aiRevisedPct}%
-                            </div>
-                            <div className="text-[10.5px] font-semibold text-amber-900">
-                              AI biên tập
-                            </div>
+                          <div className="text-[11px] text-[#6B7280]">Thuần AI</div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-[#111827]">
+                            {result.aiDetection.aiRevisedPct}%
                           </div>
-                          <div className="rounded-xl bg-emerald-50/80 px-2 py-1.5">
-                            <div className="font-mono text-sm font-black text-emerald-700">
-                              {result.humanPct}%
-                            </div>
-                            <div className="text-[10.5px] font-semibold text-emerald-900">
-                              Người viết
-                            </div>
+                          <div className="text-[11px] text-[#6B7280]">AI biên tập</div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-[#111827]">
+                            {result.humanPct}%
                           </div>
+                          <div className="text-[11px] text-[#6B7280]">Người viết</div>
                         </div>
                       </div>
-                    )}
-
-                    {/* 3. Dual Radial Score Rings */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <RadialScoreRing
-                        value={result.aiDetection.detectedPct}
-                        label="Tổng văn phong AI"
-                        sublabel={
-                          result.aiBlockedForVietnameseFile
-                            ? "Không áp dụng tệp VI"
-                            : `${result.aiDetection.flaggedSpans} đoạn nghi vấn`
-                        }
-                        strokeColor={
-                          (result.aiDetection.detectedPct ?? 0) >= 45
-                            ? "#7C3AED"
-                            : (result.aiDetection.detectedPct ?? 0) >= 20
-                              ? "#D97706"
-                              : "#059669"
-                        }
-                        isBlocked={result.aiBlockedForVietnameseFile}
-                      />
-                      <RadialScoreRing
-                        value={result.overallSimilarityPct}
-                        label="Trùng nguồn mở"
-                        sublabel={`${result.matchedWords} từ trùng khớp`}
-                        strokeColor={
-                          result.overallSimilarityPct >= 40
-                            ? "#DC2626"
-                            : result.overallSimilarityPct >= 20
-                              ? "#D97706"
-                              : "#2447E5"
-                        }
-                      />
+                    </>
+                  ) : (
+                    <div className="flex items-start justify-between gap-3 text-xs">
+                      <p className="leading-relaxed text-[#4B5563]">
+                        Tệp tải lên tiếng Việt chỉ xuất báo cáo Trùng lặp đạo văn (không chạy AI).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (pickedFileInfo?.text) setPastedText(pickedFileInfo.text);
+                          setInputMode("paste");
+                          setResult(null);
+                          setIsEditing(true);
+                        }}
+                        className="shrink-0 font-semibold text-[#1D4ED8] hover:underline"
+                      >
+                        Dán check AI →
+                      </button>
                     </div>
+                  )}
 
-                    {/* 4. Matched Open Sources List */}
-                    <div className="rounded-2xl border border-[#E4EAF7] bg-white p-3.5 shadow-2xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold tracking-wide text-[#06162D] uppercase">
-                          Nguồn mở đối chiếu trùng khớp
-                        </span>
-                        <span className="text-[11px] font-semibold text-[#5C6884]">
-                          {result.topSources.length} nguồn
-                        </span>
-                      </div>
+                  {/* Secondary Similarity & Integrity Hairline Row */}
+                  <div className="mt-3.5 flex items-center justify-between border-t border-[#F3F4F6] pt-3 text-xs tabular-nums">
+                    <span className="text-[#4B5563]">
+                      Trùng nguồn mở:{" "}
+                      <strong className="font-semibold text-[#111827]">
+                        {result.overallSimilarityPct}%
+                      </strong>{" "}
+                      ({result.matchedWords} từ)
+                    </span>
+                    <span className="text-[#6B7280]">
+                      {result.integrityFlags.length === 0
+                        ? "0 cờ ký tự ẩn"
+                        : `${result.integrityFlags.length} cờ ký tự`}
+                    </span>
+                  </div>
+                </div>
 
-                      {result.topSources.length === 0 ? (
-                        <p className="mt-2 rounded-xl bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-800">
-                          Không phát hiện đoạn trùng khớp đáng kể trên{" "}
-                          {result.queriedProviders.length} cổng nguồn mở đã rà
-                          soát.
-                        </p>
-                      ) : (
-                        <ul className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                          {result.topSources.map((src, idx) => {
-                            const safeHref =
-                              src.url && /^https?:\/\//i.test(src.url)
-                                ? src.url
-                                : null;
-                            return (
-                              <li
-                                key={`${src.name}-${idx}`}
-                                className="flex items-center justify-between gap-2 rounded-xl border border-[#EDF1FA] bg-[#FAFBFD] px-2.5 py-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  {safeHref ? (
-                                    <a
-                                      href={safeHref}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex max-w-full items-center gap-1 truncate font-bold text-[#06162D] hover:text-[#2447E5] hover:underline"
-                                    >
-                                      <span className="truncate">
-                                        #{idx + 1} · {src.name}
-                                      </span>
-                                      <ExternalLink className="h-3 w-3 shrink-0 text-[#2447E5]" />
-                                    </a>
-                                  ) : (
-                                    <div className="truncate font-bold text-[#06162D]">
-                                      #{idx + 1} · {src.name}
-                                    </div>
-                                  )}
-                                  <div className="text-[10.5px] text-[#5C6884]">
-                                    {src.category}
-                                    {src.matched_words
-                                      ? ` · ${src.matched_words} từ khớp`
-                                      : ""}
-                                  </div>
-                                </div>
-                                <span className="shrink-0 rounded-lg bg-[#EEF2FC] px-2 py-0.5 font-mono text-xs font-extrabold text-[#2447E5]">
-                                  {Math.round(src.pct)}%
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-
-                      {result.hiddenSourcesCount > 0 && (
-                        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[#F3F6FF] px-2.5 py-1.5 text-[11px] font-bold text-[#2447E5]">
-                          <Lock className="h-3 w-3 shrink-0" />
-                          <span>
-                            +{result.hiddenSourcesCount} nguồn trùng lặp khác
-                            được mở ở bản toàn bài
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 5. Integrity Flags Notice */}
-                    {result.integrityFlags.length > 0 ? (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-950">
-                        <strong>Cảnh báo toàn vẹn ký tự:</strong>{" "}
-                        {result.integrityFlags
-                          .map((f) => `${f.flag_type} (${f.count})`)
-                          .join(" · ")}
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-[#5C6884]">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>
-                          0 cờ gian lận ký tự ẩn hoặc thay thế ký tự Cyrillic.
-                        </span>
-                      </div>
-                    )}
+                {/* 3. Scannable Matched Open Sources */}
+                <div className="px-5 py-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#111827]">Nguồn mở trùng khớp</span>
+                    <span className="text-[#6B7280] tabular-nums">
+                      {result.topSources.length} nguồn
+                    </span>
                   </div>
 
-                  {/* 6. BOTTOM PDF DOWNLOAD / LOGIN UNLOCK BOX */}
+                  {result.topSources.length === 0 ? (
+                    <p className="mt-2 text-xs text-[#6B7280]">
+                      Không phát hiện đoạn trùng khớp đáng kể trên {result.queriedProviders.length}{" "}
+                      cổng nguồn mở.
+                    </p>
+                  ) : (
+                    <ul className="ts-scroll mt-2.5 max-h-40 divide-y divide-[#F3F4F6] overflow-y-auto pr-1">
+                      {result.topSources.map((src, idx) => {
+                        const safeHref =
+                          src.url && /^https?:\/\//i.test(src.url) ? src.url : null;
+                        return (
+                          <li
+                            key={`${src.name}-${idx}`}
+                            className="flex items-center justify-between gap-2.5 py-2 text-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#F3F4F6] text-[11px] font-semibold text-[#374151] tabular-nums">
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                {safeHref ? (
+                                  <a
+                                    href={safeHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex max-w-full items-center gap-1 truncate font-medium text-[#111827] hover:text-[#1D4ED8] hover:underline"
+                                  >
+                                    <span className="truncate">{src.name}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 text-[#9CA3AF]" />
+                                  </a>
+                                ) : (
+                                  <div className="truncate font-medium text-[#111827]">
+                                    {src.name}
+                                  </div>
+                                )}
+                                <div className="text-[11px] text-[#6B7280]">
+                                  {src.category}
+                                  {src.matched_words ? ` · ${src.matched_words} từ` : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-semibold text-[#111827] tabular-nums">
+                              {Math.round(src.pct)}%
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  {result.hiddenSourcesCount > 0 && (
+                    <p className="mt-2 text-[11.5px] text-[#6B7280]">
+                      +{result.hiddenSourcesCount} nguồn khác hiển thị ở báo cáo toàn bài PDF.
+                    </p>
+                  )}
+                </div>
+
+                {/* 4. Report Export / Payment Footer */}
+                <div className="mt-auto p-5">
                   {isPortalSurface && result.canDownloadPdfs && effectiveSimDownloadUrl ? (
-                    <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-[#EEF3FF] p-3.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>
-                          {result.aiBlockedForVietnameseFile
-                            ? "ĐÃ XUẤT BÁO CÁO PDF TRÙNG LẶP ĐẠO VĂN (TỆP TIẾNG VIỆT)"
-                            : "ĐÃ MỞ KHÓA ĐẦY ĐỦ 2 FILE BÁO CÁO PDF"}
-                        </span>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#111827]">Tệp báo cáo PDF</span>
+                        {lastChargedVnd !== null && lastChargedVnd > 0 && (
+                          <span className="text-[11.5px] text-[#15803D] tabular-nums">
+                            Đã thanh toán {formatVnd(lastChargedVnd)}
+                          </span>
+                        )}
                       </div>
 
-                      <div className="mt-2.5 grid grid-cols-1 gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <a
-                            href={effectiveSimDownloadUrl}
-                            download={`${cleanStemForDownload}_Bao_Cao_Trung_Lap_Sim.pdf`}
-                            className="v4-btn-solid v4-btn-sm flex-1 justify-center"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>
-                              Tải PDF Trùng lặp ({result.overallSimilarityPct}%)
-                            </span>
-                          </a>
+                      {/* Attachment Row 1: Similarity PDF */}
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <FileText className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-[#111827]">
+                              Báo cáo Trùng lặp ({result.overallSimilarityPct}%)
+                            </div>
+                            <div className="text-[11px] text-[#6B7280]">Định dạng PDF chuẩn</div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {effectiveSimViewUrl && (
                             <a
                               href={effectiveSimViewUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="v4-btn-outline v4-btn-sm"
+                              className="ts-press rounded-md border border-[#E5E7EB] px-2.5 py-1 text-xs font-medium text-[#374151] hover:bg-[#F3F4F6]"
                             >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              <span>Xem</span>
+                              Xem
                             </a>
                           )}
+                          <a
+                            href={effectiveSimDownloadUrl}
+                            download={`${cleanStemForDownload}_Bao_Cao_Trung_Lap_Sim.pdf`}
+                            className="ts-press inline-flex items-center gap-1 rounded-md bg-[#111827] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1F2937]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Tải</span>
+                          </a>
                         </div>
+                      </div>
 
-                        {effectiveAiDownloadUrl ? (
-                          <div className="flex items-center gap-1.5">
-                            <a
-                              href={effectiveAiDownloadUrl}
-                              download={`${cleanStemForDownload}_Bao_Cao_Van_Phong_AI_Sim.pdf`}
-                              className="v4-btn-solid v4-btn-sm flex-1 justify-center"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              <span>
-                                Tải PDF Văn phong AI (
-                                {result.aiDetection.detectedPct}%)
-                              </span>
-                            </a>
+                      {/* Attachment Row 2: AI PDF */}
+                      {effectiveAiDownloadUrl ? (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileText className="h-4 w-4 shrink-0 text-[#0284C7]" />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-[#111827]">
+                                Báo cáo Văn phong AI ({result.aiDetection.detectedPct}%)
+                              </div>
+                              <div className="text-[11px] text-[#6B7280]">Định dạng PDF chuẩn</div>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
                             {effectiveAiViewUrl && (
                               <a
                                 href={effectiveAiViewUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="v4-btn-outline v4-btn-sm"
+                                className="ts-press rounded-md border border-[#E5E7EB] px-2.5 py-1 text-xs font-medium text-[#374151] hover:bg-[#F3F4F6]"
                               >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                                <span>Xem</span>
+                                Xem
                               </a>
                             )}
+                            <a
+                              href={effectiveAiDownloadUrl}
+                              download={`${cleanStemForDownload}_Bao_Cao_Van_Phong_AI_Sim.pdf`}
+                              className="ts-press inline-flex items-center gap-1 rounded-md bg-[#111827] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1F2937]"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>Tải</span>
+                            </a>
                           </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                            <Ban className="h-3.5 w-3.5 shrink-0 text-amber-700" />
-                            <span>
-                              PDF Văn phong AI: Không áp dụng cho tệp nội dung
-                              tiếng Việt.
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11.5px] text-[#6B7280]">
+                          PDF Văn phong AI không áp dụng cho tệp nội dung tiếng Việt.
+                        </p>
+                      )}
 
-                      <div className="mt-2.5 text-center">
+                      <div className="pt-1 text-center">
                         <Link
                           href="/client/orders/new"
-                          className="text-[11.5px] font-bold text-[#2447E5] hover:underline"
+                          className="text-xs font-medium text-[#1D4ED8] hover:underline"
                         >
-                          Cần cố vấn chuyên ngành hạ % đạo văn &amp; nhân hóa
-                          văn phong AI? Đặt yêu cầu →
+                          Cần cố vấn chỉnh sửa hạ % đạo văn &amp; AI? Đặt yêu cầu →
                         </Link>
                       </div>
                     </div>
                   ) : !isAuthenticated ? (
-                    <div className="rounded-2xl border border-[#2447E5]/25 bg-gradient-to-br from-[#EEF3FF] to-white p-4">
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#06162D]">
-                        <Lock className="h-4 w-4 text-[#2447E5]" />
-                        <span>Đăng nhập để tải file quét toàn bài &amp; xuất PDF</span>
-                      </div>
-                      <p className="mt-1 text-[11.5px] leading-relaxed text-[#5C6884]">
-                        Đăng nhập Google 1-chạm để nhận{" "}
-                        <strong className="text-[#06162D]">
-                          1 lần miễn phí kiểm tra file toàn bài
-                        </strong>{" "}
-                        (tải về đầy đủ 2 file PDF cho tệp tiếng Anh; tệp tiếng
-                        Việt xuất PDF Trùng lặp đạo văn).
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Đăng nhập để tải tệp toàn bài không giới hạn từ và xuất báo cáo PDF (
+                        <strong className="text-[#111827]">25.000đ/lần</strong>).
                       </p>
-
                       <Link
                         href={LOGIN_REDIRECT_HREF}
                         onClick={handleSavePendingBeforeLogin}
-                        className="v4-btn-solid mt-3 w-full justify-center py-2.5 text-xs sm:text-sm"
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
                       >
-                        <Lock className="h-4 w-4" />
-                        <span>Đăng nhập lấy kết quả đầy đủ</span>
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Đăng nhập tải file &amp; xuất PDF</span>
                       </Link>
                     </div>
                   ) : !isPortalSurface ? (
-                    <div className="rounded-2xl border border-[#2447E5]/25 bg-gradient-to-br from-[#EEF3FF] to-white p-3.5 text-xs">
-                      <div className="font-extrabold text-[#06162D]">
-                        Chuyển vào Tab Check Turnitin bên trong để tải file &amp; xuất PDF
-                      </div>
-                      <p className="mt-1 text-[#5C6884]">
-                        Tab bên ngoài giới hạn 250 từ, không tải tệp và không xuất
-                        báo cáo PDF. Toàn bộ tính năng full nằm gọn tại tab{" "}
-                        <strong>Check Turnitin</strong> bên trong khu làm việc.
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Bản ngoài giới hạn 250 từ và không xuất PDF. Vào tab Check Turnitin bên
+                        trong để tải tệp toàn bài ({formatVnd(checkPriceVnd)}/lần).
                       </p>
                       <Link
                         href={PORTAL_TURNITIN_HREF}
                         onClick={handleSavePendingBeforeLogin}
-                        className="v4-btn-solid v4-btn-sm mt-2.5 w-full justify-center"
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
                       >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Mở Tab Check Turnitin đầy đủ bên trong →</span>
+                        <span>Mở Tab Check Turnitin đầy đủ</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
-                  ) : hasFreeFullCredit && activeMode === "paste" ? (
-                    <div className="rounded-2xl border border-[#2447E5]/25 bg-gradient-to-br from-[#EEF3FF] to-white p-3.5 text-xs">
-                      <div className="font-extrabold text-[#06162D]">
-                        Bạn còn 1 lượt kiểm tra file toàn bài &amp; xuất PDF miễn
-                        phí
-                      </div>
-                      <p className="mt-1 text-[#5C6884]">
-                        Chuyển sang tab <strong>Tải file xuất PDF</strong> để
-                        tải tệp .docx/.pdf kiểm tra không giới hạn 250 từ.
+                  ) : (
+                    <div className="space-y-2.5">
+                      <p className="text-xs leading-relaxed text-[#4B5563]">
+                        Muốn quét toàn bộ tài liệu và tải file báo cáo PDF? Chuyển sang chế độ tải
+                        tệp ({isUnlimitedAdmin ? "Admin miễn phí" : `${formatVnd(checkPriceVnd)}/lần`}
+                        ).
                       </p>
                       <button
                         type="button"
@@ -2044,38 +2329,20 @@ export function PlagiarismCheckerSection({
                           setResult(null);
                           setIsEditing(true);
                         }}
-                        className="v4-btn-solid v4-btn-sm mt-2.5 w-full justify-center"
+                        className="ts-press inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#111827] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1F2937]"
                       >
                         <Upload className="h-3.5 w-3.5" />
-                        <span>Mở khung Tải file xuất PDF ngay</span>
+                        <span>Chuyển sang Tải tệp xuất PDF</span>
                       </button>
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-[#DCE5FA] bg-white p-3.5 text-xs">
-                      <div className="font-extrabold text-[#06162D]">
-                        Đã dùng 1/1 lượt xuất PDF miễn phí của tài khoản
-                      </div>
-                      <p className="mt-1 leading-relaxed text-[#5C6884]">
-                        Bạn vẫn có thể dùng tab <strong>Dán văn bản</strong>{" "}
-                        kiểm tra nhanh 250 từ không giới hạn số lần, hoặc đặt cố
-                        vấn hỗ trợ chỉnh sửa chuẩn học thuật.
-                      </p>
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        <Link
-                          href="/client/orders/new"
-                          className="v4-btn-solid v4-btn-sm flex-1 justify-center"
-                        >
-                          <span>Đặt cố vấn sửa bài →</span>
-                        </Link>
-                      </div>
                     </div>
                   )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
-    </>
+      </div>
+    </div>
   );
 
   if (isPortalSurface) {
@@ -2086,35 +2353,31 @@ export function PlagiarismCheckerSection({
     <section
       id="kiem-tra-dao-van"
       aria-labelledby="v4-plagiarism-heading"
-      className="v4-sec-soft border-b border-[#E5EAF5] pt-6 pb-14 md:pt-8 md:pb-20"
+      className="border-b border-[#E5E7EB] bg-[#FFFFFF] pt-8 pb-16 md:pt-10 md:pb-20"
     >
       <div className="v4-wrap">
-        {/* Top Heading Block (Public Outside Tab — 250-Word Preview Only) */}
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#2447E5]/20 bg-[#EEF2FC] px-3.5 py-1.5 text-xs font-extrabold tracking-wide text-[#2447E5]">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              TAB CHECK TURNITIN · MIỄN PHÍ 250 TỪ TRƯỚC ĐĂNG NHẬP
-            </span>
+        {/* Clean Utilitarian Page Header — Zero AI-slop Eyebrow / Sparkles */}
+        <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+          <div>
+            <h1
+              id="v4-plagiarism-heading"
+              className="text-2xl font-bold tracking-tight text-[#111827] sm:text-[28px]"
+            >
+              Kiểm tra Đạo văn &amp; Văn phong AI
+            </h1>
+            <p className="mt-1 text-sm text-[#6B7280]">
+              Dán nhanh tối đa 250 từ xem trước miễn phí · Đăng nhập để tải tệp toàn bài và xuất báo
+              cáo PDF (25.000đ/lần).
+            </p>
           </div>
-
-          <h1
-            id="v4-plagiarism-heading"
-            className="mt-3.5 text-2xl font-extrabold tracking-tight text-[#06162D] sm:text-3xl md:text-[34px] md:leading-[1.2]"
+          <Link
+            href={LOGIN_REDIRECT_HREF}
+            onClick={handleSavePendingBeforeLogin}
+            className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#1D4ED8] hover:underline"
           >
-            Dán văn bản kiểm tra đạo văn nguồn mở &amp; tỷ lệ AI ngay tại chỗ.
-          </h1>
-
-          <p className="mt-2.5 text-sm leading-relaxed text-[#5C6884] sm:text-base">
-            Bản xem trước ngoài trang chủ cho phép copy-paste tiếng Việt hoặc
-            tiếng Anh tối đa <strong>250 từ đầu</strong> (không tải tệp &amp;
-            không tải báo cáo PDF) —{" "}
-            <strong className="text-[#2447E5]">
-              đăng nhập vào tab Check Turnitin bên trong để tải file toàn bài
-              miễn phí 1 lần &amp; xuất báo cáo PDF đầy đủ
-            </strong>
-            .
-          </p>
+            <span>Đăng nhập xuất báo cáo PDF</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
 
         {studioContent}

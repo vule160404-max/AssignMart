@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     if (!user) {
       throw new PlagiarismServiceError(
-        "Vui lòng đăng nhập để sử dụng lượt kiểm tra toàn bài và xuất báo cáo PDF miễn phí.",
+        "Vui lòng đăng nhập để thanh toán 25.000đ/lần kiểm tra toàn bài và xuất báo cáo PDF.",
         401,
         "AUTH_REQUIRED"
       );
@@ -36,12 +36,15 @@ export async function POST(request: Request) {
         ? Math.max(1, Math.trunc(body.totalWords))
         : 0;
     const isVietnameseFile = Boolean(body.isVietnameseFile);
+    const idempotencyKey =
+      typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : undefined;
 
     const consumed = await consumePlagiarismQuotaForBrowserScan({
       user: { id: user.id, role: user.role },
       originalFilename,
       totalWords,
       isVietnameseFile,
+      idempotencyKey,
     });
 
     return NextResponse.json(

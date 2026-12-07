@@ -3,9 +3,9 @@ import "@/styles/v4-home.css";
 import { PlagiarismCheckerSection } from "@/components/v4-home/PlagiarismCheckerSection";
 
 export const metadata: Metadata = {
-  title: "Check Turnitin Giả Lập & Kiểm Tra AI Miễn Phí (250 Từ) | AssignMart",
+  title: "Check Turnitin Giả Lập & Kiểm Tra AI (250 Từ Miễn Phí)",
   description:
-    "Công cụ giả lập Turnitin quét trùng lặp nguồn mở học thuật và đánh giá văn phong AI trực tiếp. Bản xem trước ngoài trang chủ miễn phí 250 từ (chỉ dán chữ); đăng nhập để mở tab tải file toàn bài & xuất báo cáo PDF.",
+    "Giả lập Turnitin AI độ chính xác khoảng 80% kết hợp đối chiếu đạo văn nguồn mở. Xem trước miễn phí 250 từ ngoài trang chủ; đăng nhập để tải tệp toàn bài & xuất báo cáo PDF (25.000đ/lần).",
   alternates: {
     canonical: "/check-turnitin",
   },

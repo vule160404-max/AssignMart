@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import JSZip from "jszip";
-import { prisma } from "@/lib/db";
+import { DB_TX_OPTIONS, prisma } from "@/lib/db";
+import { toSafeVndNumber } from "@/lib/codes";
+import { recordUserActivity } from "@/modules/activity/activity.service";
 import {
   renderFallbackTurnitinSimPdf,
   runCloudOpenSourceAndAiAnalysis,
@@ -21,7 +23,8 @@ export { isVietnameseDocumentText, VIETNAMESE_FILE_AI_BLOCKED_MESSAGE };
 
 export const GUEST_WORD_LIMIT = 250;
 export const MAX_PLAGIARISM_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
-export const FREE_FULL_CHECKS_PER_USER = 1;
+export const FULL_REPORT_CHECK_PRICE_VND = 25_000;
+export const FREE_FULL_CHECKS_PER_USER = 0;
 export const ALLOWED_CHECK_EXTENSIONS = new Set([".docx", ".pdf", ".txt", ".md"]);
 export const OPEN_SOURCE_PROVIDERS_COUNT = 11;
 
@@ -294,13 +297,25 @@ export async function getUserPlagiarismQuota(
   freeChecksLimit: number;
   freeChecksUsed: number;
   remainingFreeFullChecks: number;
+  paidChecksCount: number;
+  fullCheckPriceVnd: number;
+  availableBalance: number;
+  canAffordFullCheck: boolean;
   isUnlimitedAdmin: boolean;
   lastReport: StoredPlagiarismReportMeta | null;
 }> {
   const isUnlimitedAdmin = role === "ADMIN";
-  const row = await prisma.systemSetting
-    .findUnique({ where: { key: quotaSettingKey(userId) } })
-    .catch(() => null);
+  const [row, wallet] = await Promise.all([
+    prisma.systemSetting
+      .findUnique({ where: { key: quotaSettingKey(userId) } })
+      .catch(() => null),
+    prisma.wallet
+      .findUnique({
+        where: { userId },
+        select: { availableBalance: true },
+      })
+      .catch(() => null),
+  ]);
 
   let usedCount = 0;
   let lastReportId: string | null = null;
@@ -328,17 +343,157 @@ export async function getUserPlagiarismQuota(
     }
   }
 
+  const availableBalance = toSafeVndNumber(wallet?.availableBalance ?? 0n);
   const remaining = isUnlimitedAdmin
     ? 999
     : Math.max(0, FREE_FULL_CHECKS_PER_USER - usedCount);
+  const canAffordFullCheck =
+    isUnlimitedAdmin || availableBalance >= FULL_REPORT_CHECK_PRICE_VND;
 
   return {
     freeChecksLimit: FREE_FULL_CHECKS_PER_USER,
     freeChecksUsed: usedCount,
     remainingFreeFullChecks: remaining,
+    paidChecksCount: usedCount,
+    fullCheckPriceVnd: FULL_REPORT_CHECK_PRICE_VND,
+    availableBalance,
+    canAffordFullCheck,
     isUnlimitedAdmin,
     lastReport,
   };
+}
+
+async function chargeFullReportWalletFee(params: {
+  userId: string;
+  role?: string;
+  submissionId: string;
+  originalFilename: string;
+  idempotencyKey?: string;
+}): Promise<{
+  chargedVnd: number;
+  availableBalanceAfter: number;
+  wasAlreadyCharged: boolean;
+}> {
+  if (params.role === "ADMIN") {
+    const wallet = await prisma.wallet
+      .findUnique({
+        where: { userId: params.userId },
+        select: { availableBalance: true },
+      })
+      .catch(() => null);
+    return {
+      chargedVnd: 0,
+      availableBalanceAfter: toSafeVndNumber(wallet?.availableBalance ?? 0n),
+      wasAlreadyCharged: false,
+    };
+  }
+
+  const cleanFilename = path.basename(params.originalFilename || "Tai_Lieu.docx").slice(0, 80);
+  const rawIdem = (params.idempotencyKey || "").trim();
+  const cleanIdemKey =
+    rawIdem && /^[a-zA-Z0-9:_-]{8,96}$/.test(rawIdem)
+      ? `plag_${params.userId}_${rawIdem}`
+      : null;
+
+  const feeBig = BigInt(FULL_REPORT_CHECK_PRICE_VND);
+
+  const txResult = await prisma.$transaction(async (db) => {
+    const wallet = await db.wallet.findUnique({
+      where: { userId: params.userId },
+      select: { id: true, availableBalance: true },
+    });
+
+    if (cleanIdemKey) {
+      const existing = await db.ledgerEntry.findUnique({
+        where: { idempotencyKey: cleanIdemKey },
+        select: { id: true, walletId: true },
+      });
+      if (existing && wallet && existing.walletId === wallet.id) {
+        return {
+          chargedVnd: 0,
+          availableBalanceAfter: toSafeVndNumber(wallet.availableBalance),
+          wasAlreadyCharged: true,
+        };
+      }
+    }
+
+    if (!wallet || wallet.availableBalance < feeBig) {
+      throw new PlagiarismServiceError(
+        `Số dư ví không đủ ${FULL_REPORT_CHECK_PRICE_VND.toLocaleString("vi-VN")}đ để quét toàn bài và xuất báo cáo PDF. Vui lòng nạp thêm vào ví.`,
+        402,
+        "INSUFFICIENT_BALANCE"
+      );
+    }
+
+    const debited = await db.wallet.updateMany({
+      where: {
+        id: wallet.id,
+        availableBalance: { gte: feeBig },
+      },
+      data: {
+        availableBalance: { decrement: feeBig },
+      },
+    });
+
+    if (debited.count === 0) {
+      throw new PlagiarismServiceError(
+        `Số dư ví không đủ ${FULL_REPORT_CHECK_PRICE_VND.toLocaleString("vi-VN")}đ để quét toàn bài và xuất báo cáo PDF. Vui lòng nạp thêm vào ví.`,
+        402,
+        "INSUFFICIENT_BALANCE"
+      );
+    }
+
+    const updatedWallet = await db.wallet.findUniqueOrThrow({
+      where: { id: wallet.id },
+      select: { id: true, availableBalance: true },
+    });
+
+    await db.ledgerEntry.create({
+      data: {
+        walletId: updatedWallet.id,
+        entryType: "PLAGIARISM_CHECK_FEE",
+        bucket: "AVAILABLE",
+        direction: "DEBIT",
+        amount: feeBig,
+        balanceAfter: updatedWallet.availableBalance,
+        referenceCode: params.submissionId,
+        idempotencyKey: cleanIdemKey,
+        note: `Thanh toán ${FULL_REPORT_CHECK_PRICE_VND.toLocaleString("vi-VN")}đ kiểm tra Turnitin & xuất báo cáo PDF (${cleanFilename})`,
+      },
+    });
+
+    await db.ledgerEntry.create({
+      data: {
+        walletId: null,
+        entryType: "PLATFORM_FEE",
+        bucket: "PLATFORM_FEE",
+        direction: "CREDIT",
+        amount: feeBig,
+        balanceAfter: 0n,
+        referenceCode: params.submissionId,
+        idempotencyKey: cleanIdemKey ? `${cleanIdemKey}:fee` : null,
+        note: `Doanh thu phí kiểm tra Turnitin & xuất PDF (${cleanFilename})`,
+      },
+    });
+
+    return {
+      chargedVnd: FULL_REPORT_CHECK_PRICE_VND,
+      availableBalanceAfter: toSafeVndNumber(updatedWallet.availableBalance),
+      wasAlreadyCharged: false,
+    };
+  }, DB_TX_OPTIONS);
+
+  if (txResult.chargedVnd > 0) {
+    await recordUserActivity({
+      userId: params.userId,
+      actionType: "PLAGIARISM_CHECK_PAID",
+      title: `Thanh toán Check Turnitin & xuất PDF -${FULL_REPORT_CHECK_PRICE_VND.toLocaleString("vi-VN")}đ`,
+      detail: `Xuất báo cáo PDF cho tệp ${cleanFilename} (Mã bài: ${params.submissionId})`,
+      amountVnd: -FULL_REPORT_CHECK_PRICE_VND,
+    }).catch(() => undefined);
+  }
+
+  return txResult;
 }
 
 export async function getStoredPlagiarismReport(
@@ -739,10 +894,19 @@ export async function runPlagiarismAndAiCheck(params: {
   let quotaInfo: Awaited<ReturnType<typeof getUserPlagiarismQuota>> | null = null;
   let useFullMode = false;
 
-  if (params.user) {
+  if (params.user && resolvedInputSource === "file") {
     quotaInfo = await getUserPlagiarismQuota(params.user.id, params.user.role);
-    useFullMode =
-      quotaInfo.isUnlimitedAdmin || quotaInfo.remainingFreeFullChecks > 0;
+    if (!quotaInfo.canAffordFullCheck) {
+      throw new PlagiarismServiceError(
+        `Số dư ví không đủ ${FULL_REPORT_CHECK_PRICE_VND.toLocaleString("vi-VN")}đ để quét toàn bài và xuất báo cáo PDF. Vui lòng nạp thêm vào ví.`,
+        402,
+        "INSUFFICIENT_BALANCE"
+      );
+    }
+    useFullMode = true;
+  } else if (params.user) {
+    quotaInfo = await getUserPlagiarismQuota(params.user.id, params.user.role);
+    useFullMode = false;
   }
 
   const extractedText = await extractReadableTextForWordGate(params.buffer, ext);
@@ -997,6 +1161,13 @@ export async function runPlagiarismAndAiCheck(params: {
       createdAt: new Date().toISOString(),
     };
 
+    await chargeFullReportWalletFee({
+      userId: params.user.id,
+      role: params.user.role,
+      submissionId: rawData.submission_id,
+      originalFilename: params.originalFilename,
+    });
+
     const nextUsedCount = (quotaInfo?.freeChecksUsed ?? 0) + (quotaInfo?.isUnlimitedAdmin ? 0 : 1);
     const nextQuotaState: UserPlagiarismQuotaState = {
       usedCount: nextUsedCount,
@@ -1018,7 +1189,7 @@ export async function runPlagiarismAndAiCheck(params: {
         create: {
           key: quotaSettingKey(params.user.id),
           value: JSON.stringify(nextQuotaState),
-          description: `Free plagiarism check quota for user ${params.user.id}`,
+          description: `Paid plagiarism check history for user ${params.user.id}`,
         },
       }),
     ]);
@@ -1132,8 +1303,8 @@ export async function runPlagiarismAndAiCheck(params: {
 }
 
 /**
- * Lightweight (<3ms CPU) quota consumption for 100%-browser-executed logged-in full scans.
- * Zero external fetches, zero XML/shingle/fontkit compute on Vercel serverless CPU.
+ * Lightweight (<5ms CPU) atomic 25,000đ wallet billing for 100%-browser-executed
+ * full Turnitin-sim scans & PDF exports (ADMIN runs free for internal testing).
  */
 export async function consumePlagiarismQuotaForBrowserScan(params: {
   user: { id: string; role: string };
@@ -1142,21 +1313,18 @@ export async function consumePlagiarismQuotaForBrowserScan(params: {
   overallSimilarityPct?: number;
   aiDetectedPct?: number | null;
   isVietnameseFile: boolean;
+  idempotencyKey?: string;
 }): Promise<{
   submissionId: string;
   submissionDate: string;
+  chargedVnd: number;
+  availableBalanceAfter: number;
+  fullCheckPriceVnd: number;
   remainingFreeFullChecks: number;
   aiBlockedForVietnameseFile: boolean;
   aiBlockedReason: string | null;
 }> {
   const quota = await getUserPlagiarismQuota(params.user.id, params.user.role);
-  if (!quota.isUnlimitedAdmin && quota.remainingFreeFullChecks <= 0) {
-    throw new PlagiarismServiceError(
-      "Tài khoản đã sử dụng hết 1 lượt kiểm tra tệp toàn bài miễn phí.",
-      403,
-      "QUOTA_EXHAUSTED"
-    );
-  }
 
   const subDigits = Array.from(crypto.randomBytes(5))
     .map((b) => String(b % 10))
@@ -1174,8 +1342,16 @@ export async function consumePlagiarismQuotaForBrowserScan(params: {
     hour12: true,
   }).format(new Date())} GMT+7`;
 
+  const charge = await chargeFullReportWalletFee({
+    userId: params.user.id,
+    role: params.user.role,
+    submissionId,
+    originalFilename: params.originalFilename,
+    idempotencyKey: params.idempotencyKey,
+  });
+
   const nextUsedCount =
-    quota.freeChecksUsed + (quota.isUnlimitedAdmin ? 0 : 1);
+    quota.freeChecksUsed + (quota.isUnlimitedAdmin || charge.wasAlreadyCharged ? 0 : 1);
   const nextQuotaState: UserPlagiarismQuotaState = {
     usedCount: nextUsedCount,
     lastReportId: quota.lastReport?.reportId ?? null,
@@ -1188,17 +1364,18 @@ export async function consumePlagiarismQuotaForBrowserScan(params: {
     create: {
       key: quotaSettingKey(params.user.id),
       value: JSON.stringify(nextQuotaState),
-      description: `Free plagiarism check quota for user ${params.user.id}`,
+      description: `Paid plagiarism check history for user ${params.user.id}`,
     },
   });
 
-  const remainingAfter = quota.isUnlimitedAdmin
-    ? 999
-    : Math.max(0, FREE_FULL_CHECKS_PER_USER - nextUsedCount);
+  const remainingAfter = quota.isUnlimitedAdmin ? 999 : 0;
 
   return {
     submissionId,
     submissionDate,
+    chargedVnd: charge.chargedVnd,
+    availableBalanceAfter: charge.availableBalanceAfter,
+    fullCheckPriceVnd: FULL_REPORT_CHECK_PRICE_VND,
     remainingFreeFullChecks: remainingAfter,
     aiBlockedForVietnameseFile: Boolean(params.isVietnameseFile),
     aiBlockedReason: params.isVietnameseFile

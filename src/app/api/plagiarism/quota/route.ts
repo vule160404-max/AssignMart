@@ -4,6 +4,7 @@ import { apiErrorResponse } from "@/components/portal/api-error";
 import {
   checkTurnitinServiceHealth,
   FREE_FULL_CHECKS_PER_USER,
+  FULL_REPORT_CHECK_PRICE_VND,
   getUserPlagiarismQuota,
   GUEST_WORD_LIMIT,
 } from "@/modules/plagiarism/turnitin-sim.service";
@@ -30,6 +31,10 @@ export async function GET() {
           freeChecksLimit: FREE_FULL_CHECKS_PER_USER,
           freeChecksUsed: 0,
           remainingFreeFullChecks: 0,
+          paidChecksCount: 0,
+          fullCheckPriceVnd: FULL_REPORT_CHECK_PRICE_VND,
+          availableBalance: 0,
+          canAffordFullCheck: false,
           isUnlimitedAdmin: false,
           user: null,
           lastReport: null,
@@ -51,6 +56,10 @@ export async function GET() {
         freeChecksLimit: quota.freeChecksLimit,
         freeChecksUsed: quota.freeChecksUsed,
         remainingFreeFullChecks: quota.remainingFreeFullChecks,
+        paidChecksCount: quota.paidChecksCount,
+        fullCheckPriceVnd: quota.fullCheckPriceVnd,
+        availableBalance: quota.availableBalance,
+        canAffordFullCheck: quota.canAffordFullCheck,
         isUnlimitedAdmin: quota.isUnlimitedAdmin,
         user: {
           publicCode: user.publicCode,

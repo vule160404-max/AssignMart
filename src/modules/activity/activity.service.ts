@@ -25,7 +25,8 @@ export type UserActivityActionType =
   | "KYC_APPROVED"
   | "KYC_REJECTED"
   | "DISPUTE_OPENED"
-  | "DISPUTE_RESOLVED";
+  | "DISPUTE_RESOLVED"
+  | "PLAGIARISM_CHECK_PAID";
 
 export interface RecordUserActivityInput {
   userId: string;

@@ -8,6 +8,7 @@ import {
   consumePlagiarismQuotaForBrowserScan,
   extractReadableTextForWordGate,
   fetchProxiedPlagiarismPdf,
+  FULL_REPORT_CHECK_PRICE_VND,
   getUserPlagiarismQuota,
   GUEST_WORD_LIMIT,
   isVietnameseDocumentText,
@@ -116,10 +117,52 @@ function generateVietnameseEssayWords(targetWords: number): string[] {
   return paragraphs;
 }
 
-describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Vercel-CPU Architecture", () => {
+describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & 25,000đ Paid Report Billing", () => {
   const createdSettingKeys: string[] = [];
+  const createdUserIds: string[] = [];
+
+  async function createFundedTestUser(balanceVnd: number, role: "CLIENT" | "ADMIN" = "CLIENT") {
+    const hex = crypto.randomBytes(4).toString("hex");
+    const user = await prisma.user.create({
+      data: {
+        email: `plag_test_${hex}@assignmart.local`,
+        passwordHash: "test_hash",
+        role,
+        publicCode: `${role === "ADMIN" ? "M" : "K"}-T${hex.slice(0, 5).toUpperCase()}`,
+        username: `plag_${hex}`,
+        wallet: {
+          create: {
+            availableBalance: BigInt(balanceVnd),
+          },
+        },
+      },
+      include: { wallet: true },
+    });
+    createdUserIds.push(user.id);
+    createdSettingKeys.push(`PLAGIARISM_QUOTA:${user.id}`);
+    return user;
+  }
 
   afterAll(async () => {
+    if (createdUserIds.length > 0) {
+      await prisma.ledgerEntry.deleteMany({
+        where: {
+          OR: [
+            { wallet: { userId: { in: createdUserIds } } },
+            { idempotencyKey: { startsWith: "plag_" } },
+          ],
+        },
+      });
+      await prisma.userActivityLog.deleteMany({
+        where: { userId: { in: createdUserIds } },
+      });
+      await prisma.wallet.deleteMany({
+        where: { userId: { in: createdUserIds } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: createdUserIds } },
+      });
+    }
     if (createdSettingKeys.length > 0) {
       await prisma.systemSetting.deleteMany({
         where: { key: { in: createdSettingKeys } },
@@ -280,12 +323,12 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
     }
   });
 
-  it("blocks AI check & AI PDF for logged-in Vietnamese file uploads while allowing Similarity PDF, and allows both PDFs for English files", async () => {
-    const vnUserId = `test_vn_file_user_${crypto.randomBytes(4).toString("hex")}`;
-    const enUserId = `test_en_file_user_${crypto.randomBytes(4).toString("hex")}`;
+  it("charges 25,000đ per full file report, blocks AI check & AI PDF for Vietnamese files while allowing Similarity PDF, and unlocks both PDFs for English files", async () => {
+    const vnUser = await createFundedTestUser(50_000, "CLIENT");
+    const enUser = await createFundedTestUser(25_000, "CLIENT");
     const outsiderId = `test_plag_outsider_${crypto.randomBytes(4).toString("hex")}`;
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${vnUserId}`);
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${enUserId}`);
+    const vnUserId = vnUser.id;
+    const enUserId = enUser.id;
 
     const vnDocx = await buildValidDocxBuffer(generateVietnameseEssayWords(560));
     const enDocx = await buildValidDocxBuffer(generateAcademicEssayWords(580));
@@ -416,15 +459,33 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
       });
       expect(enAiPdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
 
-      // Quota exhausted check on 2nd upload
-      const quotaState = await getUserPlagiarismQuota(enUserId, "CLIENT");
-      expect(quotaState.remainingFreeFullChecks).toBe(0);
+      // Verify atomic 25,000đ deduction & insufficient balance rejection on 2nd upload
+      const vnQuota = await getUserPlagiarismQuota(vnUserId, "CLIENT");
+      expect(vnQuota.fullCheckPriceVnd).toBe(25_000);
+      expect(vnQuota.availableBalance).toBe(25_000);
+      expect(vnQuota.canAffordFullCheck).toBe(true);
+
+      const enQuota = await getUserPlagiarismQuota(enUserId, "CLIENT");
+      expect(enQuota.availableBalance).toBe(0);
+      expect(enQuota.canAffordFullCheck).toBe(false);
+
+      await expect(
+        runPlagiarismAndAiCheck({
+          buffer: enDocx,
+          originalFilename: "Business_Essay_EN_Second.docx",
+          inputSource: "file",
+          user: { id: enUserId, role: "CLIENT", username: "sv_en", publicCode: "K-9911" },
+        })
+      ).rejects.toMatchObject({
+        statusCode: 402,
+        code: "INSUFFICIENT_BALANCE",
+      });
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
-  it("skips 127.0.0.1 loopback probes on Vercel and enforces lightweight consumePlagiarismQuotaForBrowserScan", async () => {
+  it("skips 127.0.0.1 loopback probes on Vercel and enforces atomic 25,000đ billing + idempotency in consumePlagiarismQuotaForBrowserScan", async () => {
     const prevVercel = process.env.VERCEL;
     const prevUrl = process.env.TURNITIN_SERVICE_URL;
     const originalFetch = globalThis.fetch;
@@ -448,32 +509,59 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
       else process.env.TURNITIN_SERVICE_URL = prevUrl;
     }
 
-    const browserQuotaUserId = `test_browser_quota_${crypto.randomBytes(4).toString("hex")}`;
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${browserQuotaUserId}`);
+    expect(FULL_REPORT_CHECK_PRICE_VND).toBe(25_000);
 
-    // 1st browser full scan consumes the 1 free credit and flags Vietnamese file AI block
+    const browserUser = await createFundedTestUser(30_000, "CLIENT");
+    const adminUser = await createFundedTestUser(0, "ADMIN");
+    const idemKey = `chk_test_${crypto.randomBytes(4).toString("hex")}`;
+
+    // 1st browser full scan atomically deducts 25,000đ (30,000 -> 5,000) and flags Vietnamese file AI block
     const firstClaim = await consumePlagiarismQuotaForBrowserScan({
-      user: { id: browserQuotaUserId, role: "CLIENT" },
+      user: { id: browserUser.id, role: "CLIENT" },
       originalFilename: "Tieu_Luan_VN.docx",
       totalWords: 850,
       isVietnameseFile: true,
+      idempotencyKey: idemKey,
     });
-    expect(firstClaim.remainingFreeFullChecks).toBe(0);
+    expect(firstClaim.chargedVnd).toBe(25_000);
+    expect(firstClaim.availableBalanceAfter).toBe(5_000);
     expect(firstClaim.aiBlockedForVietnameseFile).toBe(true);
     expect(firstClaim.submissionId).toContain("trn:oid:::");
 
-    // 2nd browser full scan is rejected with 403 QUOTA_EXHAUSTED
+    // Duplicate retry with same idempotencyKey MUST NOT double-charge
+    const dupClaim = await consumePlagiarismQuotaForBrowserScan({
+      user: { id: browserUser.id, role: "CLIENT" },
+      originalFilename: "Tieu_Luan_VN.docx",
+      totalWords: 850,
+      isVietnameseFile: true,
+      idempotencyKey: idemKey,
+    });
+    expect(dupClaim.chargedVnd).toBe(0);
+    expect(dupClaim.availableBalanceAfter).toBe(5_000);
+
+    // 2nd distinct browser full scan with only 5,000đ left is rejected with 402 INSUFFICIENT_BALANCE
     await expect(
       consumePlagiarismQuotaForBrowserScan({
-        user: { id: browserQuotaUserId, role: "CLIENT" },
+        user: { id: browserUser.id, role: "CLIENT" },
         originalFilename: "Tieu_Luan_Lan2.docx",
         totalWords: 600,
         isVietnameseFile: false,
+        idempotencyKey: `chk_second_${crypto.randomBytes(4).toString("hex")}`,
       })
     ).rejects.toMatchObject({
-      statusCode: 403,
-      code: "QUOTA_EXHAUSTED",
+      statusCode: 402,
+      code: "INSUFFICIENT_BALANCE",
     });
+
+    // Admin runs free without needing balance
+    const adminClaim = await consumePlagiarismQuotaForBrowserScan({
+      user: { id: adminUser.id, role: "ADMIN" },
+      originalFilename: "Admin_Test.docx",
+      totalWords: 500,
+      isVietnameseFile: false,
+    });
+    expect(adminClaim.chargedVnd).toBe(0);
+    expect(adminClaim.remainingFreeFullChecks).toBe(999);
   });
 
   it("executes a real live E2E English check & PDF download against the local Python microservice when online", async () => {
@@ -482,8 +570,8 @@ describe("Turnitin-Simulator Vietnamese File AI Guard, Guest VI Paste & Zero-Ver
       return;
     }
 
-    const liveUserId = `test_live_py_${crypto.randomBytes(4).toString("hex")}`;
-    createdSettingKeys.push(`PLAGIARISM_QUOTA:${liveUserId}`);
+    const liveUser = await createFundedTestUser(25_000, "CLIENT");
+    const liveUserId = liveUser.id;
 
     const textBuf = Buffer.from(generateAcademicEssayWords(560).join("\n\n"), "utf8");
 

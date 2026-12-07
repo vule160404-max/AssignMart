@@ -33,6 +33,10 @@ export default async function PortalCheckTurnitinPage() {
     freeChecksLimit: quota.freeChecksLimit,
     freeChecksUsed: quota.freeChecksUsed,
     remainingFreeFullChecks: quota.remainingFreeFullChecks,
+    paidChecksCount: quota.paidChecksCount,
+    fullCheckPriceVnd: quota.fullCheckPriceVnd,
+    availableBalance: quota.availableBalance,
+    canAffordFullCheck: quota.canAffordFullCheck,
     isUnlimitedAdmin: quota.isUnlimitedAdmin,
     user: {
       publicCode: user.publicCode,

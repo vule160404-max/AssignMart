@@ -12,9 +12,9 @@ import {
 import {
   Award,
   ChevronDown,
+  FileCheck2,
   LogOut,
   Settings,
-  Sparkles,
   UserCheck,
   Wallet,
 } from "lucide-react";
@@ -618,7 +618,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             : undefined
                         }
                       >
-                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
                         <span>Check Turnitin</span>
                       </Link>
                       <Link
@@ -700,7 +700,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                             aria-current={isActive ? "page" : undefined}
                           >
                             {item.href === LIVE_ROUTES.turnitinPortal && (
-                              <Sparkles
+                              <FileCheck2
                                 className={`h-3.5 w-3.5 shrink-0 ${
                                   isActive
                                     ? "text-[#1D4ED8]"
@@ -978,7 +978,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                         }
                         onMouseEnter={closeMegaImmediate}
                       >
-                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
                         <span>Check Turnitin</span>
                       </Link>
                     </div>
@@ -1029,7 +1029,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                           : "border-[#2447E5]/30 bg-[#EEF3FF] text-[#1D4ED8] hover:bg-[#E2ECFE]"
                       }`}
                     >
-                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <FileCheck2 className="h-3 w-3 shrink-0" />
                       <span>Turnitin</span>
                     </Link>
                   );
@@ -1213,7 +1213,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                       >
                         <span className="inline-flex items-center gap-1.5">
                           {item.href === LIVE_ROUTES.turnitinPortal && (
-                            <Sparkles className="h-4 w-4 text-[#2447E5]" />
+                            <FileCheck2 className="h-4 w-4 text-[#2447E5]" />
                           )}
                           {isVerifiedContributor &&
                             item.href === "/mentor/kyc" && (
@@ -1276,7 +1276,7 @@ export function MegaNavbar({ initialUser, user }: MegaNavbarProps = {}) {
                     onClick={closeAllMenus}
                   >
                     <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2447E5] text-white">
-                      <Sparkles className="h-4 w-4" />
+                      <FileCheck2 className="h-4 w-4" />
                     </span>
                     <span className="am-mob-link__text">
                       <strong className="text-[#1D4ED8]">
