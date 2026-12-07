@@ -43,7 +43,7 @@ async function getEmailProviderConfig(): Promise<EmailProviderConfig> {
       savedWebhookUrl || (process.env.EMAIL_WEBHOOK_URL ?? "").trim(),
     appBaseUrl: (
       process.env.APP_BASE_URL ||
-      (process.env.VERCEL || process.env.RENDER
+      (process.env.VERCEL || process.env.RENDER || process.env.NETLIFY
         ? "https://assignmart.forum"
         : "http://localhost:3000")
     )

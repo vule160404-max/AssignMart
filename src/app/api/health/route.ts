@@ -5,11 +5,13 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const runtimeHost =
-    process.env.RENDER === "true"
-      ? "render"
-      : process.env.VERCEL === "1" || process.env.VERCEL === "true"
-        ? "vercel"
-        : "node";
+    process.env.NETLIFY === "true"
+      ? "netlify"
+      : process.env.RENDER === "true"
+        ? "render"
+        : process.env.VERCEL === "1" || process.env.VERCEL === "true"
+          ? "vercel"
+          : "node";
 
   return NextResponse.json(
     {

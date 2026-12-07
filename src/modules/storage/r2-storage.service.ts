@@ -35,7 +35,8 @@ export interface R2ResolvedConfig {
 export function getLocalStorageRoot(): string {
   return process.env.VERCEL === "1" ||
     process.env.VERCEL === "true" ||
-    process.env.RENDER === "true"
+    process.env.RENDER === "true" ||
+    process.env.NETLIFY === "true"
     ? path.join(os.tmpdir(), "assignmart-storage")
     : path.resolve(process.cwd(), "storage");
 }

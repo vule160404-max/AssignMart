@@ -215,11 +215,12 @@ function getCandidateServiceUrls(): string[] {
   if (configured) {
     return [configured.replace(/\/+$/, "")];
   }
-  // Never probe localhost loopback ports on Vercel/Render cloud runtimes
+  // Never probe localhost loopback ports on Vercel/Render/Netlify cloud runtimes
   if (
     process.env.VERCEL === "1" ||
     process.env.VERCEL === "true" ||
-    process.env.RENDER === "true"
+    process.env.RENDER === "true" ||
+    process.env.NETLIFY === "true"
   ) {
     return [];
   }
