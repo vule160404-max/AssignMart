@@ -26,7 +26,7 @@ export const MAX_PLAGIARISM_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
 export const FULL_REPORT_CHECK_PRICE_VND = 25_000;
 export const FREE_FULL_CHECKS_PER_USER = 0;
 export const ALLOWED_CHECK_EXTENSIONS = new Set([".docx", ".pdf", ".txt", ".md"]);
-export const OPEN_SOURCE_PROVIDERS_COUNT = 11;
+export const OPEN_SOURCE_PROVIDERS_COUNT = 16;
 
 const CHECK_TIMEOUT_MS = 45_000;
 const PDF_PROXY_TIMEOUT_MS = 15_000;

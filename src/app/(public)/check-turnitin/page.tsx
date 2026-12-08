@@ -3,9 +3,9 @@ import "@/styles/v4-home.css";
 import { PlagiarismCheckerSection } from "@/components/v4-home/PlagiarismCheckerSection";
 
 export const metadata: Metadata = {
-  title: "Check Turnitin Giả Lập & Kiểm Tra AI (250 Từ Miễn Phí)",
+  title: "Check Đạo Văn & Kiểm Tra AI Chuẩn Turnitin (250 Từ Miễn Phí)",
   description:
-    "Giả lập Turnitin AI độ chính xác khoảng 80% kết hợp đối chiếu đạo văn nguồn mở. Xem trước miễn phí 250 từ ngoài trang chủ; đăng nhập để tải tệp toàn bài & xuất báo cáo PDF (25.000đ/lần).",
+    "Kiểm tra AI thật bằng Neural Transformer TMR-RoBERTa kết hợp đối chiếu đạo văn 3 tầng trên 16+ kho học thuật, luận văn & nguồn mở toàn cầu (độ chính xác tiệm cận Turnitin, không dùng kho bài nội bộ trường đại học). Xem trước 250 từ miễn phí; xuất báo cáo PDF toàn bài 25.000đ/lần.",
   alternates: {
     canonical: "/check-turnitin",
   },

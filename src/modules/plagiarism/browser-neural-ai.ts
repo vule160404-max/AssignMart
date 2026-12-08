@@ -1,0 +1,284 @@
+/**
+ * Browser-side real Neural Transformer AI Detector (ONNX Runtime WebAssembly).
+ *
+ * Loads `@huggingface/transformers@3.5.1` dynamically at runtime from jsDelivr CDN
+ * (so Next.js / Netlify Functions NEVER bundle native `onnxruntime-node` binaries),
+ * and runs the pretrained MIT-licensed 125M-parameter RoBERTa classifier:
+ *   `onnx-community/tmr-ai-text-detector-ONNX` (base: Oxidane/tmr-ai-text-detector,
+ *   RAID Benchmark 99.28%–99.85% AUROC, id2label: { "0": "human", "1": "ai" }).
+ *
+ * Weights (~125 MB INT8 `q8`) are cached persistently in the browser CacheStorage API
+ * after first load. If offline, blocked by network policy, or timed out, returns `null`
+ * gracefully so the deterministic v3 linguistic engine completes without error.
+ */
+
+export const NEURAL_AI_MODEL_ID = "onnx-community/tmr-ai-text-detector-ONNX";
+export const TRANSFORMERS_CDN_URL =
+  "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1/dist/transformers.min.js";
+
+export type NeuralAiProgressCallback = (message: string) => void;
+
+export interface NeuralWindowScorerResult {
+  /** Probability in [0, 1] that each input text window is AI-generated, or null if skipped/failed */
+  probs: Array<number | null>;
+  modelId: string;
+  usedNeural: boolean;
+}
+
+export type NeuralWindowScorer = (
+  texts: string[],
+  onProgress?: NeuralAiProgressCallback
+) => Promise<NeuralWindowScorerResult>;
+
+export interface ClassificationOutputItem {
+  label?: string;
+  score?: number;
+}
+
+export type TextClassificationPipelineLike = (
+  input: string | string[],
+  options?: Record<string, unknown>
+) => Promise<ClassificationOutputItem | ClassificationOutputItem[] | ClassificationOutputItem[][]>;
+
+let cachedPipelinePromise: Promise<TextClassificationPipelineLike | null> | null = null;
+let cachedPipelineReady = false;
+let lastLoadFailureAt = 0;
+const RETRY_COOLDOWN_MS = 60_000;
+
+/**
+ * Extract P(ai) from a Hugging Face text-classification output item or top_k list.
+ * Supports TMR-RoBERTa (`"ai"` / `"human"`), RoBERTa-OpenAI (`"Fake"` / `"Real"`),
+ * and generic `LABEL_1` / `LABEL_0` conventions.
+ */
+export function extractAiProbFromClassifierOutput(
+  output: ClassificationOutputItem | ClassificationOutputItem[] | null | undefined
+): number | null {
+  if (!output) return null;
+  const items: ClassificationOutputItem[] = Array.isArray(output) ? output : [output];
+  if (items.length === 0) return null;
+
+  let aiScore: number | null = null;
+  let humanScore: number | null = null;
+
+  for (const item of items) {
+    const lbl = String(item?.label ?? "").trim().toLowerCase();
+    const score = typeof item?.score === "number" && Number.isFinite(item.score) ? item.score : null;
+    if (score === null) continue;
+
+    if (
+      lbl === "ai" ||
+      lbl === "fake" ||
+      lbl === "generated" ||
+      lbl === "machine" ||
+      lbl === "chatgpt" ||
+      lbl === "llm" ||
+      lbl === "label_1" ||
+      lbl === "1"
+    ) {
+      aiScore = score;
+    } else if (
+      lbl === "human" ||
+      lbl === "real" ||
+      lbl === "original" ||
+      lbl === "label_0" ||
+      lbl === "0"
+    ) {
+      humanScore = score;
+    }
+  }
+
+  if (aiScore !== null && humanScore !== null) {
+    const sum = aiScore + humanScore;
+    return sum > 0 ? Math.max(0, Math.min(1, aiScore / sum)) : Math.max(0, Math.min(1, aiScore));
+  }
+  if (aiScore !== null) return Math.max(0, Math.min(1, aiScore));
+  if (humanScore !== null) return Math.max(0, Math.min(1, 1 - humanScore));
+  return null;
+}
+
+/**
+ * Truncate a passage safely to <= 340 words (~460 RoBERTa BPE tokens) so it fits
+ * comfortably inside TMR-RoBERTa's 512-token position window without throwing.
+ */
+export function truncateForTransformerWindow(text: string, maxWords = 340): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) return words.join(" ");
+  return words.slice(0, maxWords).join(" ");
+}
+
+/**
+ * Wraps any Transformers.js `text-classification` pipeline (Browser WASM or Node ONNX)
+ * into a safe `NeuralWindowScorer` with per-window truncation and error isolation.
+ */
+export function createNeuralScorerFromPipeline(
+  pipe: TextClassificationPipelineLike,
+  modelId = NEURAL_AI_MODEL_ID
+): NeuralWindowScorer {
+  return async (texts: string[], onProgress?: NeuralAiProgressCallback) => {
+    if (texts.length === 0) {
+      return { probs: [], modelId, usedNeural: true };
+    }
+    const probs: Array<number | null> = new Array(texts.length).fill(null);
+    let anyScored = false;
+
+    for (let i = 0; i < texts.length; i += 1) {
+      const snippet = truncateForTransformerWindow(texts[i] ?? "", 340);
+      if (snippet.split(/\s+/).length < 12) {
+        probs[i] = null;
+        continue;
+      }
+      if (onProgress && (i === 0 || i % 3 === 0)) {
+        onProgress(`Đang chấm AI bằng Neural Transformer (${i + 1}/${texts.length} đoạn)...`);
+      }
+      try {
+        const raw = await pipe(snippet, { top_k: 2, truncation: true, max_length: 512 });
+        const item = Array.isArray(raw) && Array.isArray(raw[0])
+          ? (raw[0] as ClassificationOutputItem[])
+          : (raw as ClassificationOutputItem | ClassificationOutputItem[]);
+        const p = extractAiProbFromClassifierOutput(item);
+        probs[i] = p;
+        if (p !== null) anyScored = true;
+      } catch {
+        probs[i] = null;
+      }
+    }
+
+    return { probs, modelId, usedNeural: anyScored };
+  };
+}
+
+function isRealBrowserRuntime(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof document !== "undefined" &&
+    typeof WebAssembly !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator.onLine !== false
+  );
+}
+
+async function loadBrowserNeuralPipeline(
+  onProgress?: NeuralAiProgressCallback
+): Promise<TextClassificationPipelineLike | null> {
+  if (!isRealBrowserRuntime()) return null;
+  if (cachedPipelinePromise) return cachedPipelinePromise;
+  if (Date.now() - lastLoadFailureAt < RETRY_COOLDOWN_MS) return null;
+
+  cachedPipelinePromise = (async () => {
+    try {
+      onProgress?.("Đang khởi tạo mô hình Neural AI (TMR-RoBERTa ONNX)...");
+      // Dynamic runtime ESM import via Function constructor so Next.js/webpack never bundles transformers
+      const dynamicImport = new Function("u", "return import(u)") as (
+        url: string
+      ) => Promise<Record<string, unknown>>;
+      const mod = await dynamicImport(TRANSFORMERS_CDN_URL);
+
+      const env = mod.env as Record<string, unknown> | undefined;
+      if (env) {
+        env.allowLocalModels = false;
+        env.useBrowserCache = true;
+      }
+
+      const pipelineFn = mod.pipeline as
+        | ((
+            task: string,
+            model: string,
+            options?: Record<string, unknown>
+          ) => Promise<TextClassificationPipelineLike>)
+        | undefined;
+
+      if (typeof pipelineFn !== "function") {
+        throw new Error("Transformers.js pipeline loader unavailable");
+      }
+
+      const pipe = await pipelineFn("text-classification", NEURAL_AI_MODEL_ID, {
+        dtype: "q8",
+        progress_callback: (ev: { status?: string; progress?: number }) => {
+          if (!onProgress) return;
+          if (ev?.status === "progress" && typeof ev.progress === "number") {
+            const pct = Math.max(1, Math.min(99, Math.round(ev.progress)));
+            onProgress(`Đang tải mô hình Neural AI vào bộ nhớ trình duyệt (${pct}%)...`);
+          } else if (ev?.status === "ready") {
+            onProgress("Mô hình Neural AI TMR-RoBERTa đã sẵn sàng.");
+          }
+        },
+      });
+
+      cachedPipelineReady = true;
+      return pipe;
+    } catch {
+      lastLoadFailureAt = Date.now();
+      cachedPipelinePromise = null;
+      cachedPipelineReady = false;
+      return null;
+    }
+  })();
+
+  return cachedPipelinePromise;
+}
+
+export function isBrowserNeuralModelReady(): boolean {
+  return cachedPipelineReady;
+}
+
+/**
+ * Browser-safe neural scorer with bounded timeout so UI never hangs on slow networks.
+ * First cold download gets up to 18s (cached permanently afterwards); warm inference gets 8s.
+ */
+export async function scoreWindowsWithBrowserNeuralAi(
+  texts: string[],
+  onProgress?: NeuralAiProgressCallback,
+  timeoutMs?: number
+): Promise<NeuralWindowScorerResult> {
+  if (!isRealBrowserRuntime() || texts.length === 0) {
+    return {
+      probs: new Array(texts.length).fill(null),
+      modelId: NEURAL_AI_MODEL_ID,
+      usedNeural: false,
+    };
+  }
+
+  const budget = timeoutMs ?? (cachedPipelineReady ? 8_000 : 18_000);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), budget);
+  });
+
+  try {
+    const pipe = await Promise.race([loadBrowserNeuralPipeline(onProgress), timeoutPromise]);
+    if (timer) clearTimeout(timer);
+    if (!pipe) {
+      return {
+        probs: new Array(texts.length).fill(null),
+        modelId: NEURAL_AI_MODEL_ID,
+        usedNeural: false,
+      };
+    }
+
+    const scorer = createNeuralScorerFromPipeline(pipe, NEURAL_AI_MODEL_ID);
+    const runBudget = Math.min(20_000, Math.max(6_000, texts.length * 1_600));
+    let inferTimer: ReturnType<typeof setTimeout> | null = null;
+    const inferTimeout = new Promise<NeuralWindowScorerResult>((resolve) => {
+      inferTimer = setTimeout(
+        () =>
+          resolve({
+            probs: new Array(texts.length).fill(null),
+            modelId: NEURAL_AI_MODEL_ID,
+            usedNeural: false,
+          }),
+        runBudget
+      );
+    });
+
+    const result = await Promise.race([scorer(texts, onProgress), inferTimeout]);
+    if (inferTimer) clearTimeout(inferTimer);
+    return result;
+  } catch {
+    if (timer) clearTimeout(timer);
+    return {
+      probs: new Array(texts.length).fill(null),
+      modelId: NEURAL_AI_MODEL_ID,
+      usedNeural: false,
+    };
+  }
+}

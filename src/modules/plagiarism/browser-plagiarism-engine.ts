@@ -1,8 +1,24 @@
 import JSZip from "jszip";
 import {
+  analyzeDocumentAiV3,
+  detectIntegrityFlagsV3,
+} from "./ai-detector-v3";
+import {
+  scoreWindowsWithBrowserNeuralAi,
+  type NeuralAiProgressCallback,
+  type NeuralWindowScorer,
+} from "./browser-neural-ai";
+import {
   isVietnameseDocumentText,
   VIETNAMESE_FILE_AI_BLOCKED_MESSAGE,
 } from "./language-utils";
+import {
+  classifySourceCategoryV3,
+  extractDocumentUrlsAndDois,
+  extractTurnitinGradeQueries,
+  scoreDocumentSimilarityV3,
+  type CandidateDocV3,
+} from "./similarity-matcher-v3";
 import {
   buildTurnitinExactPdfBytes,
   type PdfAiSpan,
@@ -11,142 +27,15 @@ import {
 } from "./turnitin-pdf-builder";
 import type {
   AnnotatedTextSegment,
-  MicroserviceCategory,
-  MicroserviceIntegrityFlag,
-  MicroserviceMatchGroup,
-  MicroserviceTopSource,
   PlagiarismCheckPublicDto,
 } from "./turnitin-sim.service";
 
 const BROWSER_GUEST_WORD_LIMIT = 250;
 const BROWSER_MAX_FILE_BYTES = 15 * 1024 * 1024;
-const CORS_FETCH_TIMEOUT_MS = 3800;
+const CORS_FETCH_TIMEOUT_MS = 4200;
 
-interface CandidateDoc {
-  sourceId: string;
-  category: "Internet" | "Publication";
-  name: string;
-  title: string;
-  url: string;
-  text: string;
-  provider: string;
-}
-
+type CandidateDoc = CandidateDocV3;
 type InternalBlock = RichDocBlock;
-
-const AI_MARKERS_EN = [
-  "furthermore",
-  "moreover",
-  "additionally",
-  "consequently",
-  "nevertheless",
-  "nonetheless",
-  "notably",
-  "importantly",
-  "crucially",
-  "ultimately",
-  "comprehensive",
-  "multifaceted",
-  "paramount",
-  "underscore",
-  "underscores",
-  "delve",
-  "delves",
-  "tapestry",
-  "landscape",
-  "leverage",
-  "leveraging",
-  "foster",
-  "fostering",
-  "facilitate",
-  "facilitating",
-  "holistic",
-  "pivotal",
-  "seamless",
-  "seamlessly",
-  "robust",
-  "synergy",
-  "framework",
-  "in conclusion",
-  "in summary",
-  "it is important to note",
-  "it is essential",
-  "plays a crucial role",
-  "plays a pivotal",
-  "on the other hand",
-  "in today's",
-  "rapidly evolving",
-  "serves as a",
-  "it is worth noting",
-  "not only",
-  "a wide range of",
-  "key takeaway",
-  "sustainable competitive advantage",
-];
-
-const AI_MARKERS_VI = [
-  "nhìn chung",
-  "bên cạnh đó",
-  "ngoài ra",
-  "tóm lại",
-  "kết luận lại",
-  "đóng vai trò quan trọng",
-  "đóng vai trò",
-  "không thể phủ nhận",
-  "tuy nhiên",
-  "do đó",
-  "hơn nữa",
-  "mặt khác",
-  "trong bối cảnh",
-  "bối cảnh hiện nay",
-  "góp phần",
-  "toàn diện",
-  "nâng cao hiệu quả",
-  "nâng cao chất lượng",
-  "nâng cao nhận thức",
-  "tối ưu hóa",
-  "chìa khóa",
-  "thúc đẩy sự phát triển",
-  "phát triển bền vững",
-  "không chỉ",
-  "mà còn",
-  "một cách hiệu quả",
-  "giải pháp đồng bộ",
-  "mang lại giá trị",
-  "dưới đây là",
-];
-
-const ZERO_WIDTH_GLOBAL_RE = /[\u200B-\u200D\uFEFF\u2060]/g;
-const HOMOGLYPH_MAP: Record<string, string> = {
-  а: "a",
-  е: "e",
-  о: "o",
-  р: "p",
-  с: "c",
-  х: "x",
-  у: "y",
-  і: "i",
-  А: "A",
-  Е: "E",
-  О: "O",
-  Р: "P",
-  С: "C",
-  Х: "X",
-  І: "I",
-  α: "a",
-  ο: "o",
-  ε: "e",
-};
-
-function cleanForAiScoring(raw: string): string {
-  return raw
-    .replace(ZERO_WIDTH_GLOBAL_RE, "")
-    .replace(/[аеорсхуіАЕОРСХІαοε]/g, (ch) => HOMOGLYPH_MAP[ch] ?? ch)
-    .normalize("NFC");
-}
-
-const HUMAN_VOICE_RE =
-  /(?:^|[\s,.;:!?("'])((?:em|mình|tớ|tụi em|chúng em|thật ra|kiểu như|nói thật|thiệt sự|trời ơi|chắc chắn là|hồi trước|hôm bữa|nhớ lại|i think|honestly|personally|kinda|gonna|imo|tbh|actually i|my professor|in my class))(?=$|[\s,.;:!?)"'])/iu;
 
 const REF_EXACT_HEADING_RE =
   /^(?:\d+(?:\.\d+)*\.?\s+)?(references|bibliography|works cited|tài liệu tham khảo|danh mục tài liệu tham khảo)\s*:?$/i;
@@ -483,16 +372,6 @@ function parsePlainTextToRichBlocks(text: string): RichDocBlock[] {
   return blocks;
 }
 
-const CITATION_RE =
-  /(\([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\-\s&]+?,?\s*(?:19|20)\d{2}[a-z]?(?:,\s*p+\.\s*\d+)?\))|(\[\s*\d+(?:\s*[-–,]\s*\d+)*\s*\])|(\bet\s+al\.)/u;
-
-const GROUP_META = [
-  { key: "not_cited_or_quoted", label: "Not Cited or Quoted" },
-  { key: "missing_quotations", label: "Missing Quotations" },
-  { key: "missing_citation", label: "Missing Citation" },
-  { key: "cited_and_quoted", label: "Cited and Quoted" },
-] as const;
-
 function stripHtmlTags(raw: string): string {
   return String(raw || "")
     .replace(/<[^>]+>/g, " ")
@@ -521,22 +400,6 @@ function decodeXmlEntities(raw: string): string {
       const cp = Number.parseInt(dec, 10);
       return Number.isFinite(cp) ? String.fromCodePoint(cp) : " ";
     });
-}
-
-function normWord(w: string): string {
-  return w
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
-function normalizeTokens(text: string): string[] {
-  return text
-    .normalize("NFC")
-    .toLowerCase()
-    .split(/\s+/)
-    .map((w) => w.replace(/[^\p{L}\p{N}]+/gu, ""))
-    .filter(Boolean);
 }
 
 function formatGmt7Now(): string {
@@ -983,10 +846,17 @@ async function browserFetchCrossref(query: string): Promise<CandidateDoc[]> {
     if (text.split(/\s+/).length >= 8) {
       out.push({
         sourceId: `crossref:${doi || title.slice(0, 32)}`,
-        category: "Publication",
+        category: classifySourceCategoryV3({
+          rawCategory: "Publication",
+          provider: "crossref",
+          title,
+          venue,
+          url: link,
+        }),
         name: formatCitation(authors, title || venue, venue, yearStr),
         title: title || venue,
         url: link,
+        doi: doi || undefined,
         text,
         provider: "crossref",
       });
@@ -1022,12 +892,21 @@ async function browserFetchOpenAlex(query: string): Promise<CandidateDoc[]> {
     const link = String(loc.landing_page_url ?? w.doi ?? w.id ?? "");
     const text = `${title}. ${abstract}`.replace(/^\.\s*|\s*\.$/g, "").trim();
     if (text.split(/\s+/).length >= 8) {
+      const doiRaw = String(w.doi ?? "").replace(/^https?:\/\/doi\.org\//i, "").trim();
       out.push({
         sourceId: `openalex:${String(w.id ?? title.slice(0, 32))}`,
-        category: "Publication",
+        category: classifySourceCategoryV3({
+          rawCategory: "Publication",
+          provider: "openalex",
+          title,
+          venue,
+          url: link,
+          resourceType: String(w.type ?? ""),
+        }),
         name: formatCitation(authors, title || "OpenAlex Paper", venue, yearStr),
         title: title || "OpenAlex Paper",
         url: link,
+        doi: doiRaw || undefined,
         text,
         provider: "openalex",
       });
@@ -1078,7 +957,7 @@ async function browserFetchDoaj(query: string): Promise<CandidateDoc[]> {
 async function browserFetchHal(query: string): Promise<CandidateDoc[]> {
   const encoded = encodeURIComponent(query.slice(0, 130));
   const data = (await fetchJsonSimpleCors(
-    `https://api.archives-ouvertes.fr/search/?q=${encoded}&wt=json&rows=2&fl=docid,title_s,abstract_s,authFullName_s,uri_s,producedDateY_i,journalTitle_s`
+    `https://api.archives-ouvertes.fr/search/?q=${encoded}&wt=json&rows=3&fl=docid,docType_s,title_s,abstract_s,authFullName_s,uri_s,doiId_s,producedDateY_i,journalTitle_s`
   )) as { response?: { docs?: Array<Record<string, unknown>> } } | null;
   if (!data?.response?.docs) return [];
   const out: CandidateDoc[] = [];
@@ -1095,14 +974,27 @@ async function browserFetchHal(query: string): Promise<CandidateDoc[]> {
     const yearStr = d.producedDateY_i ? String(d.producedDateY_i) : "";
     const rawUri = d.uri_s;
     const link = Array.isArray(rawUri) ? String(rawUri[0] ?? "") : String(rawUri ?? "");
+    const doi = String(d.doiId_s ?? "").trim();
+    const docType = String(d.docType_s ?? "").toUpperCase();
     const text = `${title}. ${abstract}`.replace(/^\.\s*|\s*\.$/g, "").trim();
     if (text.split(/\s+/).length >= 8) {
       out.push({
         sourceId: `hal:${String(d.docid ?? title.slice(0, 32))}`,
-        category: "Publication",
+        category:
+          docType === "THESE" || docType === "MEM" || docType === "HDR"
+            ? "Submitted works"
+            : classifySourceCategoryV3({
+                rawCategory: "Publication",
+                provider: "hal",
+                title,
+                venue,
+                url: link,
+                resourceType: docType,
+              }),
         name: formatCitation(authors, title || "HAL Manuscript", venue, yearStr),
         title: title || "HAL Manuscript",
         url: link,
+        doi: doi || undefined,
         text,
         provider: "hal",
       });
@@ -1115,11 +1007,11 @@ async function browserFetchWikimedia(
   query: string,
   domain: string,
   providerKey: string,
-  rows = 2
+  rows = 3
 ): Promise<CandidateDoc[]> {
-  const encoded = encodeURIComponent(query.slice(0, 110));
+  const encoded = encodeURIComponent(query.slice(0, 120));
   const data = (await fetchJsonSimpleCors(
-    `https://${domain}/w/api.php?origin=*&action=query&generator=search&gsrsearch=${encoded}&gsrlimit=${rows}&prop=extracts|info&inprop=url&explaintext=1&exchars=3000&format=json`
+    `https://${domain}/w/api.php?origin=*&action=query&generator=search&gsrsearch=${encoded}&gsrlimit=${rows}&prop=extracts|info&inprop=url&explaintext=1&exchars=25000&format=json`
   )) as {
     query?: { pages?: Record<string, { pageid?: number; title?: string; extract?: string; fullurl?: string }> };
   } | null;
@@ -1147,252 +1039,40 @@ async function browserFetchWikimedia(
   return out;
 }
 
-function findCandidateSpans(
-  blocks: InternalBlock[],
-  refSet: Set<number>,
-  cand: CandidateDoc,
-  minKgram: number
-): Array<{ blockIdx: number; w0: number; w1: number; ratio: number }> {
-  const srcTokens = normalizeTokens(cand.text);
-  if (srcTokens.length < minKgram) return [];
-
-  const srcKgrams = new Set<string>();
-  for (let i = 0; i <= srcTokens.length - minKgram; i += 1) {
-    srcKgrams.add(srcTokens.slice(i, i + minKgram).join("\x01"));
+async function fetchDeepSourcesBatch(params: {
+  queries: string[];
+  citedUrls?: string[];
+  isVietnamese: boolean;
+}): Promise<{ candidates: CandidateDoc[]; providers: string[] }> {
+  if (typeof window === "undefined" || !window.location?.origin?.startsWith("http")) {
+    return { candidates: [], providers: [] };
   }
-  const src3grams = new Set<string>();
-  for (let i = 0; i <= srcTokens.length - 3; i += 1) {
-    src3grams.add(`${srcTokens[i]}\x01${srcTokens[i + 1]}\x01${srcTokens[i + 2]}`);
-  }
-  const srcVocab = new Set(srcTokens);
-
-  const hits: Array<{ blockIdx: number; w0: number; w1: number; ratio: number }> = [];
-  for (const blk of blocks) {
-    if (
-      refSet.has(blk.block_idx) ||
-      blk.kind === "toc" ||
-      blk.kind === "tochead" ||
-      blk.words.length < minKgram
-    ) {
-      continue;
-    }
-    const pNorm = blk.words.map(normWord);
-    const matched = new Array<boolean>(pNorm.length).fill(false);
-
-    for (let i = 0; i <= pNorm.length - minKgram; i += 1) {
-      const slice = pNorm.slice(i, i + minKgram);
-      if (slice.every(Boolean) && srcKgrams.has(slice.join("\x01"))) {
-        for (let k = i; k < i + minKgram; k += 1) matched[k] = true;
-      }
-    }
-
-    if (!matched.some(Boolean) && pNorm.length >= 20) {
-      const win = 12;
-      for (let i = 0; i <= pNorm.length - win; i += 4) {
-        const seg = pNorm.slice(i, i + win).filter((t) => t.length > 2);
-        if (seg.length < 6) continue;
-        const vocabRatio = seg.filter((t) => srcVocab.has(t)).length / seg.length;
-        let disjointTris = 0;
-        let lastJ = -3;
-        for (let j = i; j <= i + win - 3; j += 1) {
-          if (j - lastJ >= 3 && pNorm[j] && pNorm[j + 1] && pNorm[j + 2]) {
-            if (src3grams.has(`${pNorm[j]}\x01${pNorm[j + 1]}\x01${pNorm[j + 2]}`)) {
-              disjointTris += 1;
-              lastJ = j;
-            }
-          }
-        }
-        if (vocabRatio >= 0.62 && disjointTris >= 2) {
-          for (let k = i; k < i + win; k += 1) matched[k] = true;
-        }
-      }
-    }
-
-    let i = 0;
-    while (i < matched.length) {
-      if (!matched[i]) {
-        i += 1;
-        continue;
-      }
-      let j = i;
-      let gap = 0;
-      while (j + 1 < matched.length) {
-        if (matched[j + 1]) {
-          j += 1;
-          gap = 0;
-        } else if (gap < 2 && j + 2 < matched.length && matched[j + 2]) {
-          gap += 1;
-          j += 1;
-        } else {
-          break;
-        }
-      }
-      const len = j - i + 1;
-      if (len >= minKgram) {
-        let exact = 0;
-        for (let k = i; k <= j; k += 1) if (matched[k]) exact += 1;
-        hits.push({ blockIdx: blk.block_idx, w0: i, w1: j + 1, ratio: exact / len });
-      }
-      i = j + 1;
-    }
-  }
-  return hits;
-}
-
-function classifyMatchGroup(words: string[], w0: number, w1: number): string {
-  const lo = Math.max(0, w0 - 10);
-  const hi = Math.min(words.length, w1 + 14);
-  const spanStr = words.slice(Math.max(0, w0 - 2), Math.min(words.length, w1 + 2)).join(" ");
-  const ctxStr = words.slice(lo, hi).join(" ");
-  const hasQuote = /["“”«»]/.test(spanStr);
-  const hasCite = CITATION_RE.test(ctxStr);
-  if (hasQuote && hasCite) return "cited_and_quoted";
-  if (hasQuote && !hasCite) return "missing_citation";
-  if (!hasQuote && hasCite) return "missing_quotations";
-  return "not_cited_or_quoted";
-}
-
-function scoreParagraphAi(rawText: string): number {
-  const text = cleanForAiScoring(rawText);
-  const words = normalizeTokens(text);
-  if (words.length < 15) return 0;
-
-  const sentences = text
-    .trim()
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter((s) => s.split(/\s+/).length >= 3);
-  const sentLens =
-    sentences.length > 0 ? sentences.map((s) => s.split(/\s+/).length) : [words.length];
-
-  const meanLen = sentLens.reduce((a, b) => a + b, 0) / sentLens.length;
-  let cv = 0.35;
-  let burstinessScore = 0.25;
-  if (sentLens.length >= 2) {
-    const variance =
-      sentLens.reduce((acc, x) => acc + (x - meanLen) ** 2, 0) / sentLens.length;
-    cv = Math.sqrt(variance) / Math.max(1, meanLen);
-    burstinessScore = Math.max(0, Math.min(1, 1 - cv / 0.58));
-  } else if (meanLen >= 13 && meanLen <= 32) {
-    burstinessScore = 0.52;
-  }
-
-  const lower = text.toLowerCase();
-  let markerHits = 0;
-  for (const m of AI_MARKERS_EN) if (lower.includes(m)) markerHits += 1;
-  for (const m of AI_MARKERS_VI) if (lower.includes(m)) markerHits += 1;
-  const markerDensity = markerHits / Math.max(1, words.length / 55);
-  const markerScore = Math.min(1, markerDensity / 1.85);
-
-  const uniq = new Set(words);
-  const ttr = uniq.size / words.length;
-  const expectedTtr = words.length < 60 ? 0.72 : 0.58;
-  const ttrScore = Math.max(0, Math.min(1, 1 - Math.abs(ttr - expectedTtr) * 2.3));
-
-  const counts = new Map<string, number>();
-  for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
-  let entropy = 0;
-  for (const c of counts.values()) {
-    const p = c / words.length;
-    entropy -= p * Math.log2(p);
-  }
-  const normEnt = Math.min(1, entropy / Math.max(1, Math.log2(words.length)));
-  const entScore = Math.max(0, Math.min(1, (normEnt - 0.62) / 0.3));
-
-  // Word-length & clause cadence smoothness (detects LLM prose even without transition words)
-  const wordLens = words.map((w) => w.length);
-  const meanWLen = wordLens.reduce((a, b) => a + b, 0) / wordLens.length;
-  const wVar =
-    wordLens.reduce((acc, x) => acc + (x - meanWLen) ** 2, 0) / wordLens.length;
-  const wCv = Math.sqrt(wVar) / Math.max(1, meanWLen);
-  const cadenceScore = Math.max(0, Math.min(1, 1 - (wCv - 0.25) / 0.55));
-
-  const starters = sentences
-    .map((s) => s.split(/\s+/)[0]?.toLowerCase() ?? "")
-    .filter(Boolean);
-  const starterRep =
-    starters.length >= 3 ? 1 - new Set(starters).size / starters.length : 0.22;
-
-  const hasMarkdownAiCue = /\*\*[^*]{2,60}\*\*|^#{1,4}\s/m.test(text) ? 0.09 : 0;
-  const hasBulletListAiCue =
-    (text.match(/(?:^|\n)\s*(?:[-•*]|\d+[.)])\s+/g) ?? []).length >= 3 ? 0.08 : 0;
-
-  let prob =
-    0.29 * burstinessScore +
-    0.24 * markerScore +
-    0.15 * ttrScore +
-    0.14 * entScore +
-    0.11 * cadenceScore +
-    0.07 * starterRep +
-    hasMarkdownAiCue +
-    hasBulletListAiCue;
-
-  // Dampen false positives on genuine human voice (personal pronouns, varied ?/! punctuation, high sentence burstiness)
-  const hasHumanVoice = HUMAN_VOICE_RE.test(lower);
-  const hasExpressivePunct = /[!?]/.test(text);
-  if (hasHumanVoice) {
-    prob -= 0.18;
-  }
-  if (cv >= 0.52) {
-    prob -= 0.14;
-  }
-  if (hasExpressivePunct && (hasHumanVoice || cv >= 0.36)) {
-    prob -= 0.08;
-  }
-
-  return Math.max(0, Math.min(1, prob));
-}
-
-function splitSentenceWordRanges(words: string[]): Array<{ ws: number; we: number }> {
-  const ranges: Array<{ ws: number; we: number }> = [];
-  let start = 0;
-  for (let i = 0; i < words.length; i += 1) {
-    if (/[.!?]["”')\]]?$/.test(words[i]) && i - start + 1 >= 3) {
-      ranges.push({ ws: start, we: i + 1 });
-      start = i + 1;
-    }
-  }
-  if (start < words.length) {
-    if (ranges.length > 0 && words.length - start < 3) {
-      ranges[ranges.length - 1].we = words.length;
-    } else {
-      ranges.push({ ws: start, we: words.length });
-    }
-  }
-  return ranges;
-}
-
-function detectHomoglyphFlags(plainText: string): MicroserviceIntegrityFlag[] {
-  const flags: MicroserviceIntegrityFlag[] = [];
-
-  const zwMatches = plainText.match(ZERO_WIDTH_GLOBAL_RE);
-  if (zwMatches && zwMatches.length > 0) {
-    flags.push({
-      flag_type: "Hidden Characters",
-      severity: "high",
-      count: zwMatches.length,
-      description: `Phát hiện ${zwMatches.length} ký tự ẩn Zero-Width chèn giữa văn bản (dấu hiệu né bộ lọc AI).`,
-      suspect_chars: zwMatches.length,
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7_500);
+  try {
+    const res = await fetch("/api/plagiarism/deep-sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal: controller.signal,
     });
-  }
-
-  let suspectWords = 0;
-  for (const token of plainText.split(/\s+/)) {
-    if (/[A-Za-zÀ-ỹ]/.test(token) && /[\u0400-\u04FF\u0370-\u03FF]/.test(token)) {
-      suspectWords += 1;
+    if (!res.ok) return { candidates: [], providers: [] };
+    const data = (await res.json()) as {
+      candidates?: CandidateDoc[];
+      queriedProviders?: string[];
+    } | null;
+    if (!data || !Array.isArray(data.candidates)) {
+      return { candidates: [], providers: [] };
     }
+    return {
+      candidates: data.candidates,
+      providers: Array.isArray(data.queriedProviders) ? data.queriedProviders : [],
+    };
+  } catch {
+    return { candidates: [], providers: [] };
+  } finally {
+    clearTimeout(timer);
   }
-  if (suspectWords > 0) {
-    flags.push({
-      flag_type: "Replaced Characters",
-      severity: "high",
-      count: suspectWords,
-      description: `Phát hiện ${suspectWords} từ có dấu hiệu trộn ký tự Cyrillic/Hy Lạp thay thế chữ Latin.`,
-      suspect_chars: suspectWords,
-    });
-  }
-
-  return flags;
 }
 
 export async function runBrowserOpenSourceAndAiScan(params: {
@@ -1406,6 +1086,10 @@ export async function runBrowserOpenSourceAndAiScan(params: {
   remainingFreeFullChecks?: number;
   richBlocks?: RichDocBlock[];
   fileSizeBytes?: number;
+  onProgress?: NeuralAiProgressCallback;
+  neuralScorerOverride?: NeuralWindowScorer | null;
+  extraCandidates?: CandidateDocV3[];
+  disableRemoteLookup?: boolean;
 }): Promise<PlagiarismCheckPublicDto> {
   const fullText = params.text.normalize("NFC").trim();
   const split = splitAtWordLimitClient(fullText, BROWSER_GUEST_WORD_LIMIT);
@@ -1438,34 +1122,16 @@ export async function runBrowserOpenSourceAndAiScan(params: {
 
   const refSet = findReferenceBlockIndices(blocks);
 
-  const bodyBlocks = blocks.filter(
-    (b) =>
-      !refSet.has(b.block_idx) &&
-      b.kind !== "toc" &&
-      b.kind !== "tochead" &&
-      b.words.length > 0
-  );
-  const analyzedBlockWords =
-    bodyBlocks.reduce((acc, b) => acc + b.words.length, 0) ||
-    blocks.reduce((acc, b) => acc + b.words.length, 0);
-
-  // Extract up to 3 balanced search queries
-  const longParas = bodyBlocks.filter((b) => b.words.length >= 10);
-  const sourceParas = longParas.length > 0 ? longParas : bodyBlocks;
-  const maxQueries = Math.min(3, sourceParas.length);
-  const queries: string[] = [];
-  if (maxQueries > 0) {
-    const step = Math.max(1, Math.floor(sourceParas.length / maxQueries));
-    for (let i = 0; i < sourceParas.length && queries.length < maxQueries; i += step) {
-      const q = sourceParas[i].words
-        .slice(0, 12)
-        .map((w) => w.replace(/[^\p{L}\p{N}\-]+/gu, ""))
-        .filter((w) => w.length > 1)
-        .join(" ")
-        .trim();
-      if (q.split(/\s+/).length >= 4) queries.push(q);
-    }
-  }
+  // 1. Stratified TF-IDF + Exact-Quote Query Planner covering 100% of document
+  params.onProgress?.("Đang trích xuất cụm truy vấn trọng tâm & trích dẫn toàn bài...");
+  const maxQueries = params.fullMode ? 18 : 6;
+  const plannedQueries = extractTurnitinGradeQueries({
+    blocks,
+    refSet,
+    maxTotalQueries: maxQueries,
+  });
+  const queries = plannedQueries.map((q) => q.text);
+  const citedUrls = extractDocumentUrlsAndDois(fullText, 6);
 
   const providers: Array<{ key: string; fn: (q: string) => Promise<CandidateDoc[]> }> = [
     { key: "crossref", fn: browserFetchCrossref },
@@ -1474,7 +1140,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
     { key: "hal", fn: browserFetchHal },
     {
       key: "wikipedia-en",
-      fn: (q) => browserFetchWikimedia(q, "en.wikipedia.org", "wikipedia-en", 2),
+      fn: (q) => browserFetchWikimedia(q, "en.wikipedia.org", "wikipedia-en", 3),
     },
     {
       key: "wikibooks-en",
@@ -1482,7 +1148,11 @@ export async function runBrowserOpenSourceAndAiScan(params: {
     },
     {
       key: "wikiversity-en",
-      fn: (q) => browserFetchWikimedia(q, "en.wikiversity.org", "wikiversity-en", 1),
+      fn: (q) => browserFetchWikimedia(q, "en.wikiversity.org", "wikiversity-en", 2),
+    },
+    {
+      key: "wikisource-en",
+      fn: (q) => browserFetchWikimedia(q, "en.wikisource.org", "wikisource-en", 2),
     },
   ];
   if (isVnDoc) {
@@ -1494,371 +1164,145 @@ export async function runBrowserOpenSourceAndAiScan(params: {
       key: "wikibooks-vi",
       fn: (q) => browserFetchWikimedia(q, "vi.wikibooks.org", "wikibooks-vi", 2),
     });
-  }
-
-  const candidateMap = new Map<string, CandidateDoc>();
-  if (queries.length > 0) {
-    const tasks: Array<Promise<CandidateDoc[]>> = [];
-    for (const p of providers) tasks.push(p.fn(queries[0]));
-    for (let qi = 1; qi < queries.length; qi += 1) {
-      tasks.push(browserFetchCrossref(queries[qi]));
-      tasks.push(browserFetchOpenAlex(queries[qi]));
-      tasks.push(
-        browserFetchWikimedia(
-          queries[qi],
-          isVnDoc ? "vi.wikipedia.org" : "en.wikipedia.org",
-          isVnDoc ? "wikipedia-vi" : "wikipedia-en",
-          2
-        )
-      );
-    }
-    const settled = await Promise.allSettled(tasks);
-    for (const item of settled) {
-      if (item.status !== "fulfilled") continue;
-      for (const doc of item.value) {
-        if (!candidateMap.has(doc.sourceId)) candidateMap.set(doc.sourceId, doc);
-      }
-    }
-  }
-
-  const candidates = [...candidateMap.values()];
-  const rawHits: Array<{
-    cand: CandidateDoc;
-    blockIdx: number;
-    w0: number;
-    w1: number;
-    ratio: number;
-  }> = [];
-
-  for (const cand of candidates) {
-    for (const sp of findCandidateSpans(blocks, refSet, cand, 7)) {
-      rawHits.push({ cand, ...sp });
-    }
-  }
-  rawHits.sort((a, b) => b.w1 - b.w0 - (a.w1 - a.w0) || b.ratio - a.ratio);
-
-  const occupied = new Map<number, Set<number>>();
-  const accepted: typeof rawHits = [];
-  for (const hit of rawHits) {
-    let occ = occupied.get(hit.blockIdx);
-    if (!occ) {
-      occ = new Set<number>();
-      occupied.set(hit.blockIdx, occ);
-    }
-    let overlap = 0;
-    for (let k = hit.w0; k < hit.w1; k += 1) if (occ.has(k)) overlap += 1;
-    if (overlap > (hit.w1 - hit.w0) * 0.3) continue;
-    for (let k = hit.w0; k < hit.w1; k += 1) occ.add(k);
-    accepted.push(hit);
-  }
-
-  const sourceWordCounts = new Map<string, number>();
-  const groupBestCand = new Map<string, CandidateDoc>();
-  const groupKey = (c: CandidateDoc) =>
-    c.category === "Internet" ? `net:${c.name.toLowerCase()}` : `pub:${c.sourceId}`;
-
-  for (const hit of accepted) {
-    const gk = groupKey(hit.cand);
-    sourceWordCounts.set(gk, (sourceWordCounts.get(gk) ?? 0) + (hit.w1 - hit.w0));
-    if (!groupBestCand.has(gk)) groupBestCand.set(gk, hit.cand);
-  }
-
-  const rankedKeys = [...sourceWordCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 20)
-    .map(([k]) => k);
-  const srcIndexMap = new Map(rankedKeys.map((k, idx) => [k, idx + 1]));
-
-  const simByBlock = new Map<number, Map<number, number>>();
-  const pdfSimSpans: PdfSimilaritySpan[] = [];
-  const countedWords = new Set<string>();
-  const groupWordCounts = new Map<string, number>();
-  const groupSpanCounts = new Map<string, number>();
-
-  for (const hit of accepted) {
-    const sIdx = srcIndexMap.get(groupKey(hit.cand));
-    if (!sIdx) continue;
-    let m = simByBlock.get(hit.blockIdx);
-    if (!m) {
-      m = new Map<number, number>();
-      simByBlock.set(hit.blockIdx, m);
-    }
-    const gKey = classifyMatchGroup(blocks[hit.blockIdx].words, hit.w0, hit.w1);
-    groupWordCounts.set(gKey, (groupWordCounts.get(gKey) ?? 0) + (hit.w1 - hit.w0));
-    groupSpanCounts.set(gKey, (groupSpanCounts.get(gKey) ?? 0) + 1);
-    for (let w = hit.w0; w < hit.w1; w += 1) {
-      if (!m.has(w)) m.set(w, sIdx);
-      countedWords.add(`${hit.blockIdx}:${w}`);
-    }
-    pdfSimSpans.push({
-      blockIdx: hit.blockIdx,
-      wordStart: hit.w0,
-      wordEnd: hit.w1,
-      sourceIdx: sIdx,
-      groupKey: gKey,
+    providers.push({
+      key: "wikisource-vi",
+      fn: (q) => browserFetchWikimedia(q, "vi.wikisource.org", "wikisource-vi", 2),
     });
   }
 
-  const matchedWords = countedWords.size;
-  const overallSimilarityPct =
-    analyzedBlockWords > 0 && matchedWords > 0
-      ? Math.min(99, Math.max(1, Math.round((matchedWords / analyzedBlockWords) * 100)))
-      : 0;
+  const queriedProviderSet = new Set<string>(providers.map((p) => p.key));
+  const rawCandidates: CandidateDoc[] = [...(params.extraCandidates ?? [])];
 
-  const allSources: MicroserviceTopSource[] = rankedKeys.map((gk, idx) => {
-    const c = groupBestCand.get(gk)!;
-    const mw = sourceWordCounts.get(gk) ?? 0;
-    const pct =
-      analyzedBlockWords > 0 ? Math.max(1, Math.round((mw / analyzedBlockWords) * 100)) : 0;
-    return {
-      id: idx + 1,
-      name: c.name,
-      category: c.category === "Internet" ? "Internet" : "Publication",
-      pct: Math.min(overallSimilarityPct || 100, pct),
-      matched_words: mw,
-      url: c.url,
-    };
-  });
+  // 2. Run REAL Multi-Repository Plagiarism Retrieval & Neural AI Analysis IN PARALLEL!
+  const retrievalPromise = (async () => {
+    if (params.disableRemoteLookup || (queries.length === 0 && citedUrls.length === 0)) {
+      return;
+    }
+    params.onProgress?.("Đang quét trực tiếp 16+ kho học thuật, luận văn & nguồn mở toàn cầu...");
 
-  const internetWords = accepted
-    .filter((h) => h.cand.category === "Internet")
-    .reduce((acc, h) => acc + (h.w1 - h.w0), 0);
-  const pubWords = accepted
-    .filter((h) => h.cand.category === "Publication")
-    .reduce((acc, h) => acc + (h.w1 - h.w0), 0);
+    const corsTasks: Array<Promise<CandidateDoc[]>> = [];
+    if (queries.length > 0) {
+      // Primary query across every CORS provider
+      for (const p of providers) corsTasks.push(p.fn(queries[0]));
 
-  const categories: MicroserviceCategory[] = [
-    {
-      label: "Internet sources",
-      pct:
-        internetWords > 0 && analyzedBlockWords > 0
-          ? Math.min(
-              overallSimilarityPct,
-              Math.max(1, Math.round((internetWords / analyzedBlockWords) * 100))
+      // Stratified queries across Crossref, OpenAlex, DOAJ, HAL & full-text Wikimedia
+      for (let qi = 1; qi < queries.length; qi += 1) {
+        const q = queries[qi];
+        if (qi <= 8) {
+          corsTasks.push(browserFetchCrossref(q));
+          corsTasks.push(browserFetchOpenAlex(q));
+          corsTasks.push(
+            browserFetchWikimedia(
+              q,
+              isVnDoc ? "vi.wikipedia.org" : "en.wikipedia.org",
+              isVnDoc ? "wikipedia-vi" : "wikipedia-en",
+              2
             )
-          : 0,
-    },
-    {
-      label: "Publications",
-      pct:
-        pubWords > 0 && analyzedBlockWords > 0
-          ? Math.min(
-              overallSimilarityPct,
-              Math.max(1, Math.round((pubWords / analyzedBlockWords) * 100))
+          );
+        } else {
+          // Even deeper coverage on long essays (queries 9..17)
+          corsTasks.push(browserFetchOpenAlex(q));
+          corsTasks.push(
+            browserFetchWikimedia(
+              q,
+              isVnDoc ? "vi.wikipedia.org" : "en.wikipedia.org",
+              isVnDoc ? "wikipedia-vi" : "wikipedia-en",
+              2
             )
-          : 0,
-    },
-    { label: "Submitted works", pct: 0 },
-  ];
-
-  const matchGroups: MicroserviceMatchGroup[] = GROUP_META.map((gm) => {
-    const gw = groupWordCounts.get(gm.key) ?? 0;
-    return {
-      code: gm.key,
-      label: gm.label,
-      count: groupSpanCounts.get(gm.key) ?? 0,
-      matched_words: gw,
-      pct:
-        gw > 0 && analyzedBlockWords > 0
-          ? Math.min(
-              overallSimilarityPct,
-              Math.max(1, Math.round((gw / analyzedBlockWords) * 100))
-            )
-          : 0,
-    };
-  });
-
-  // AI stylometric analysis (SKIPPED completely when Vietnamese file after login)
-  // NEVER scores TOC entries, TOC headings, or standalone section headings (prevents false TOC highlights!)
-  const aiByBlock = new Map<number, Map<number, "ai_only" | "ai_revised">>();
-  const pdfAiSpans: PdfAiSpan[] = [];
-  let aiQualifyingWords = 0;
-  let aiOnlyWords = 0;
-  let aiRevWords = 0;
-  let flaggedSpans = 0;
-
-  if (!aiBlockedForVietnameseFile) {
-    // Evaluate ONLY body prose paragraphs (kind === "p") and narrative table cells (kind === "tbl")
-    const evalGroups: InternalBlock[][] = [];
-    let pendingShort: InternalBlock[] = [];
-    let pendingWords = 0;
-
-    const flushPending = () => {
-      if (pendingShort.length === 0) return;
-      if (pendingWords >= 15) {
-        evalGroups.push(pendingShort);
-      }
-      pendingShort = [];
-      pendingWords = 0;
-    };
-
-    for (const blk of bodyBlocks) {
-      if (blk.kind === "h" || blk.kind === "toc" || blk.kind === "tochead") {
-        flushPending();
-        continue;
-      }
-      if (blk.kind === "tbl") {
-        flushPending();
-        // Evaluate narrative table cells (>=12 words with sentence punctuation) matching ai_detector.py
-        const ranges = blk.tableCellWordRanges || [];
-        for (const row of ranges) {
-          for (const [cWs, cWe] of row) {
-            if (cWe - cWs < 12) continue;
-            const cellWords = blk.words.slice(cWs, cWe);
-            if (!cellWords.some((w) => /[.!?]["”')\]]?$/.test(w))) continue;
-            aiQualifyingWords += cellWords.length;
-            const cProb = scoreParagraphAi(cellWords.join(" "));
-            if (cProb >= 0.45) {
-              const lbl: "ai_only" | "ai_revised" = cProb >= 0.6 ? "ai_only" : "ai_revised";
-              let map = aiByBlock.get(blk.block_idx);
-              if (!map) {
-                map = new Map<number, "ai_only" | "ai_revised">();
-                aiByBlock.set(blk.block_idx, map);
-              }
-              for (let k = cWs; k < cWe; k += 1) map.set(k, lbl);
-              flaggedSpans += 1;
-              if (lbl === "ai_only") aiOnlyWords += cellWords.length;
-              else aiRevWords += cellWords.length;
-              pdfAiSpans.push({
-                blockIdx: blk.block_idx,
-                wordStart: cWs,
-                wordEnd: cWe,
-                label: lbl,
-              });
-            }
-          }
+          );
         }
-        continue;
-      }
-      if (blk.words.length >= 18) {
-        flushPending();
-        evalGroups.push([blk]);
-      } else {
-        pendingShort.push(blk);
-        pendingWords += blk.words.length;
-        if (pendingWords >= 28) {
-          flushPending();
+        if (qi <= 4) {
+          corsTasks.push(browserFetchDoaj(q));
+          corsTasks.push(browserFetchHal(q));
         }
       }
     }
-    flushPending();
 
-    for (const grp of evalGroups) {
-      const grpWordCount = grp.reduce((acc, b) => acc + b.words.length, 0);
-      if (grpWordCount < 15) continue;
-      aiQualifyingWords += grpWordCount;
-
-      if (grp.length === 1) {
-        const blk = grp[0];
-        const paraProb = scoreParagraphAi(blk.text);
-        const sentRanges = splitSentenceWordRanges(blk.words);
-        let map = aiByBlock.get(blk.block_idx);
-        if (!map) {
-          map = new Map<number, "ai_only" | "ai_revised">();
-          aiByBlock.set(blk.block_idx, map);
-        }
-
-        if (sentRanges.length >= 4) {
-          const covered = new Set<number>();
-          const rawWinSpans: Array<{ ws: number; we: number; lbl: "ai_only" | "ai_revised" }> = [];
-          for (let si = 0; si <= sentRanges.length - 2; si += 1) {
-            const ws = sentRanges[si].ws;
-            const we = sentRanges[si + 1].we;
-            const wProb = scoreParagraphAi(blk.words.slice(ws, we).join(" "));
-            const eff = 0.7 * wProb + 0.3 * paraProb;
-            if (eff >= 0.45) {
-              const lbl: "ai_only" | "ai_revised" = eff >= 0.6 ? "ai_only" : "ai_revised";
-              if (
-                rawWinSpans.length > 0 &&
-                rawWinSpans[rawWinSpans.length - 1].lbl === lbl &&
-                ws <= rawWinSpans[rawWinSpans.length - 1].we
-              ) {
-                rawWinSpans[rawWinSpans.length - 1].we = Math.max(
-                  rawWinSpans[rawWinSpans.length - 1].we,
-                  we
-                );
-              } else {
-                rawWinSpans.push({ ws, we, lbl });
-              }
-            }
-          }
-          for (const sp of rawWinSpans) {
-            let firstUncovered = -1;
-            let lastUncovered = -1;
-            let newlyAdded = 0;
-            for (let k = sp.ws; k < sp.we; k += 1) {
-              if (!covered.has(k)) {
-                if (firstUncovered === -1) firstUncovered = k;
-                lastUncovered = k;
-                covered.add(k);
-                map.set(k, sp.lbl);
-                newlyAdded += 1;
-              }
-            }
-            if (newlyAdded > 0 && firstUncovered !== -1) {
-              flaggedSpans += 1;
-              if (sp.lbl === "ai_only") aiOnlyWords += newlyAdded;
-              else aiRevWords += newlyAdded;
-              pdfAiSpans.push({
-                blockIdx: blk.block_idx,
-                wordStart: firstUncovered,
-                wordEnd: lastUncovered + 1,
-                label: sp.lbl,
-              });
-            }
-          }
-        } else if (paraProb >= 0.45) {
-          const lbl: "ai_only" | "ai_revised" = paraProb >= 0.6 ? "ai_only" : "ai_revised";
-          for (let k = 0; k < blk.words.length; k += 1) map.set(k, lbl);
-          flaggedSpans += 1;
-          if (lbl === "ai_only") aiOnlyWords += blk.words.length;
-          else aiRevWords += blk.words.length;
-          pdfAiSpans.push({
-            blockIdx: blk.block_idx,
-            wordStart: 0,
-            wordEnd: blk.words.length,
-            label: lbl,
-          });
-        }
-      } else {
-        // Multi-block short lines / bullet-list group
-        const combinedText = grp.map((b) => b.text).join("\n");
-        const grpProb = scoreParagraphAi(combinedText);
-        if (grpProb >= 0.45) {
-          const lbl: "ai_only" | "ai_revised" = grpProb >= 0.6 ? "ai_only" : "ai_revised";
-          flaggedSpans += 1;
-          for (const blk of grp) {
-            let map = aiByBlock.get(blk.block_idx);
-            if (!map) {
-              map = new Map<number, "ai_only" | "ai_revised">();
-              aiByBlock.set(blk.block_idx, map);
-            }
-            for (let k = 0; k < blk.words.length; k += 1) map.set(k, lbl);
-            if (lbl === "ai_only") aiOnlyWords += blk.words.length;
-            else aiRevWords += blk.words.length;
-            pdfAiSpans.push({
-              blockIdx: blk.block_idx,
-              wordStart: 0,
-              wordEnd: blk.words.length,
-              label: lbl,
-            });
-          }
-        }
+    // Parallel server-side deep-sources batches (arXiv HTML, Europe PMC fullTextXML, PubMed,
+    // OpenAIRE theses, DataCite v2, Zenodo, OSF, Internet Archive, optional commercial web search)
+    const deepTasks: Array<Promise<{ candidates: CandidateDoc[]; providers: string[] }>> = [];
+    if (queries.length > 0 || citedUrls.length > 0) {
+      deepTasks.push(
+        fetchDeepSourcesBatch({
+          queries: queries.slice(0, 6),
+          citedUrls: citedUrls.slice(0, 3),
+          isVietnamese: isVnDoc,
+        })
+      );
+      if (params.fullMode && queries.length > 6) {
+        deepTasks.push(
+          fetchDeepSourcesBatch({
+            queries: queries.slice(6, 12),
+            citedUrls: citedUrls.slice(3, 6),
+            isVietnamese: isVnDoc,
+          })
+        );
       }
     }
-  }
 
-  const aiOnlyPct =
-    !aiBlockedForVietnameseFile && aiQualifyingWords > 0
-      ? Math.round((aiOnlyWords / aiQualifyingWords) * 100)
-      : 0;
-  const aiRevisedPct =
-    !aiBlockedForVietnameseFile && aiQualifyingWords > 0
-      ? Math.round((aiRevWords / aiQualifyingWords) * 100)
-      : 0;
+    const [corsSettled, deepSettled] = await Promise.all([
+      Promise.allSettled(corsTasks),
+      Promise.allSettled(deepTasks),
+    ]);
+
+    for (const item of corsSettled) {
+      if (item.status === "fulfilled") rawCandidates.push(...item.value);
+    }
+    for (const item of deepSettled) {
+      if (item.status === "fulfilled") {
+        rawCandidates.push(...item.value.candidates);
+        for (const pk of item.value.providers) queriedProviderSet.add(pk);
+      }
+    }
+  })();
+
+  const aiPromise = aiBlockedForVietnameseFile
+    ? Promise.resolve(null)
+    : analyzeDocumentAiV3({
+        blocks,
+        refSet,
+        isVietnameseDoc: isVnDoc,
+        fullMode: params.fullMode,
+        neuralScorer:
+          params.neuralScorerOverride !== undefined
+            ? params.neuralScorerOverride
+            : scoreWindowsWithBrowserNeuralAi,
+        onProgress: params.onProgress,
+      });
+
+  const [, aiResult] = await Promise.all([retrievalPromise, aiPromise]);
+
+  params.onProgress?.("Đang so khớp 3 tầng (nguyên văn, biến thể hình thái, paraphrase) & dựng báo cáo...");
+
+  // 3. Turnitin-Grade 3-Tier Similarity Alignment & Source Attribution
+  const simResult = scoreDocumentSimilarityV3({
+    blocks,
+    refSet,
+    candidates: rawCandidates,
+    minMatchWords: 7,
+  });
+
+  const {
+    overallSimilarityPct,
+    matchedWords,
+    candidateSourcesEvaluated,
+    allSources,
+    categories,
+    matchGroups,
+    simByBlock,
+    pdfSimSpans,
+  } = simResult;
+
+  const aiByBlock = aiResult?.aiByBlock ?? new Map<number, Map<number, "ai_only" | "ai_revised">>();
+  const pdfAiSpans: PdfAiSpan[] = aiResult?.pdfAiSpans ?? [];
+  const aiQualifyingWords = aiResult?.qualifyingWords ?? 0;
+  const aiOnlyPct = aiResult?.aiOnlyPct ?? 0;
+  const aiRevisedPct = aiResult?.aiRevisedPct ?? 0;
+  const flaggedSpans = aiResult?.flaggedSpans ?? 0;
+  const aiLowScoreMasked = aiResult?.lowScoreMasked ?? false;
   const aiDetectedPct: number | null = aiBlockedForVietnameseFile
     ? null
-    : Math.min(100, aiOnlyPct + aiRevisedPct);
+    : aiResult?.detectedPct ?? 0;
   const humanPct = aiDetectedPct === null ? 0 : Math.max(0, 100 - aiDetectedPct);
 
   // Build annotated segments preserving paragraph breaks
@@ -1914,8 +1358,8 @@ export async function runBrowserOpenSourceAndAiScan(params: {
         ? "QUOTA_EXHAUSTED_500_PREVIEW"
         : "GUEST_500_PREVIEW",
     engineMode: "BROWSER_OPEN_SOURCE",
-    queriedProviders: providers.map((p) => p.key),
-    candidateSourcesEvaluated: candidates.length,
+    queriedProviders: [...queriedProviderSet],
+    candidateSourcesEvaluated,
     submissionId: subId,
     submissionDate: subDate,
     downloadDate: subDate,
@@ -1938,7 +1382,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
       aiOnlyPct,
       aiRevisedPct,
       flaggedSpans,
-      belowThreshold: false,
+      belowThreshold: aiResult?.belowThreshold ?? false,
     },
     topSources: params.fullMode ? allSources.slice(0, 12) : allSources.slice(0, 3),
     hiddenSourcesCount: params.fullMode
@@ -1946,7 +1390,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
       : Math.max(0, allSources.length - 3),
     categories,
     matchGroups,
-    integrityFlags: detectHomoglyphFlags(textToAnalyze),
+    integrityFlags: detectIntegrityFlagsV3(textToAnalyze),
     canDownloadPdfs: params.fullMode,
     reportId: null,
     similarityPdfViewUrl: null,
@@ -1956,7 +1400,7 @@ export async function runBrowserOpenSourceAndAiScan(params: {
     remainingFreeFullChecks: params.remainingFreeFullChecks ?? 0,
     fileSizeBytes: params.fileSizeBytes ?? new TextEncoder().encode(fullText).byteLength,
     aiQualifyingWords,
-    aiLowScoreMasked: false,
+    aiLowScoreMasked,
     pdfBlocks: blocks,
     pdfSimSpans,
     pdfAiSpans,

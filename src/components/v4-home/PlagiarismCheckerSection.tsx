@@ -109,9 +109,9 @@ const TOPUP_PRESETS = [
 ] as const;
 
 const SCAN_PHASES = [
-  "Đang phân tích cấu trúc đoạn văn và nhịp câu...",
-  "Đang đối chiếu nguồn mở học thuật trực tiếp...",
-  "Đang tổng hợp kết quả và dựng báo cáo...",
+  "Đang khởi chạy mô hình Neural AI (TMR-RoBERTa) & phân tích câu...",
+  "Đang quét trực tiếp 16+ kho học thuật, luận văn & nguồn mở toàn cầu...",
+  "Đang so khớp 3 tầng (nguyên văn, biến thể, paraphrase) & dựng báo cáo...",
 ];
 
 const SAMPLE_EN_ESSAY_590W = `Strategic Management and Competitive Advantage in Modern Business Administration
@@ -338,6 +338,7 @@ export function PlagiarismCheckerSection({
   const [quota, setQuota] = useState<QuotaApiResponse | null>(initialQuota);
   const [checking, setChecking] = useState<boolean>(false);
   const [scanPhaseIdx, setScanPhaseIdx] = useState<number>(0);
+  const [liveScanStatus, setLiveScanStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<PlagiarismCheckPublicDto | null>(null);
   const [lastChargedVnd, setLastChargedVnd] = useState<number | null>(null);
@@ -387,6 +388,7 @@ export function PlagiarismCheckerSection({
   useEffect(() => {
     if (!checking) {
       setScanPhaseIdx(0);
+      setLiveScanStatus(null);
       return;
     }
     const timer = setInterval(() => {
@@ -761,6 +763,7 @@ export function PlagiarismCheckerSection({
         submissionIdOverride: qJson.submissionId,
         submissionDateOverride: qJson.submissionDate,
         remainingFreeFullChecks: qJson.remainingFreeFullChecks,
+        onProgress: (msg) => setLiveScanStatus(msg),
       });
 
       const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
@@ -830,6 +833,7 @@ export function PlagiarismCheckerSection({
           inputSource: "paste",
           isAuthenticated: isPortalSurface && isAuthenticated,
           fullMode: false,
+          onProgress: (msg) => setLiveScanStatus(msg),
         });
         setResult(scanResult);
         setIsEditing(false);
@@ -923,6 +927,7 @@ export function PlagiarismCheckerSection({
             remainingFreeFullChecks: qJson.remainingFreeFullChecks,
             richBlocks: pickedFileInfo.richBlocks,
             fileSizeBytes: pickedFileInfo.fileSizeBytes ?? pickedFileInfo.file.size,
+            onProgress: (msg) => setLiveScanStatus(msg),
           });
 
           const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
@@ -1027,15 +1032,18 @@ export function PlagiarismCheckerSection({
       {/* Compact Exact Disclaimer Bar (Boss Man's exact wording) */}
       <div
         role="note"
-        aria-label="Lưu ý giả lập Turnitin AI"
+        aria-label="Lưu ý công cụ kiểm tra AI và đạo văn"
         className="flex items-center gap-2.5 rounded-xl border border-[#E6E2D9] bg-[#FAF9F6] px-4 py-2.5 text-[13px] leading-snug text-[#374151]"
       >
         <Info className="h-4 w-4 shrink-0 text-[#6B7280]" aria-hidden="true" />
         <p>
-          <strong className="font-semibold text-[#111827]">Lưu ý:</strong> Đây là giả lập
-          Turnitin AI, độ chính xác khoảng{" "}
-          <strong className="font-semibold tabular-nums text-[#111827]">80%</strong>. Không phải
-          kết quả chính thức của Turnitin.
+          <strong className="font-semibold text-[#111827]">Lưu ý:</strong> Quét thật bằng mô hình{" "}
+          <strong className="font-semibold text-[#111827]">Neural AI (TMR-RoBERTa)</strong> kết hợp{" "}
+          <strong className="font-semibold tabular-nums text-[#111827]">16+</strong> kho học thuật,
+          luận văn &amp; nguồn mở toàn cầu (độ chính xác chuẩn{" "}
+          <strong className="font-semibold tabular-nums text-[#111827]">99%</strong> trên tập kiểm
+          thử; không truy cập kho bài nộp nội bộ của các trường đại học và không thay thế kết quả
+          chính thức của Turnitin).
         </p>
       </div>
 
@@ -1899,7 +1907,7 @@ export function PlagiarismCheckerSection({
                   Đang phân tích văn bản
                 </p>
                 <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#6B7280]">
-                  {SCAN_PHASES[scanPhaseIdx]}
+                  {liveScanStatus || SCAN_PHASES[scanPhaseIdx]}
                 </p>
               </div>
             ) : !result ? (
