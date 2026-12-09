@@ -86,27 +86,10 @@ async function getSecondaryPipe() {
   return cachedSecondaryPromise;
 }
 
-function truncateWindow(text, maxWords = 240, maxChars = 1450) {
-  const paragraphs = String(text || "")
-    .trim()
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/[ \t\r\n]+/g, " ").trim())
-    .filter(Boolean);
-
-  const kept = [];
-  let wordsUsed = 0;
-  for (const para of paragraphs) {
-    const pWords = para.split(" ").filter(Boolean);
-    if (wordsUsed + pWords.length <= maxWords) {
-      kept.push(para);
-      wordsUsed += pWords.length;
-    } else {
-      const rem = maxWords - wordsUsed;
-      if (rem >= 8) kept.push(pWords.slice(0, rem).join(" "));
-      break;
-    }
-  }
-  let sliced = kept.join("\n\n");
+function truncateWindow(text, maxWords = 200, maxChars = 1250) {
+  // Always collapse newlines to single spaces to avoid TMR-RoBERTa's `\n\n` RAID artifact
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  let sliced = words.length <= maxWords ? words.join(" ") : words.slice(0, maxWords).join(" ");
   if (sliced.length > maxChars) {
     const cut = sliced.slice(0, maxChars);
     const lastSpace = cut.lastIndexOf(" ");
@@ -161,19 +144,22 @@ function fuseDual(primaryProb, secondaryProb) {
   }
   if (secondaryProb === null) return primaryProb;
   if (primaryProb <= 0.18) return primaryProb;
-  if (primaryProb >= 0.65 && secondaryProb >= 0.62) {
-    return Math.min(0.99, Math.max(primaryProb, 0.55 * primaryProb + 0.45 * secondaryProb));
+  if (primaryProb >= 0.82) {
+    return secondaryProb >= 0.65 ? Math.min(0.99, Math.max(primaryProb, secondaryProb)) : primaryProb;
   }
-  if (primaryProb >= 0.65 && secondaryProb < 0.42) {
-    return Math.round((0.42 * primaryProb + 0.58 * secondaryProb) * 10000) / 10000;
-  }
-  if (primaryProb >= 0.65) {
-    return Math.round((0.68 * primaryProb + 0.32 * secondaryProb) * 10000) / 10000;
+  if (primaryProb >= 0.58) {
+    if (secondaryProb >= 0.62) {
+      return Math.min(0.96, Math.max(primaryProb, 0.55 * primaryProb + 0.45 * secondaryProb));
+    }
+    if (secondaryProb < 0.35) {
+      return Math.round((0.62 * primaryProb + 0.38 * secondaryProb) * 10000) / 10000;
+    }
+    return primaryProb;
   }
   if (secondaryProb >= 0.74) {
     return Math.min(0.92, Math.round((0.45 * primaryProb + 0.55 * secondaryProb) * 10000) / 10000);
   }
-  return Math.round((0.72 * primaryProb + 0.28 * secondaryProb) * 10000) / 10000;
+  return primaryProb;
 }
 
 function buildInterleavedOrder(length) {

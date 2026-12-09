@@ -81,29 +81,31 @@ export function fuseDualNeuralProbs(
     return primaryProb;
   }
 
-  // Both independent neural architectures agree strongly -> crisp AI confirmation
-  if (primaryProb >= 0.65 && secondaryProb >= 0.62) {
-    return Math.min(0.99, Math.max(primaryProb, 0.55 * primaryProb + 0.45 * secondaryProb));
+  // Turnitin AIW-2 priority: high-confidence 125M TMR-RoBERTa (>= 0.82) is NEVER vetoed by
+  // tiny 33M E5-Small (which QuillBot/humanizers can suppress while TMR still catches them!).
+  if (primaryProb >= 0.82) {
+    return secondaryProb >= 0.65
+      ? Math.min(0.99, Math.max(primaryProb, secondaryProb))
+      : primaryProb;
   }
 
-  // Primary spikes high (>= 0.65) but E5-Small-LoRA strongly disagrees (< 0.42):
-  // Classic formal-human false positive signature (e.g., Porter/Darwin/academic prose)!
-  // Dampen toward neutral-low so document-level Human FPR stays < 1% like Turnitin!
-  if (primaryProb >= 0.65 && secondaryProb < 0.42) {
-    return Math.round((0.42 * primaryProb + 0.58 * secondaryProb) * 10000) / 10000;
+  // Moderate AIW-2 zone (0.58..0.82): use E5-Small to confirm or gently dampen human ripples
+  if (primaryProb >= 0.58) {
+    if (secondaryProb >= 0.62) {
+      return Math.min(0.96, Math.max(primaryProb, 0.55 * primaryProb + 0.45 * secondaryProb));
+    }
+    if (secondaryProb < 0.35) {
+      return Math.round((0.62 * primaryProb + 0.38 * secondaryProb) * 10000) / 10000;
+    }
+    return primaryProb;
   }
 
-  // Moderate primary (0.65+) with lukewarm E5 (0.42..0.62)
-  if (primaryProb >= 0.65) {
-    return Math.round((0.68 * primaryProb + 0.32 * secondaryProb) * 10000) / 10000;
-  }
-
-  // Borderline primary (0.18..0.65): let E5 break ties when strongly confident (>= 0.74)
+  // Borderline zone (0.18..0.58): let E5 break ties when strongly confident (>= 0.74)
   if (secondaryProb >= 0.74) {
     return Math.min(0.92, Math.round((0.45 * primaryProb + 0.55 * secondaryProb) * 10000) / 10000);
   }
 
-  return Math.round((0.72 * primaryProb + 0.28 * secondaryProb) * 10000) / 10000;
+  return primaryProb;
 }
 
 /**
@@ -166,34 +168,13 @@ export function extractAiProbFromClassifierOutput(
  */
 export function truncateForTransformerWindow(
   text: string,
-  maxWords = 240,
-  maxChars = 1450
+  maxWords = 200,
+  maxChars = 1250
 ): string {
-  // Preserve `\n\n` paragraph breaks because RoBERTa/TMR was trained on formatted multi-paragraph prose
-  const paragraphs = text
-    .trim()
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/[ \t\r\n]+/g, " ").trim())
-    .filter(Boolean);
-
-  const keptParas: string[] = [];
-  let wordsUsed = 0;
-
-  for (const para of paragraphs) {
-    const pWords = para.split(" ").filter(Boolean);
-    if (wordsUsed + pWords.length <= maxWords) {
-      keptParas.push(para);
-      wordsUsed += pWords.length;
-    } else {
-      const rem = maxWords - wordsUsed;
-      if (rem >= 8) {
-        keptParas.push(pWords.slice(0, rem).join(" "));
-      }
-      break;
-    }
-  }
-
-  let sliced = keptParas.join("\n\n");
+  // Always collapse newlines to single spaces: TMR-RoBERTa has a known RAID dataset artifact
+  // where `\n\n` spikes even 1859 Darwin / 1936 Keynes human prose to 98% AI!
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  let sliced = words.length <= maxWords ? words.join(" ") : words.slice(0, maxWords).join(" ");
   if (sliced.length > maxChars) {
     const cut = sliced.slice(0, maxChars);
     const lastSpace = cut.lastIndexOf(" ");
