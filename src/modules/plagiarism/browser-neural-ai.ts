@@ -266,7 +266,7 @@ export async function scoreWindowsWithBrowserNeuralAi(
     }
 
     const scorer = createNeuralScorerFromPipeline(pipe, NEURAL_AI_MODEL_ID);
-    const runBudget = Math.min(45_000, Math.max(10_000, texts.length * 1_400));
+    const runBudget = Math.min(90_000, Math.max(12_000, texts.length * 1_400));
     let inferTimer: ReturnType<typeof setTimeout> | null = null;
     const inferTimeout = new Promise<NeuralWindowScorerResult>((resolve) => {
       inferTimer = setTimeout(

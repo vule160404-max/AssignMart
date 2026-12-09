@@ -1475,8 +1475,8 @@ export async function analyzeDocumentAiV3(params: {
   let neuralModelId: string | null = null;
 
   if (neuralScorer && !isVietnameseDoc && units.length > 0) {
-    // Score up to 64 units so full 5,000-word university assignments get complete neural coverage
-    const maxNeuralUnits = 64;
+    // Score up to 120 units so full 10,000–15,000-word theses get 100% paragraph + table-cell neural coverage
+    const maxNeuralUnits = 120;
     const scoredIndices: number[] = [];
     if (units.length <= maxNeuralUnits) {
       for (let i = 0; i < units.length; i += 1) scoredIndices.push(i);
