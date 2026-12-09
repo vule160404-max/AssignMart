@@ -99,6 +99,8 @@ const CAT_ICON_LAYOUT: Array<[number, number, number, number]> = [
 
 const AI_CIRCLE_COLOR = "#52C7DB";
 const AI_HIGHLIGHT_COLOR = "#52C6DA";
+const AI_REVISED_CIRCLE_COLOR = "#8942E5";
+const AI_REVISED_HIGHLIGHT_COLOR = "#DFC5FE";
 
 const DISCLAIMER_TEXT =
   "Our AI writing assessment is designed to help educators identify text that might be " +
@@ -199,6 +201,8 @@ export interface TurnitinPdfInput {
   similaritySpans: PdfSimilaritySpan[];
   // AI data
   aiDetectedPct: number | null;
+  aiOnlyPct?: number;
+  aiRevisedPct?: number;
   aiQualifyingWords: number;
   aiBelowThreshold?: boolean;
   aiLowScoreMasked?: boolean;
@@ -1203,34 +1207,67 @@ function drawAiOverview(
   let bottomRuleY = 580.0;
 
   if (showUnified) {
+    const aiOnlySpans = input.aiSpans.filter((s) => s.label !== "ai_revised");
+    const aiRevSpans = input.aiSpans.filter((s) => s.label === "ai_revised");
+    const aiOnlyPctVal =
+      typeof input.aiOnlyPct === "number"
+        ? input.aiOnlyPct
+        : aiRevSpans.length === 0
+          ? detectedPct
+          : Math.round((detectedPct * aiOnlySpans.length) / Math.max(1, input.aiSpans.length));
+    const aiRevPctVal =
+      typeof input.aiRevisedPct === "number"
+        ? input.aiRevisedPct
+        : Math.max(0, detectedPct - aiOnlyPctVal);
+
+    // Group 1 (Cyan): AI-generated only (AIW-2)
     if (images.aiGroupIcon) {
       page.drawImage(images.aiGroupIcon, { x: M, y: 612.0, width: 12.0, height: 12.0 });
     } else {
       drawFilledRoundRect(page, M, 612.0, 12.0, 12.0, 6.0, AI_CIRCLE_COLOR);
     }
-    const spanCnt = input.aiSpans.length;
-    const cntTxt = String(spanCnt);
-    drawStrSafe(page, 52.0, 618.0, cntTxt, fonts.notoSemiBold, 7.0, C_TEXT, fonts);
-    const xLbl = 52.0 + sw(cntTxt, fonts.notoSemiBold, 7.0, fonts) + 4.0;
-    drawStrSafe(page, xLbl, 618.0, "AI-generated", fonts.noto, 7.0, C_TEXT, fonts);
-    const xPct = xLbl + sw("AI-generated", fonts.noto, 7.0, fonts) + 4.0;
-    drawStrSafe(page, xPct, 618.0, `${detectedPct}%`, fonts.noto, 7.0, C_TEXT, fonts);
-
+    const cnt1Txt = String(aiOnlySpans.length);
+    drawStrSafe(page, 52.0, 618.0, cnt1Txt, fonts.notoSemiBold, 7.0, C_TEXT, fonts);
+    const xLbl1 = 52.0 + sw(cnt1Txt, fonts.notoSemiBold, 7.0, fonts) + 4.0;
+    drawStrSafe(page, xLbl1, 618.0, "AI-generated only", fonts.noto, 7.0, C_TEXT, fonts);
+    const xPct1 = xLbl1 + sw("AI-generated only", fonts.noto, 7.0, fonts) + 4.0;
+    drawStrSafe(page, xPct1, 618.0, `${aiOnlyPctVal}%`, fonts.notoSemiBold, 7.0, C_TEXT, fonts);
     drawStrSafe(
       page,
       52.0,
       608.0,
-      "Likely generated or likely generated and revised by AI.",
+      "Likely AI-generated text from a large-language model.",
       fonts.noto,
       7.0,
       C_SECOND,
       fonts
     );
-    drawRule(page, M, 576, 592.0, 0.5);
 
-    discTitleY = 568.0;
-    discBodyY = 560.0;
-    bottomRuleY = 528.0;
+    // Group 2 (Purple): AI-generated text that was AI-paraphrased (AIR-1)
+    drawFilledRoundRect(page, M, 586.0, 12.0, 12.0, 6.0, AI_REVISED_CIRCLE_COLOR);
+    const cnt2Txt = String(aiRevSpans.length);
+    drawStrSafe(page, 52.0, 592.0, cnt2Txt, fonts.notoSemiBold, 7.0, C_TEXT, fonts);
+    const xLbl2 = 52.0 + sw(cnt2Txt, fonts.notoSemiBold, 7.0, fonts) + 4.0;
+    const revTitle = "AI-generated text that was AI-paraphrased";
+    drawStrSafe(page, xLbl2, 592.0, revTitle, fonts.noto, 7.0, C_TEXT, fonts);
+    const xPct2 = xLbl2 + sw(revTitle, fonts.noto, 7.0, fonts) + 4.0;
+    drawStrSafe(page, xPct2, 592.0, `${aiRevPctVal}%`, fonts.notoSemiBold, 7.0, C_TEXT, fonts);
+    drawStrSafe(
+      page,
+      52.0,
+      582.0,
+      "Likely AI-generated text that was likely revised using an AI-paraphrase tool or word spinner.",
+      fonts.noto,
+      7.0,
+      C_SECOND,
+      fonts
+    );
+
+    drawRule(page, M, 576, 566.0, 0.5);
+
+    discTitleY = 542.0;
+    discBodyY = 534.0;
+    bottomRuleY = 502.0;
   }
 
   drawStrSafe(page, M, discTitleY, "Disclaimer", fonts.notoSemiBold, 6.0, C_SECOND, fonts);
@@ -1689,8 +1726,12 @@ function mapSpansToPages(
       });
     }
   } else if (!input.aiBelowThreshold && !input.aiLowScoreMasked) {
-    // AI Writing Submission: ONLY cyan #52C6DA inline highlights, ZERO margin pills
+    // AI Writing Submission: Turnitin 2-color inline highlights (Cyan #52C6DA = AI-generated only,
+    // Purple #DFC5FE = AI-generated & AI-paraphrased), ZERO margin pills, NEVER highlights tables!
     for (const span of input.aiSpans) {
+      const isRevised = span.label === "ai_revised";
+      const badgeColor = isRevised ? AI_REVISED_CIRCLE_COLOR : AI_CIRCLE_COLOR;
+      const tintColor = isRevised ? AI_REVISED_HIGHLIGHT_COLOR : AI_HIGHLIGHT_COLOR;
       pages.forEach((pg, pi) => {
         pg.items.forEach((it, ii) => {
           if (it.type === "line" && it.blockIdx === span.blockIdx && it.align !== "toc") {
@@ -1707,35 +1748,12 @@ function mapSpansToPages(
             );
             pushHl(`${pi}:${ii}`, {
               badgeTxt: null,
-              badgeColor: AI_CIRCLE_COLOR,
-              tintColor: AI_HIGHLIGHT_COLOR,
+              badgeColor,
+              tintColor,
               w0,
               w1,
               showBadge: false,
               isAi: true,
-            });
-          } else if (it.type === "table" && it.blockIdx === span.blockIdx) {
-            it.cellLines.forEach((cl, cli) => {
-              const ovS = Math.max(cl.wStart, span.wordStart);
-              const ovE = Math.min(cl.wEnd, span.wordEnd);
-              if (ovE <= ovS) return;
-              const [w0, w1] = computeLineSliceX(
-                cl.words,
-                cl.font,
-                cl.size,
-                ovS - cl.wStart,
-                ovE - cl.wStart,
-                fonts
-              );
-              pushHl(`${pi}:${ii}:${cli}`, {
-                badgeTxt: null,
-                badgeColor: AI_CIRCLE_COLOR,
-                tintColor: AI_HIGHLIGHT_COLOR,
-                w0,
-                w1,
-                showBadge: false,
-                isAi: true,
-              });
             });
           }
         });

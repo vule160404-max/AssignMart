@@ -180,6 +180,8 @@ export interface PlagiarismCheckPublicDto {
     aiRevisedPct: number;
     flaggedSpans: number;
     belowThreshold: boolean;
+    usedNeuralModel?: boolean;
+    neuralModelId?: string | null;
   };
   topSources: MicroserviceTopSource[];
   hiddenSourcesCount: number;

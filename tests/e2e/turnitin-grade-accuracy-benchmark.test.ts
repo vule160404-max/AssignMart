@@ -929,6 +929,64 @@ describe("Turnitin-Grade v3 Accuracy Benchmark (Neural ONNX + 120 Ground-Truth S
       for (const sp of p1Spans) {
         expect(sp.wordStart).toBeGreaterThanOrEqual(sents[0].we);
       }
+
+      // Turnitin-Exact v4.0 Technical Invariants:
+      //  1. Tables (`kind: "tbl"`) are strictly excluded from AI detection
+      //  2. Full-mode docs with < 300 qualifying words set `belowThreshold: true`
+      //  3. Real pre-2020 human prose scores 0% AI with Dual-Neural AIW-2/AIR-1
+      const { createDualNeuralScorerFromPipelines, SECONDARY_NEURAL_AI_MODEL_ID } = await import(
+        "@/modules/plagiarism/browser-neural-ai"
+      );
+      const e5Pipe = (await pipeline("text-classification", SECONDARY_NEURAL_AI_MODEL_ID, {
+        dtype: "q8",
+      })) as unknown as TextClassificationPipelineLike;
+      const dualScorer = createDualNeuralScorerFromPipelines(rawPipe, e5Pipe);
+
+      const pre2020Blocks: RichDocBlock[] = [
+        `The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the existing best results, including ensembles, by over 2 BLEU.`,
+        `When we look to the individuals of the same variety or sub-variety of our older cultivated plants and animals, one of the first points which strikes us, is, that they generally differ much more from each other, than do the individuals of any one species or variety in a state of nature. When we reflect on the vast diversity of the plants and animals which have been cultivated, and which have varied during all ages under the most different climates and treatment, I think we are driven to conclude that this greater variability is simply due to our domestic productions having been raised under conditions of life not so uniform as, and somewhat different from, those to which the parent-species have been exposed under nature.`,
+        `I have called this book the General Theory of Employment, Interest and Money, placing the emphasis on the prefix general. The object of such a title is to contrast the character of my arguments and conclusions with those of the classical theory of the subject, upon which I was brought up and which dominates the economic thought, both practical and theoretical, of the governing and academic classes of this generation, as it has for a hundred years past. I shall argue that the postulates of the classical theory are applicable to a special case only and not to the general case, the situation which it assumes being a limiting point of the possible positions of equilibrium.`,
+      ].map((t, idx) => ({
+        block_idx: idx,
+        kind: "p" as const,
+        text: t,
+        words: t.split(/\s+/),
+      }));
+      // Append an AI-heavy table block to prove Turnitin excludes tables from AI spans
+      pre2020Blocks.push({
+        block_idx: pre2020Blocks.length,
+        kind: "tbl",
+        text: stdAiText,
+        words: stdAiText.split(/\s+/),
+        rows: [[stdAiText]],
+        tableCellWordRanges: [[[0, stdAiText.split(/\s+/).length]]],
+      });
+
+      const v4Pre2020 = await analyzeDocumentAiV3({
+        blocks: pre2020Blocks,
+        refSet: new Set<number>(),
+        isVietnameseDoc: false,
+        fullMode: true,
+        neuralScorer: dualScorer,
+      });
+      expect(v4Pre2020.qualifyingWords).toBeGreaterThanOrEqual(300);
+      expect(v4Pre2020.belowThreshold).toBe(false);
+      expect(v4Pre2020.detectedPct).toBeLessThan(20);
+      expect(v4Pre2020.detectedPct === 0 || v4Pre2020.lowScoreMasked).toBe(true);
+      expect(v4Pre2020.pdfAiSpans.some((sp) => pre2020Blocks[sp.blockIdx]?.kind === "tbl")).toBe(
+        false
+      );
+
+      // Short <300-word fullMode submission -> belowThreshold MUST be true
+      const shortBlocks = textToBlocks(stdAiText);
+      const v4Short = await analyzeDocumentAiV3({
+        blocks: shortBlocks,
+        refSet: new Set<number>(),
+        isVietnameseDoc: false,
+        fullMode: true,
+        neuralScorer: dualScorer,
+      });
+      expect(v4Short.belowThreshold).toBe(true);
     },
     180_000
   );

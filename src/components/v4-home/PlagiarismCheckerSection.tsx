@@ -175,7 +175,9 @@ function hasSessionHintCookie(): boolean {
 function getCleanVerdict(
   aiPct: number | null,
   simPct: number,
-  aiBlockedForVnFile: boolean
+  aiBlockedForVnFile: boolean,
+  belowThreshold = false,
+  lowScoreMasked = false
 ): {
   headline: string;
   subline: string;
@@ -198,6 +200,24 @@ function getCleanVerdict(
     };
   }
 
+  if (belowThreshold) {
+    return {
+      headline: "Chưa đủ 300 từ văn xuôi chuẩn Turnitin",
+      subline:
+        "Turnitin yêu cầu tối thiểu 300 từ văn xuôi liền mạch (không tính bảng, gạch đầu dòng, trích dẫn, tài liệu tham khảo) để xuất tỷ lệ AI.",
+      accentColor: "#6B7280",
+    };
+  }
+
+  if (lowScoreMasked) {
+    return {
+      headline: "Dưới ngưỡng 20% (Ẩn theo chuẩn Turnitin *%)",
+      subline:
+        "Theo chuẩn Turnitin, tỷ lệ 1%–19% được ẩn dưới dạng *% và không tô màu để tránh báo oan văn bản do người viết.",
+      accentColor: "#15803D",
+    };
+  }
+
   const safeAi = aiPct ?? 0;
   if (safeAi >= 55) {
     return {
@@ -205,17 +225,17 @@ function getCleanVerdict(
       subline:
         simPct >= 20
           ? "Phát hiện đồng thời mật độ văn phong AI cao và nhiều đoạn trùng khớp nguồn mở."
-          : "Cấu trúc câu đồng đều và nhiều cụm từ đặc trưng của mô hình ngôn ngữ lớn.",
+          : "Cửa sổ trượt Neural AIW-2/AIR-1 phát hiện cấu trúc đặc trưng của mô hình ngôn ngữ lớn.",
       accentColor: "#DC2626",
     };
   }
-  if (safeAi >= 25 || simPct >= 25) {
+  if (safeAi >= 20 || simPct >= 25) {
     return {
       headline: "Văn phong hỗn hợp AI và người viết",
       subline:
         simPct >= 25
-          ? "Có tỷ lệ trùng lặp nguồn mở đáng lưu ý đi kèm một số đoạn có dấu hiệu AI biên tập."
-          : "Một số đoạn có dấu hiệu hỗ trợ viết lại bằng AI xen kẽ phần người tự viết.",
+          ? "Có tỷ lệ trùng lặp nguồn mở đáng lưu ý đi kèm một số đoạn có dấu hiệu AI."
+          : "Một số đoạn văn xuôi có dấu hiệu AI hoặc AI paraphrase xen kẽ phần người tự viết.",
       accentColor: "#D97706",
     };
   }
@@ -235,10 +255,12 @@ function ZeroGptGauge({
   value,
   label,
   isIdle = false,
+  displayTextOverride,
 }: {
   value: number | null;
   label: string;
   isIdle?: boolean;
+  displayTextOverride?: string | null;
 }) {
   const target = isIdle || value === null ? 0 : Math.max(0, Math.min(100, Math.round(value)));
   const [displayValue, setDisplayValue] = useState<number>(target);
@@ -269,16 +291,23 @@ function ZeroGptGauge({
 
   const radius = 76;
   const arcLen = Math.PI * radius; // semicircle length
-  const strokeDashoffset = isIdle || value === null ? arcLen : arcLen * (1 - target / 100);
+  const strokeDashoffset =
+    isIdle || value === null || displayTextOverride === "--%"
+      ? arcLen
+      : displayTextOverride === "*%"
+        ? arcLen * 0.88
+        : arcLen * (1 - target / 100);
 
   const strokeColor =
-    isIdle || value === null
+    isIdle || value === null || displayTextOverride === "--%"
       ? "#D1D5DB"
-      : target >= 55
-        ? "#DC2626"
-        : target >= 25
-          ? "#D97706"
-          : "#16A34A";
+      : displayTextOverride === "*%"
+        ? "#16A34A"
+        : target >= 55
+          ? "#DC2626"
+          : target >= 20
+            ? "#D97706"
+            : "#16A34A";
 
   return (
     <div className="flex flex-col items-center">
@@ -306,9 +335,18 @@ function ZeroGptGauge({
         <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
           <span
             className="text-[32px] font-bold leading-none tracking-tight tabular-nums"
-            style={{ color: isIdle || value === null ? "#9CA3AF" : "#111827" }}
+            style={{
+              color:
+                isIdle || value === null || displayTextOverride === "--%"
+                  ? "#9CA3AF"
+                  : "#111827",
+            }}
           >
-            {isIdle || value === null ? "--%" : `${displayValue}%`}
+            {displayTextOverride
+              ? displayTextOverride
+              : isIdle || value === null
+                ? "--%"
+                : `${displayValue}%`}
           </span>
           <span className="mt-1.5 text-[12px] font-medium text-[#6B7280]">
             {label}
@@ -1011,11 +1049,25 @@ export function PlagiarismCheckerSection({
     .replace(/[^A-Za-z0-9._-]+/g, "_")
     .slice(0, 48);
 
+  const isTurnitinBelowThreshold = Boolean(
+    result && !result.aiBlockedForVietnameseFile && result.aiDetection.belowThreshold
+  );
+  const isTurnitinLowMasked = Boolean(
+    result && !result.aiBlockedForVietnameseFile && !isTurnitinBelowThreshold && result.aiLowScoreMasked
+  );
+  const primaryGaugeOverride = isTurnitinBelowThreshold
+    ? "--%"
+    : isTurnitinLowMasked
+      ? "*%"
+      : null;
+
   const verdict = result
     ? getCleanVerdict(
         result.aiDetection.detectedPct,
         result.overallSimilarityPct,
-        result.aiBlockedForVietnameseFile
+        result.aiBlockedForVietnameseFile,
+        isTurnitinBelowThreshold,
+        isTurnitinLowMasked
       )
     : null;
 
@@ -2031,7 +2083,11 @@ export function PlagiarismCheckerSection({
               <div className="ts-reveal flex flex-1 flex-col divide-y divide-[#E5E7EB]">
                 {/* 1. Primary Gauge & Verdict */}
                 <div className="px-5 py-6 text-center">
-                  <ZeroGptGauge value={primaryGaugeValue} label={primaryGaugeLabel} />
+                  <ZeroGptGauge
+                    value={primaryGaugeValue}
+                    label={primaryGaugeLabel}
+                    displayTextOverride={primaryGaugeOverride}
+                  />
                   {verdict && (
                     <>
                       <h3 className="mt-3 text-[15px] font-bold text-[#111827]">
@@ -2062,20 +2118,32 @@ export function PlagiarismCheckerSection({
                       </div>
 
                       <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
-                        {result.aiDetection.aiOnlyPct > 0 && (
-                          <div
-                            style={{ width: `${result.aiDetection.aiOnlyPct}%` }}
-                            className="h-full bg-[#F59E0B] transition-[width] duration-500 ease-out"
-                          />
-                        )}
-                        {result.aiDetection.aiRevisedPct > 0 && (
-                          <div
-                            style={{ width: `${result.aiDetection.aiRevisedPct}%` }}
-                            className="h-full bg-[#FDE047] transition-[width] duration-500 ease-out"
-                          />
-                        )}
+                        {!isTurnitinBelowThreshold &&
+                          !isTurnitinLowMasked &&
+                          result.aiDetection.aiOnlyPct > 0 && (
+                            <div
+                              style={{ width: `${result.aiDetection.aiOnlyPct}%` }}
+                              className="h-full bg-[#06B6D4] transition-[width] duration-500 ease-out"
+                            />
+                          )}
+                        {!isTurnitinBelowThreshold &&
+                          !isTurnitinLowMasked &&
+                          result.aiDetection.aiRevisedPct > 0 && (
+                            <div
+                              style={{ width: `${result.aiDetection.aiRevisedPct}%` }}
+                              className="h-full bg-[#8B5CF6] transition-[width] duration-500 ease-out"
+                            />
+                          )}
                         <div
-                          style={{ width: `${result.humanPct}%` }}
+                          style={{
+                            width: `${
+                              isTurnitinBelowThreshold
+                                ? 0
+                                : isTurnitinLowMasked
+                                  ? 100
+                                  : result.humanPct
+                            }%`,
+                          }}
                           className="h-full bg-[#16A34A] transition-[width] duration-500 ease-out"
                         />
                       </div>
@@ -2083,23 +2151,44 @@ export function PlagiarismCheckerSection({
                       <div className="mt-3 grid grid-cols-3 divide-x divide-[#E5E7EB] text-center tabular-nums">
                         <div>
                           <div className="text-sm font-bold text-[#111827]">
-                            {result.aiDetection.aiOnlyPct}%
+                            {isTurnitinBelowThreshold
+                              ? "--%"
+                              : isTurnitinLowMasked
+                                ? "*%"
+                                : `${result.aiDetection.aiOnlyPct}%`}
                           </div>
-                          <div className="text-[11px] text-[#6B7280]">Thuần AI</div>
+                          <div className="text-[11px] text-[#0891B2]">Thuần AI (AIW-2)</div>
                         </div>
                         <div>
                           <div className="text-sm font-bold text-[#111827]">
-                            {result.aiDetection.aiRevisedPct}%
+                            {isTurnitinBelowThreshold
+                              ? "--%"
+                              : isTurnitinLowMasked
+                                ? "*%"
+                                : `${result.aiDetection.aiRevisedPct}%`}
                           </div>
-                          <div className="text-[11px] text-[#6B7280]">AI biên tập</div>
+                          <div className="text-[11px] text-[#7C3AED]">AI Paraphrase (AIR-1)</div>
                         </div>
                         <div>
                           <div className="text-sm font-bold text-[#111827]">
-                            {result.humanPct}%
+                            {isTurnitinBelowThreshold
+                              ? "--%"
+                              : isTurnitinLowMasked
+                                ? ">80%"
+                                : `${result.humanPct}%`}
                           </div>
                           <div className="text-[11px] text-[#6B7280]">Người viết</div>
                         </div>
                       </div>
+                      {result.mode === "AUTHENTICATED_FULL_REPORT" &&
+                        !result.aiBlockedForVietnameseFile &&
+                        result.aiDetection.usedNeuralModel === false && (
+                          <div className="mt-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] leading-snug text-[#92400E]">
+                            Trình duyệt chưa tải được mô hình Neural ONNX (mạng yếu hoặc chặn CDN),
+                            đang hiển thị chế độ dự phòng ngoại tuyến. Hãy bấm quét lại khi mạng ổn
+                            định để đạt độ chính xác chuẩn Turnitin AIW-2/AIR-1.
+                          </div>
+                        )}
                     </>
                   ) : (
                     <div className="flex items-start justify-between gap-3 text-xs">

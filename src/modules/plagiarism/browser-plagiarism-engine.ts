@@ -1383,6 +1383,8 @@ export async function runBrowserOpenSourceAndAiScan(params: {
       aiRevisedPct,
       flaggedSpans,
       belowThreshold: aiResult?.belowThreshold ?? false,
+      usedNeuralModel: aiResult?.usedNeuralModel ?? false,
+      neuralModelId: aiResult?.neuralModelId ?? null,
     },
     topSources: params.fullMode ? allSources.slice(0, 12) : allSources.slice(0, 3),
     hiddenSourcesCount: params.fullMode
@@ -1469,6 +1471,8 @@ export async function generateBrowserTurnitinSimPdfBlob(params: {
     })),
     similaritySpans: result.pdfSimSpans ?? [],
     aiDetectedPct: result.aiDetection.detectedPct,
+    aiOnlyPct: result.aiDetection.aiOnlyPct,
+    aiRevisedPct: result.aiDetection.aiRevisedPct,
     aiQualifyingWords: result.aiQualifyingWords ?? result.analyzedWords,
     aiBelowThreshold: result.aiDetection.belowThreshold,
     aiLowScoreMasked: result.aiLowScoreMasked ?? false,
