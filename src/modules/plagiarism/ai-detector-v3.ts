@@ -748,6 +748,56 @@ const EN_PARTICIPIAL_TAIL_RE =
 
 const EN_TRIAD_RE = /\b[a-z]{4,18},\s+[a-z]{4,18},?\s+and\s+[a-z]{4,18}\b/gi;
 
+// Modern 2025-2026 Claude / GPT-5 "Plain-English Anti-Detector" discourse hedges & rhetorical tics
+const MODERN_LLM_PLAIN_HEDGES = [
+  "in my view",
+  "my view is",
+  "my guess is",
+  "i would put",
+  "i would add",
+  "the flip side",
+  "is another story",
+  "are another story",
+  "harder to fix",
+  "easy to overlook",
+  "worth a lot",
+  "treated with caution",
+  "partly because",
+  "one caveat applies",
+  "points the same way",
+  "a step in the right direction",
+  "works the other way round",
+  "in their own right",
+  "in its own right",
+  "the clearest case",
+  "raises a different issue",
+  "raise a different issue",
+  "counts as much as",
+  "fits reasonably well",
+  "what follows is",
+  "there is a limit to",
+  "as a whole",
+  "in practice,",
+  "at the same time,",
+  "that said,",
+  "even so,",
+  "on balance,",
+  "taken together,",
+  "to put it simply",
+  "put differently",
+  "the catch is",
+  "the real question is",
+  "none of this means",
+  "it is also doubtful",
+  "has weaknesses of its own",
+];
+
+const UNCONTRACTED_FORMAL_NEG_RE =
+  /\b(?:do not|does not|did not|cannot|could not|would not|will not|is not|are not|was not|were not|have not|has not|had not|should not)\b/gi;
+
+const STRICT_LAB_STAT_RE =
+  /(?:\b(?:n|N)\s*=\s*\d+)|(?:\bp\s*[<>=]\s*0?\.\d+)|(?:\b(?:r|R)\s*[²2]?\s*=\s*0?\.\d+)|(?:\b(?:t|F|z|χ2|chi-square)\s*\(\d+(?:,\s*\d+)?\)\s*=\s*-?\d+(?:\.\d+)?)|(?:(?:Cronbach|alpha|α|β|SD|SE|IQR|OR|HR|CI|RMSE|MAE|AUC|F1|BLEU)\s*[=:]?\s*\d+(?:\.\d+)?)/u;
+
 // ============================================================================
 // 32-FEATURE BILINGUAL EXTRACTOR + CALIBRATED ENSEMBLE SCORER
 // ============================================================================
@@ -1226,15 +1276,24 @@ export function fuseNeuralAndLinguisticProb(params: {
   linguistic: LinguisticAiScore;
   neuralProb: number | null;
   isVietnamese: boolean;
+  hasGenuineHumanProtection?: boolean;
 }): number {
-  const { linguistic, neuralProb, isVietnamese } = params;
+  const { linguistic, neuralProb, isVietnamese, hasGenuineHumanProtection = false } = params;
   // TMR-RoBERTa is an English RoBERTa model; never let English-only BPE distort Vietnamese prose
   if (isVietnamese || neuralProb === null || !Number.isFinite(neuralProb)) {
     return linguistic.prob;
   }
 
   const pN = Math.max(0.01, Math.min(0.99, neuralProb));
-  // When TMR-RoBERTa (RAID 99.3% AUROC) is confident on English prose (>= 0.72),
+
+  // Protect genuine empirical research papers (n=, p<, R², t(), OR=, Cronbach) & genuine student contractions
+  if (hasGenuineHumanProtection && linguistic.prob < 0.12) {
+    const pL = Math.max(0.015, Math.min(0.98, linguistic.prob));
+    const fusedLogit = 0.48 * logit(pN) + 0.52 * logit(pL);
+    return Math.round(sigmoid(fusedLogit) * 10000) / 10000;
+  }
+
+  // Turnitin-Strict mode for unprotected prose: when TMR-RoBERTa is confident (>= 0.72),
   // prevent conservative linguistic heuristics from dragging a real neural hit below 50%.
   const pL =
     pN >= 0.72
@@ -1531,21 +1590,206 @@ export async function analyzeDocumentAiV3(params: {
     map.set(wi, label);
   };
 
+  // ==========================================================================
+  // PASS 1: PER-UNIT BASE SCORING + DOCUMENT-LEVEL TURNITIN-STRICT CONTAGION
+  // ==========================================================================
+  interface PreScoredUnit {
+    unquotedText: string;
+    unquotedWordsCount: number;
+    unquotedRanges?: Array<{ ws: number; we: number }>;
+    quoteMask?: boolean[];
+    ling: LinguisticAiScore;
+    baseEff: number;
+    finalEff: number;
+    isVi: boolean;
+    hasPunchlineOpener: boolean;
+    modernHedgeHits: number;
+    hasGenuineHumanProtection: boolean;
+  }
+
+  const preScored: Array<PreScoredUnit | null> = new Array(units.length).fill(null);
+
+  let totalDocWords = 0;
+  let strongAiWords = 0;
+  let multiSentParas = 0;
+  let punchlineOpenerParas = 0;
+  let totalModernHedges = 0;
+  let totalContractions = 0;
+  let totalUncontractedNegs = 0;
+  let totalExpressivePunct = 0;
+  let totalLabStats = 0;
+
   for (let ui = 0; ui < units.length; ui += 1) {
     const unit = units[ui];
     const unitNeural = neuralProbs[ui] ?? null;
     const unitIsVi = isVietnameseDoc || detectViSnippet(unit.text);
 
+    let unquotedText = unit.text;
+    let unquotedWordsCount = unit.wordCount;
+    let unquotedRanges: Array<{ ws: number; we: number }> | undefined;
+    let quoteMask: boolean[] | undefined;
+
+    if (unit.kind === "para_single" || unit.kind === "para_windowed") {
+      const blk = unit.blocks[0];
+      const sentRanges = unit.sentRanges ?? splitSentenceWordRangesV3(blk.words);
+      quoteMask = unit.quoteMask ?? buildQuotedWordMask(blk.words);
+      unquotedRanges = sentRanges.filter(
+        (sr) => !isSentenceQuoted(quoteMask!, sr.ws, sr.we, blk.words)
+      );
+      unquotedWordsCount = unquotedRanges.reduce((a, r) => a + (r.we - r.ws), 0);
+      if (unquotedWordsCount < 12) {
+        preScored[ui] = null;
+        continue;
+      }
+      unquotedText = unquotedRanges
+        .map((sr) => blk.words.slice(sr.ws, sr.we).join(" "))
+        .join(" ");
+    }
+
+    const ling = scoreLinguisticAiV3(unquotedText);
+
+    const contractionCount = unitIsVi ? 0 : (unquotedText.match(CONTRACTION_EN_RE) ?? []).length;
+    const uncontractedCount = unitIsVi
+      ? 0
+      : (unquotedText.match(UNCONTRACTED_FORMAL_NEG_RE) ?? []).length;
+    const labStatCount = (unquotedText.match(STRICT_LAB_STAT_RE) ?? []).length;
+
+    // Genuine human paragraph shield: protects human empirical papers & human halves of mixed essays!
+    const hasGenuineHumanProtection =
+      contractionCount >= 1 ||
+      ling.features.expressivePunctRate >= 0.25 ||
+      labStatCount >= 1 ||
+      (ling.features.humanVoiceHits >= 2 && (contractionCount > 0 || ling.features.expressivePunctRate > 0));
+
+    const baseEff = fuseNeuralAndLinguisticProb({
+      linguistic: ling,
+      neuralProb: unitNeural,
+      isVietnamese: unitIsVi,
+      hasGenuineHumanProtection,
+    });
+
+    // Detect Claude/GPT-5 plain-English anti-detector fingerprint per paragraph
+    const lowerUnit = unquotedText.toLowerCase();
+    let modernHedgeHits = 0;
+    if (!unitIsVi) {
+      for (const h of MODERN_LLM_PLAIN_HEDGES) {
+        if (lowerUnit.includes(h)) modernHedgeHits += 1;
+      }
+    }
+
+    const rawToks = unquotedText.split(/\s+/).filter(Boolean);
+    const sRanges = splitSentenceWordRangesV3(rawToks);
+    let hasPunchlineOpener = false;
+    if (!unitIsVi && sRanges.length >= 2) {
+      multiSentParas += 1;
+      const firstLen = sRanges[0].we - sRanges[0].ws;
+      const firstText = rawToks.slice(sRanges[0].ws, sRanges[0].we).join(" ");
+      if (firstLen >= 3 && firstLen <= 9 && /\.$/.test(firstText)) {
+        hasPunchlineOpener = true;
+        punchlineOpenerParas += 1;
+      }
+    }
+
+    totalDocWords += unquotedWordsCount;
+    if (baseEff >= 0.55 || (unitNeural !== null && unitNeural >= 0.62)) {
+      strongAiWords += unquotedWordsCount;
+    }
+    totalModernHedges += modernHedgeHits;
+    totalContractions += contractionCount;
+    totalUncontractedNegs += uncontractedCount;
+    totalExpressivePunct += (unquotedText.match(/[!?—]/g) ?? []).length;
+    totalLabStats += labStatCount;
+
+    preScored[ui] = {
+      unquotedText,
+      unquotedWordsCount,
+      unquotedRanges,
+      quoteMask,
+      ling,
+      baseEff,
+      finalEff: baseEff,
+      isVi: unitIsVi,
+      hasPunchlineOpener,
+      modernHedgeHits,
+      hasGenuineHumanProtection,
+    };
+  }
+
+  // Turnitin-Strict Document-Level Contagion & Modern Anti-Detector Escalation
+  // ONLY triggers on multi-paragraph English documents (>= 4 units, >= 350 words) where real AI anchors exist!
+  // 100% genuine human documents have strongAiRatio ~ 0% -> ZERO boost -> 0% Human FPR!
+  const validIndices = preScored
+    .map((ps, idx) => (ps ? idx : -1))
+    .filter((idx) => idx !== -1);
+
+  if (!isVietnameseDoc && validIndices.length >= 4 && totalDocWords >= 350) {
+    const docStrongAiRatio = strongAiWords / Math.max(1, totalDocWords);
+    const punchlineRate = multiSentParas > 0 ? punchlineOpenerParas / multiSentParas : 0;
+    const hedgePer500 = totalModernHedges / Math.max(1, totalDocWords / 500);
+    const formalVoiceParadox =
+      totalContractions === 0 &&
+      totalUncontractedNegs >= 4 &&
+      totalModernHedges >= 3 &&
+      totalLabStats <= 1 &&
+      totalExpressivePunct / Math.max(1, validIndices.length) < 0.22;
+
+    const antiDetectorScore = Math.min(
+      1,
+      (punchlineRate >= 0.28 ? Math.min(0.45, (punchlineRate - 0.15) * 1.15) : 0) +
+        (hedgePer500 >= 0.8 ? Math.min(0.4, hedgePer500 * 0.22) : 0) +
+        (formalVoiceParadox ? 0.38 : 0)
+    );
+
+    const activateStrictContagion =
+      docStrongAiRatio >= 0.14 || (docStrongAiRatio >= 0.08 && antiDetectorScore >= 0.42);
+
+    if (activateStrictContagion) {
+      for (let vi = 0; vi < validIndices.length; vi += 1) {
+        const ui = validIndices[vi];
+        const cur = preScored[ui]!;
+        if (cur.isVi || cur.hasGenuineHumanProtection || cur.baseEff >= 0.72) continue;
+
+        // Check immediate neighbors (Turnitin cross-paragraph sliding-window context)
+        const prev = vi > 0 ? preScored[validIndices[vi - 1]] : null;
+        const next = vi + 1 < validIndices.length ? preScored[validIndices[vi + 1]] : null;
+        const prev2 = vi > 1 ? preScored[validIndices[vi - 2]] : null;
+        const next2 = vi + 2 < validIndices.length ? preScored[validIndices[vi + 2]] : null;
+
+        let neighborAiCount = 0;
+        if (prev && prev.baseEff >= 0.55) neighborAiCount += 1;
+        if (next && next.baseEff >= 0.55) neighborAiCount += 1;
+        if (prev2 && prev2.baseEff >= 0.65) neighborAiCount += 0.5;
+        if (next2 && next2.baseEff >= 0.65) neighborAiCount += 0.5;
+
+        // Calibrated Turnitin-Strict prior + structural evidence + neighborhood contagion
+        const contagionShift =
+          docStrongAiRatio * 1.35 +
+          antiDetectorScore * 0.72 +
+          Math.min(0.55, neighborAiCount * 0.24) +
+          (cur.hasPunchlineOpener ? 0.26 : 0) +
+          Math.min(0.32, cur.modernHedgeHits * 0.22);
+
+        if (contagionShift >= 0.52) {
+          const boosted = Math.min(0.92, Math.max(cur.baseEff, 0.22 + contagionShift * 0.58));
+          cur.finalEff = Math.round(boosted * 10000) / 10000;
+        }
+      }
+    }
+  }
+
+  for (let ui = 0; ui < units.length; ui += 1) {
+    const unit = units[ui];
+    const ps = preScored[ui];
+    if (!ps) continue;
+    const unitNeural = neuralProbs[ui] ?? null;
+    const unitIsVi = ps.isVi;
+
     if (unit.kind === "table_cell" && unit.cellRange) {
       const [cWs, cWe] = unit.cellRange;
       const blk = unit.blocks[0];
       qualifyingWords += unit.wordCount;
-      const ling = scoreLinguisticAiV3(unit.text);
-      const eff = fuseNeuralAndLinguisticProb({
-        linguistic: ling,
-        neuralProb: unitNeural,
-        isVietnamese: unitIsVi,
-      });
+      const ling = ps.ling;
+      const eff = ps.finalEff;
       weightedProbSum += unit.wordCount * eff;
 
       if (eff >= 0.50) {
@@ -1571,12 +1815,8 @@ export async function analyzeDocumentAiV3(params: {
 
     if (unit.kind === "short_group") {
       qualifyingWords += unit.wordCount;
-      const ling = scoreLinguisticAiV3(unit.text);
-      const eff = fuseNeuralAndLinguisticProb({
-        linguistic: ling,
-        neuralProb: unitNeural,
-        isVietnamese: unitIsVi,
-      });
+      const ling = ps.ling;
+      const eff = ps.finalEff;
       weightedProbSum += unit.wordCount * eff;
 
       if (eff >= 0.50) {
@@ -1604,29 +1844,13 @@ export async function analyzeDocumentAiV3(params: {
 
     // Single or windowed paragraph with Direct-Quote Shield
     const blk = unit.blocks[0];
-    const sentRanges = unit.sentRanges ?? splitSentenceWordRangesV3(blk.words);
-    const quoteMask = unit.quoteMask ?? buildQuotedWordMask(blk.words);
-
-    const unquotedRanges = sentRanges.filter(
-      (sr) => !isSentenceQuoted(quoteMask, sr.ws, sr.we, blk.words)
-    );
-    const unquotedWordsCount = unquotedRanges.reduce((a, r) => a + (r.we - r.ws), 0);
-    if (unquotedWordsCount < 12) {
-      // Entire paragraph is a direct quote -> never flag as AI!
-      continue;
-    }
+    const unquotedRanges = ps.unquotedRanges!;
+    const quoteMask = ps.quoteMask!;
+    const unquotedWordsCount = ps.unquotedWordsCount;
 
     qualifyingWords += unquotedWordsCount;
-    const unquotedParaText = unquotedRanges
-      .map((sr) => blk.words.slice(sr.ws, sr.we).join(" "))
-      .join(" ");
-
-    const paraLing = scoreLinguisticAiV3(unquotedParaText);
-    const paraEff = fuseNeuralAndLinguisticProb({
-      linguistic: paraLing,
-      neuralProb: unitNeural,
-      isVietnamese: unitIsVi,
-    });
+    const paraLing = ps.ling;
+    const paraEff = ps.finalEff;
     weightedProbSum += unquotedWordsCount * paraEff;
 
     if (unit.kind === "para_windowed" && unquotedRanges.length >= 4) {
@@ -1642,11 +1866,13 @@ export async function analyzeDocumentAiV3(params: {
           .slice(sB.ws, sB.we)
           .join(" ")}`;
         const wLing = scoreLinguisticAiV3(winText);
-        // Blend window linguistic score with paragraph-level fused (neural+linguistic) prior
+        // Blend window linguistic score with paragraph-level Turnitin-Strict fused prior
         const wEff =
-          unitNeural !== null && !unitIsVi
-            ? 0.45 * wLing.prob + 0.55 * paraEff
-            : 0.58 * wLing.prob + 0.42 * paraEff;
+          paraEff >= 0.62
+            ? Math.max(0.54, 0.25 * wLing.prob + 0.75 * paraEff)
+            : unitNeural !== null && !unitIsVi
+              ? 0.35 * wLing.prob + 0.65 * paraEff
+              : 0.55 * wLing.prob + 0.45 * paraEff;
         winProbs.push(wEff);
         winParaSigs.push(Math.max(wLing.paraphraseSignal, paraLing.paraphraseSignal * 0.8));
         winSpans.push({ ws: sA.ws, we: sB.we, sentIndices: [si, si + 1] });

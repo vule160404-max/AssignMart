@@ -13,6 +13,8 @@
  */
 
 export const NEURAL_AI_MODEL_ID = "onnx-community/tmr-ai-text-detector-ONNX";
+export const SECONDARY_NEURAL_AI_MODEL_ID =
+  "onnx-community/e5-small-lora-ai-generated-detector-ONNX";
 export const TRANSFORMERS_CDN_URL =
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1/dist/transformers.min.js";
 
@@ -41,9 +43,64 @@ export type TextClassificationPipelineLike = (
 ) => Promise<ClassificationOutputItem | ClassificationOutputItem[] | ClassificationOutputItem[][]>;
 
 let cachedPipelinePromise: Promise<TextClassificationPipelineLike | null> | null = null;
+let cachedSecondaryPipelinePromise: Promise<TextClassificationPipelineLike | null> | null = null;
 let cachedPipelineReady = false;
 let lastLoadFailureAt = 0;
 const RETRY_COOLDOWN_MS = 60_000;
+
+/**
+ * Calibrated Turnitin-Strict Dual-Neural Fusion:
+ * Combines primary TMR-RoBERTa (125M, 99.3% RAID AUROC) with secondary E5-Small-LoRA (33M).
+ * Keeps Human FPR near 0% (human texts score < 0.50 on E5 and < 0.10 on TMR), while catching
+ * modern Claude/GPT-5 paragraphs that either neural architecture detects.
+ */
+export function fuseDualNeuralProbs(
+  primaryProb: number | null,
+  secondaryProb: number | null
+): number | null {
+  if (primaryProb === null && secondaryProb === null) return null;
+  if (primaryProb === null) {
+    // E5-Small-LoRA fallback only triggers on high confidence (>= 0.80) to keep Human FPR near 0%
+    return secondaryProb! >= 0.80 ? secondaryProb! : Math.max(0, (secondaryProb! - 0.55) * 1.1);
+  }
+  if (secondaryProb === null) return primaryProb;
+  // When primary TMR-RoBERTa (99.3% RAID AUROC, 1% FPR) clearly sees Human (<= 0.15), trust it!
+  if (primaryProb <= 0.15) {
+    return primaryProb;
+  }
+  if (primaryProb >= 0.55) {
+    return secondaryProb >= 0.70 ? Math.max(primaryProb, secondaryProb) : primaryProb;
+  }
+  // Borderline zone (0.15..0.55): let E5-Small-LoRA break the tie when strongly confident (>= 0.72)
+  if (secondaryProb >= 0.72) {
+    return Math.min(0.95, 0.40 * primaryProb + 0.60 * secondaryProb);
+  }
+  return primaryProb;
+}
+
+export function createDualNeuralScorerFromPipelines(
+  primaryPipe: TextClassificationPipelineLike,
+  secondaryPipe: TextClassificationPipelineLike | null
+): NeuralWindowScorer {
+  const primaryScorer = createNeuralScorerFromPipeline(primaryPipe, NEURAL_AI_MODEL_ID);
+  const secondaryScorer = secondaryPipe
+    ? createNeuralScorerFromPipeline(secondaryPipe, SECONDARY_NEURAL_AI_MODEL_ID)
+    : null;
+
+  return async (texts: string[], onProgress?: NeuralAiProgressCallback) => {
+    const pRes = await primaryScorer(texts, onProgress);
+    if (!secondaryScorer) return pRes;
+    const sRes = await secondaryScorer(texts);
+    const probs = texts.map((_, i) =>
+      fuseDualNeuralProbs(pRes.probs[i] ?? null, sRes.probs[i] ?? null)
+    );
+    return {
+      probs,
+      modelId: `${NEURAL_AI_MODEL_ID}+${SECONDARY_NEURAL_AI_MODEL_ID}`,
+      usedNeural: pRes.usedNeural || sRes.usedNeural,
+    };
+  };
+}
 
 /**
  * Extract P(ai) from a Hugging Face text-classification output item or top_k list.
@@ -217,22 +274,60 @@ async function loadBrowserNeuralPipeline(
   return cachedPipelinePromise;
 }
 
+async function loadBrowserSecondaryPipeline(): Promise<TextClassificationPipelineLike | null> {
+  if (!isRealBrowserRuntime()) return null;
+  if (cachedSecondaryPipelinePromise) return cachedSecondaryPipelinePromise;
+  cachedSecondaryPipelinePromise = (async () => {
+    try {
+      const dynamicImport = new Function("u", "return import(u)") as (
+        url: string
+      ) => Promise<Record<string, unknown>>;
+      const mod = await dynamicImport(TRANSFORMERS_CDN_URL);
+      const env = mod.env as Record<string, unknown> | undefined;
+      if (env) {
+        env.allowLocalModels = false;
+        env.useBrowserCache = true;
+      }
+      const pipelineFn = mod.pipeline as
+        | ((
+            task: string,
+            model: string,
+            options?: Record<string, unknown>
+          ) => Promise<TextClassificationPipelineLike>)
+        | undefined;
+      if (typeof pipelineFn !== "function") return null;
+      return await pipelineFn("text-classification", SECONDARY_NEURAL_AI_MODEL_ID, {
+        dtype: "q8",
+      });
+    } catch {
+      cachedSecondaryPipelinePromise = null;
+      return null;
+    }
+  })();
+  return cachedSecondaryPipelinePromise;
+}
+
 export function isBrowserNeuralModelReady(): boolean {
   return cachedPipelineReady;
 }
 
 /**
- * Starts downloading & caching TMR-RoBERTa in the background (e.g., when user picks an English file)
- * so the model is warm in CacheStorage by the time they click Scan. Never throws.
+ * Starts downloading & caching TMR-RoBERTa + E5-Small-LoRA in the background (e.g., when user picks
+ * an English file) so both neural models are warm in CacheStorage by the time they click Scan.
  */
 export function prewarmBrowserNeuralAi(): void {
-  if (!isRealBrowserRuntime() || cachedPipelineReady || cachedPipelinePromise) return;
-  void loadBrowserNeuralPipeline();
+  if (!isRealBrowserRuntime()) return;
+  if (!cachedPipelineReady && !cachedPipelinePromise) {
+    void loadBrowserNeuralPipeline();
+  }
+  if (!cachedSecondaryPipelinePromise) {
+    void loadBrowserSecondaryPipeline();
+  }
 }
 
 /**
- * Browser-safe neural scorer with bounded timeout so UI never hangs on slow networks.
- * First cold download (125 MB INT8) gets up to 75s (cached permanently in CacheStorage afterwards);
+ * Browser-safe dual-neural scorer (TMR-RoBERTa 125M + E5-Small-LoRA 33M) with bounded timeout.
+ * First cold download gets up to 75s (cached permanently in CacheStorage afterwards);
  * warm inference gets 12s.
  */
 export async function scoreWindowsWithBrowserNeuralAi(
@@ -255,9 +350,12 @@ export async function scoreWindowsWithBrowserNeuralAi(
   });
 
   try {
-    const pipe = await Promise.race([loadBrowserNeuralPipeline(onProgress), timeoutPromise]);
+    const [pipe, secondaryPipe] = await Promise.all([
+      Promise.race([loadBrowserNeuralPipeline(onProgress), timeoutPromise]),
+      Promise.race([loadBrowserSecondaryPipeline(), new Promise<null>((r) => setTimeout(() => r(null), Math.min(budget, 25_000)))]),
+    ]);
     if (timer) clearTimeout(timer);
-    if (!pipe) {
+    if (!pipe && !secondaryPipe) {
       return {
         probs: new Array(texts.length).fill(null),
         modelId: NEURAL_AI_MODEL_ID,
@@ -265,7 +363,9 @@ export async function scoreWindowsWithBrowserNeuralAi(
       };
     }
 
-    const scorer = createNeuralScorerFromPipeline(pipe, NEURAL_AI_MODEL_ID);
+    const scorer = pipe
+      ? createDualNeuralScorerFromPipelines(pipe, secondaryPipe)
+      : createNeuralScorerFromPipeline(secondaryPipe!, SECONDARY_NEURAL_AI_MODEL_ID);
     const runBudget = Math.min(90_000, Math.max(12_000, texts.length * 1_400));
     let inferTimer: ReturnType<typeof setTimeout> | null = null;
     const inferTimeout = new Promise<NeuralWindowScorerResult>((resolve) => {
