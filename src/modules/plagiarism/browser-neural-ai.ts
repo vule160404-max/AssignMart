@@ -214,6 +214,13 @@ function isRealBrowserRuntime(): boolean {
   );
 }
 
+async function importTransformersFromCdn(): Promise<Record<string, unknown>> {
+  // Native ESM dynamic import with webpackIgnore: 100% CSP-compliant (zero `new Function` / `unsafe-eval`),
+  // and completely excluded from Next.js / Netlify server bundles.
+  const cdnUrl: string = TRANSFORMERS_CDN_URL;
+  return (await import(/* webpackIgnore: true */ cdnUrl)) as Record<string, unknown>;
+}
+
 async function loadBrowserNeuralPipeline(
   onProgress?: NeuralAiProgressCallback
 ): Promise<TextClassificationPipelineLike | null> {
@@ -224,11 +231,7 @@ async function loadBrowserNeuralPipeline(
   cachedPipelinePromise = (async () => {
     try {
       onProgress?.("Đang khởi tạo mô hình Neural AI (TMR-RoBERTa ONNX)...");
-      // Dynamic runtime ESM import via Function constructor so Next.js/webpack never bundles transformers
-      const dynamicImport = new Function("u", "return import(u)") as (
-        url: string
-      ) => Promise<Record<string, unknown>>;
-      const mod = await dynamicImport(TRANSFORMERS_CDN_URL);
+      const mod = await importTransformersFromCdn();
 
       const env = mod.env as Record<string, unknown> | undefined;
       if (env) {
@@ -263,7 +266,10 @@ async function loadBrowserNeuralPipeline(
 
       cachedPipelineReady = true;
       return pipe;
-    } catch {
+    } catch (err) {
+      if (typeof console !== "undefined") {
+        console.warn("[AssignMart Neural AI] Primary ONNX load failed:", err);
+      }
       lastLoadFailureAt = Date.now();
       cachedPipelinePromise = null;
       cachedPipelineReady = false;
@@ -279,10 +285,7 @@ async function loadBrowserSecondaryPipeline(): Promise<TextClassificationPipelin
   if (cachedSecondaryPipelinePromise) return cachedSecondaryPipelinePromise;
   cachedSecondaryPipelinePromise = (async () => {
     try {
-      const dynamicImport = new Function("u", "return import(u)") as (
-        url: string
-      ) => Promise<Record<string, unknown>>;
-      const mod = await dynamicImport(TRANSFORMERS_CDN_URL);
+      const mod = await importTransformersFromCdn();
       const env = mod.env as Record<string, unknown> | undefined;
       if (env) {
         env.allowLocalModels = false;

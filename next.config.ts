@@ -5,13 +5,13 @@ const IS_PROD = process.env.NODE_ENV === "production";
 const BASE_CSP_DIRECTIVES = [
   "default-src 'self'",
   IS_PROD
-    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
+    ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net",
   "worker-src 'self' blob: https://cdn.jsdelivr.net",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https:",
+  "connect-src 'self' https: blob: data:",
   "frame-src 'self'",
   "base-uri 'self'",
   "form-action 'self' https://accounts.google.com",
