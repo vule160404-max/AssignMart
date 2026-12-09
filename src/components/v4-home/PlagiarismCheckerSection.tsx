@@ -28,6 +28,7 @@ import {
   generateBrowserTurnitinSimPdfBlob,
   runBrowserOpenSourceAndAiScan,
 } from "@/modules/plagiarism/browser-plagiarism-engine";
+import { prewarmBrowserNeuralAi } from "@/modules/plagiarism/browser-neural-ai";
 import type { RichDocBlock } from "@/modules/plagiarism/turnitin-pdf-builder";
 import { isVietnameseDocumentText } from "@/modules/plagiarism/language-utils";
 import type { PlagiarismCheckPublicDto } from "@/modules/plagiarism/turnitin-sim.service";
@@ -670,6 +671,10 @@ export function PlagiarismCheckerSection({
         richBlocks: info.richBlocks,
         fileSizeBytes: info.fileSizeBytes ?? file.size,
       });
+      if (!info.isVietnamese) {
+        // Start downloading & caching TMR-RoBERTa ONNX silently while user prepares to scan
+        prewarmBrowserNeuralAi();
+      }
       setIsEditing(true);
     } catch (err) {
       setPickedFileInfo(null);

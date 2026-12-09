@@ -222,8 +222,18 @@ export function isBrowserNeuralModelReady(): boolean {
 }
 
 /**
+ * Starts downloading & caching TMR-RoBERTa in the background (e.g., when user picks an English file)
+ * so the model is warm in CacheStorage by the time they click Scan. Never throws.
+ */
+export function prewarmBrowserNeuralAi(): void {
+  if (!isRealBrowserRuntime() || cachedPipelineReady || cachedPipelinePromise) return;
+  void loadBrowserNeuralPipeline();
+}
+
+/**
  * Browser-safe neural scorer with bounded timeout so UI never hangs on slow networks.
- * First cold download gets up to 18s (cached permanently afterwards); warm inference gets 8s.
+ * First cold download (125 MB INT8) gets up to 75s (cached permanently in CacheStorage afterwards);
+ * warm inference gets 12s.
  */
 export async function scoreWindowsWithBrowserNeuralAi(
   texts: string[],
@@ -238,7 +248,7 @@ export async function scoreWindowsWithBrowserNeuralAi(
     };
   }
 
-  const budget = timeoutMs ?? (cachedPipelineReady ? 8_000 : 18_000);
+  const budget = timeoutMs ?? (cachedPipelineReady ? 12_000 : 75_000);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeoutPromise = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), budget);
@@ -256,7 +266,7 @@ export async function scoreWindowsWithBrowserNeuralAi(
     }
 
     const scorer = createNeuralScorerFromPipeline(pipe, NEURAL_AI_MODEL_ID);
-    const runBudget = Math.min(20_000, Math.max(6_000, texts.length * 1_600));
+    const runBudget = Math.min(45_000, Math.max(10_000, texts.length * 1_400));
     let inferTimer: ReturnType<typeof setTimeout> | null = null;
     const inferTimeout = new Promise<NeuralWindowScorerResult>((resolve) => {
       inferTimer = setTimeout(

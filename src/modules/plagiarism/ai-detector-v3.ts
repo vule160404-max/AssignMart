@@ -740,7 +740,7 @@ const CITATION_INLINE_RE =
   /(\([A-ZÀ-Ỹ][A-Za-zÀ-ỹ\-\s&]+?,?\s*(?:19|20)\d{2}[a-z]?(?:,\s*p+\.\s*\d+(?:[-–]\d+)?)?\))|(\[\s*\d+(?:\s*[-–,]\s*\d+)*\s*\])|(\bet\s+al\.)|(?:theo\s+[A-ZÀ-Ỹ][A-Za-zÀ-ỹ]+\s*\(\d{4}\))/gu;
 
 const EMPIRICAL_DATA_RE =
-  /(?:\b(?:n|N)\s*=\s*\d+)|(?:\bp\s*[<>=]\s*0?\.\d+)|(?:\b(?:r|R)\s*[²2]?\s*=\s*0?\.\d+)|(?:\b(?:t|F|z|χ2|chi-square)\s*\(\d+(?:,\s*\d+)?\)\s*=\s*-?\d+(?:\.\d+)?)|(?:(?:Cronbach|alpha|α|β|SD|SE|IQR|OR|HR|CI|RMSE|MAE|AUC|F1|BLEU)\s*[=:]?\s*\d+(?:\.\d+)?)|(?:\$\s?\d[\d,]*(?:\.\d+)?)|(?:\d[\d.,]*\s?(?:%|₫|VND|USD|EUR|mg|kg|km|ms|Hz|GHz|MB|GB|kWh|°C|nm|μm|mL|mmol|ppm|days|hours|weeks|months|years|giờ|phút|ngày|tuần|tháng|phiếu|mẫu|bệnh nhân|sinh viên|người))|(?:\b(?:19[6-9]\d|20[0-2]\d)\b)|(?:\b(?:Table|Figure|Fig\.|Eq\.|Bảng|Hình|Biểu đồ)\s+\d+)/gu;
+  /(?:\b(?:n|N)\s*=\s*\d+)|(?:\bp\s*[<>=]\s*0?\.\d+)|(?:\b(?:r|R)\s*[²2]?\s*=\s*0?\.\d+)|(?:\b(?:t|F|z|χ2|chi-square)\s*\(\d+(?:,\s*\d+)?\)\s*=\s*-?\d+(?:\.\d+)?)|(?:(?:Cronbach|alpha|α|β|SD|SE|IQR|OR|HR|CI|RMSE|MAE|AUC|F1|BLEU)\s*[=:]?\s*\d+(?:\.\d+)?)|(?:\$\s?\d[\d,]*(?:\.\d+)?)|(?:\d[\d.,]*\s?(?:%|₫|VND|USD|EUR|mg|kg|km|ms|Hz|GHz|MB|GB|kWh|°C|nm|μm|mL|mmol|ppm|dS\/m|kg\/ha|W\/m²|days|hours|weeks|months|giờ|phút|ngày|tuần|tháng|phiếu|mẫu|bệnh nhân|sinh viên|người))|(?:\b(?:Table|Figure|Fig\.|Eq\.|Bảng|Hình|Biểu đồ)\s+\d+)/gu;
 
 // Participial tail / balanced-clause AI syntax cues
 const EN_PARTICIPIAL_TAIL_RE =
@@ -1234,18 +1234,22 @@ export function fuseNeuralAndLinguisticProb(params: {
   }
 
   const pN = Math.max(0.01, Math.min(0.99, neuralProb));
-  const pL = Math.max(0.02, Math.min(0.98, linguistic.prob));
+  // When TMR-RoBERTa (RAID 99.3% AUROC) is confident on English prose (>= 0.72),
+  // prevent conservative linguistic heuristics from dragging a real neural hit below 50%.
+  const pL =
+    pN >= 0.72
+      ? Math.max(0.18, Math.min(0.98, linguistic.prob))
+      : Math.max(0.02, Math.min(0.98, linguistic.prob));
 
-  // Strong neural consensus (RAID 99.3% AUROC) dominates English prose while linguistic
-  // grounding guards edge cases (short fragments, formal empirical papers, paraphrasers)
-  let wNeural = 0.72;
-  if (pN >= 0.90 || pN <= 0.10) {
-    wNeural = 0.82;
+  let wNeural = 0.76;
+  if (pN >= 0.85 || pN <= 0.10) {
+    wNeural = 0.88;
+  } else if (pN >= 0.72) {
+    wNeural = 0.84;
   } else if (pN >= 0.30 && pN <= 0.70) {
-    wNeural = 0.56;
+    wNeural = 0.58;
   }
 
-  // If linguistic has overwhelming human empirical + voice evidence AND neural isn't > 0.96, nudge safely
   const fusedLogit = wNeural * logit(pN) + (1 - wNeural) * logit(pL);
   const fused = sigmoid(fusedLogit);
   return Math.round(fused * 10000) / 10000;
@@ -1471,13 +1475,14 @@ export async function analyzeDocumentAiV3(params: {
   let neuralModelId: string | null = null;
 
   if (neuralScorer && !isVietnameseDoc && units.length > 0) {
-    // Cap neural windows to <= 24 longest/stratified units so large theses stay fast in browser WASM
+    // Score up to 64 units so full 5,000-word university assignments get complete neural coverage
+    const maxNeuralUnits = 64;
     const scoredIndices: number[] = [];
-    if (units.length <= 24) {
+    if (units.length <= maxNeuralUnits) {
       for (let i = 0; i < units.length; i += 1) scoredIndices.push(i);
     } else {
-      const step = units.length / 24;
-      for (let k = 0; k < 24; k += 1) {
+      const step = units.length / maxNeuralUnits;
+      for (let k = 0; k < maxNeuralUnits; k += 1) {
         scoredIndices.push(Math.min(units.length - 1, Math.floor(k * step)));
       }
     }
