@@ -1273,6 +1273,9 @@ export async function runBrowserOpenSourceAndAiScan(params: {
   const [, aiResult] = await Promise.all([retrievalPromise, aiPromise]);
 
   params.onProgress?.("Đang so khớp 3 tầng (nguyên văn, biến thể hình thái, paraphrase) & dựng báo cáo...");
+  if (typeof window !== "undefined") {
+    await new Promise((r) => setTimeout(r, 0));
+  }
 
   // 3. Turnitin-Grade 3-Tier Similarity Alignment & Source Attribution
   const simResult = scoreDocumentSimilarityV3({

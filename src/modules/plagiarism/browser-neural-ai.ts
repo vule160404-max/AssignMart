@@ -510,12 +510,101 @@ export function isBrowserNeuralModelReady(): boolean {
   return cachedPipelineReady;
 }
 
+let cachedWorker: Worker | null = null;
+let workerDisabled = false;
+let workerReqSeq = 0;
+
+function getOrCreateNeuralWorker(): Worker | null {
+  if (workerDisabled || !isRealBrowserRuntime() || typeof Worker === "undefined") {
+    return null;
+  }
+  if (cachedWorker) return cachedWorker;
+  try {
+    const w = new Worker("/workers/neural-ai.worker.mjs", { type: "module" });
+    w.onerror = () => {
+      workerDisabled = true;
+      cachedWorker = null;
+    };
+    cachedWorker = w;
+    return w;
+  } catch {
+    workerDisabled = true;
+    return null;
+  }
+}
+
+function scoreWithNeuralWorker(
+  texts: string[],
+  onProgress?: NeuralAiProgressCallback,
+  inferBudgetMs = 95_000
+): Promise<NeuralWindowScorerResult | null> {
+  const worker = getOrCreateNeuralWorker();
+  if (!worker) return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    workerReqSeq += 1;
+    const requestId = workerReqSeq;
+    // Hard safety cap: model cold load (up to 90s) + inferBudgetMs
+    const hardTimeout = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, inferBudgetMs + 95_000);
+
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as
+        | { type: "progress"; requestId: number; message: string }
+        | { type: "result"; requestId: number; result: NeuralWindowScorerResult }
+        | { type: "error"; requestId: number; error: string }
+        | undefined;
+      if (!data || data.requestId !== requestId) return;
+      if (data.type === "progress") {
+        onProgress?.(data.message);
+      } else if (data.type === "result") {
+        cleanup();
+        cachedPipelineReady = data.result.usedNeural || cachedPipelineReady;
+        resolve(data.result);
+      } else if (data.type === "error") {
+        cleanup();
+        resolve(null);
+      }
+    };
+
+    const onError = () => {
+      cleanup();
+      workerDisabled = true;
+      cachedWorker = null;
+      resolve(null);
+    };
+
+    const cleanup = () => {
+      clearTimeout(hardTimeout);
+      worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+    };
+
+    worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", onError);
+    worker.postMessage({
+      type: "score",
+      requestId,
+      texts,
+      inferBudgetMs,
+    });
+  });
+}
+
 /**
  * Starts downloading & caching TMR-RoBERTa first (sequentially followed by E5-Small-LoRA)
- * in the background when the user picks an English file so mobile bandwidth is never split.
+ * inside the background Web Worker when the user picks an English file so 0ms of main-thread
+ * UI is blocked and mobile bandwidth is never split.
  */
 export function prewarmBrowserNeuralAi(): void {
   if (!isRealBrowserRuntime()) return;
+  const worker = getOrCreateNeuralWorker();
+  if (worker) {
+    worker.postMessage({ type: "prewarm" });
+    return;
+  }
   if (!cachedPipelineReady && !cachedPipelinePromise) {
     void loadBrowserNeuralPipeline().then((pipe) => {
       if (pipe && !cachedSecondaryPipelinePromise) {
@@ -529,8 +618,9 @@ export function prewarmBrowserNeuralAi(): void {
 
 /**
  * Browser-safe Turnitin 2-stage dual-neural scorer (AIW-2 TMR-RoBERTa + AIR-1 E5-Small-LoRA).
+ *  - Runs in a dedicated Web Worker off the main UI thread (0ms UI freeze on 11k+ word docs!).
+ *  - Falls back seamlessly to main-thread WASM if Worker is unavailable.
  *  - Never wipes partial scores on timeout (uses cooperative deadline + interleaved stride).
- *  - Loads primary AIW-2 first (90s cold / 30s warm), then lazily loads AIR-1 only if needed.
  */
 export async function scoreWindowsWithBrowserNeuralAi(
   texts: string[],
@@ -545,6 +635,15 @@ export async function scoreWindowsWithBrowserNeuralAi(
     };
   }
 
+  const inferBudgetMs = Math.min(110_000, Math.max(25_000, texts.length * 1_800));
+
+  // Primary path: Off-main-thread Web Worker (zero UI jank on 10k-30k word theses!)
+  const workerResult = await scoreWithNeuralWorker(texts, onProgress, inferBudgetMs);
+  if (workerResult && workerResult.usedNeural) {
+    return workerResult;
+  }
+
+  // Fallback path: Main-thread WASM with cooperative event-loop yielding
   const loadBudget = timeoutMs ?? (cachedPipelineReady ? 30_000 : 90_000);
   let loadTimer: ReturnType<typeof setTimeout> | null = null;
   const loadTimeout = new Promise<null>((resolve) => {
@@ -563,21 +662,16 @@ export async function scoreWindowsWithBrowserNeuralAi(
       };
     }
 
-    // Load secondary AIR-1 lazily with a short non-blocking budget (20s); if slow on mobile, proceed cleanly with AIW-2!
     let secTimer: ReturnType<typeof setTimeout> | null = null;
     const secondaryPipe = await Promise.race([
       loadBrowserSecondaryPipeline(),
       new Promise<null>((resolve) => {
-        secTimer = setTimeout(() => resolve(null), 20_000);
+        secTimer = setTimeout(() => resolve(null), 18_000);
       }),
     ]);
     if (secTimer) clearTimeout(secTimer);
 
-    // Cooperative deadline: up to 120s for very large 10,000+ word theses on mobile WASM,
-    // NEVER discarding already-computed windows!
-    const inferBudgetMs = Math.min(120_000, Math.max(25_000, texts.length * 1_800));
     const deadlineMs = Date.now() + inferBudgetMs;
-
     const scorer = createDualNeuralScorerFromPipelines(pipe, secondaryPipe, deadlineMs);
     return await scorer(texts, onProgress);
   } catch {

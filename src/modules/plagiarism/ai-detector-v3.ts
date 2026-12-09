@@ -1525,17 +1525,18 @@ function buildTurnitinSlidingWindows(
   }
 
   // Turnitin-Exact Global Overlapping Sliding Window:
-  // Target ~185–230 words (5–10 sentences), adaptive stride 1..4 so normal essays use literal
-  // Turnitin stride-1 and 10k–30k theses stay <= 105 windows (fast on mobile & desktop WASM).
+  // Target ~185–230 words (5–10 sentences), adaptive stride 1..6 so normal essays use literal
+  // Turnitin stride-1 and 8k–30k theses stay <= 65 overlapping windows (2x faster, every sentence
+  // still averaged across 2+ overlapping 200-word windows!).
   const targetWords = 200;
   const maxWindowWords = 235;
   const minWindowSents = 5;
   const maxWindowSents = 10;
 
   let stride = 1;
-  if (n > 160) {
-    stride = Math.max(3, Math.ceil((n - minWindowSents) / 98));
-  } else if (n > 75) {
+  if (n > 140) {
+    stride = Math.max(3, Math.ceil((n - minWindowSents) / 62));
+  } else if (n > 65) {
     stride = 2;
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -144,9 +144,19 @@ Song song với đó, quản trị chuỗi cung ứng linh hoạt cũng trở th
 Tóm lại, sự phối hợp đồng bộ giữa tầm nhìn chiến lược dài hạn, kỷ luật tài chính thận trọng, quản trị nhân sự công bằng và năng lực ứng dụng công nghệ số là nền tảng toàn diện giúp doanh nghiệp Việt Nam thúc đẩy sự phát triển bền vững. Kết luận lại, những tổ chức biết xây dựng văn hóa học tập liên tục và cải tiến sáng tạo sẽ luôn nắm giữ ưu thế vượt trội khi ranh giới ngành nghề dịch chuyển nhanh chóng trong thập kỷ tới.`;
 
 function countWordsClient(text: string): number {
-  const trimmed = text.trim();
-  if (!trimmed) return 0;
-  return trimmed.split(/\s+/).filter(Boolean).length;
+  let count = 0;
+  let inWord = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    const isSpace = c === 32 || c === 10 || c === 13 || c === 9 || c === 160;
+    if (isSpace) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      count += 1;
+    }
+  }
+  return count;
 }
 
 function formatBytes(bytes: number): string {
@@ -395,6 +405,10 @@ export function PlagiarismCheckerSection({
   // Client-side generated Blob PDF URLs (0 ms Vercel Fluid CPU)
   const [blobSimPdfUrl, setBlobSimPdfUrl] = useState<string | null>(null);
   const [blobAiPdfUrl, setBlobAiPdfUrl] = useState<string | null>(null);
+  const [buildingPdfs, setBuildingPdfs] = useState<boolean>(false);
+  // Progressive DOM windowing for huge 10k-30k word highlighted documents (prevents 4,000-node mount freeze!)
+  const [visibleSegCount, setVisibleSegCount] = useState<number>(240);
+  const pdfBuildGenRef = useRef<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rightPanelRef = useRef<HTMLDivElement | null>(null);
@@ -403,15 +417,65 @@ export function PlagiarismCheckerSection({
   const draftHydratedRef = useRef<boolean>(false);
 
   const clearBlobUrls = useCallback(() => {
+    pdfBuildGenRef.current += 1;
     for (const url of blobUrlsRef.current) {
       URL.revokeObjectURL(url);
     }
     blobUrlsRef.current = [];
     setBlobSimPdfUrl(null);
     setBlobAiPdfUrl(null);
+    setBuildingPdfs(false);
   }, []);
 
+  const buildPdfsInBackground = useCallback(
+    (scanResult: PlagiarismCheckPublicDto, authorLabel: string) => {
+      const gen = pdfBuildGenRef.current + 1;
+      pdfBuildGenRef.current = gen;
+      setBuildingPdfs(true);
+
+      // Yield 2 frames so React paints the scan results & gauge smoothly before PDF layout begins
+      setTimeout(() => {
+        void (async () => {
+          try {
+            const simBlob = await generateBrowserTurnitinSimPdfBlob({
+              type: "similarity",
+              result: scanResult,
+              author: authorLabel,
+            });
+            if (pdfBuildGenRef.current !== gen) return;
+            const simUrl = URL.createObjectURL(simBlob);
+            blobUrlsRef.current.push(simUrl);
+            setBlobSimPdfUrl(simUrl);
+
+            if (!scanResult.aiBlockedForVietnameseFile) {
+              // Yield a frame between the 2 PDFs so scrolling/clicks stay responsive
+              await new Promise((r) => setTimeout(r, 16));
+              if (pdfBuildGenRef.current !== gen) return;
+              const aiBlob = await generateBrowserTurnitinSimPdfBlob({
+                type: "ai",
+                result: scanResult,
+                author: authorLabel,
+              });
+              if (pdfBuildGenRef.current !== gen) return;
+              const aiUrl = URL.createObjectURL(aiBlob);
+              blobUrlsRef.current.push(aiUrl);
+              setBlobAiPdfUrl(aiUrl);
+            }
+          } catch {
+            // Non-fatal: user still has full interactive web report
+          } finally {
+            if (pdfBuildGenRef.current === gen) {
+              setBuildingPdfs(false);
+            }
+          }
+        })();
+      }, 32);
+    },
+    []
+  );
+
   useEffect(() => {
+    setVisibleSegCount(240);
     if (result && !isEditing && highlightScrollRef.current) {
       highlightScrollRef.current.scrollTop = 0;
     }
@@ -475,17 +539,21 @@ export function PlagiarismCheckerSection({
     }
   }, [fetchQuota, initialQuota, isPortalSurface]);
 
+  // Debounced draft persistence (avoids 75KB synchronous sessionStorage writes on every keystroke)
   useEffect(() => {
     if (!draftHydratedRef.current) return;
-    try {
-      if (pastedText.trim()) {
-        window.sessionStorage.setItem(DRAFT_STORAGE_KEY, pastedText);
-      } else {
-        window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+    const timer = setTimeout(() => {
+      try {
+        if (pastedText.trim()) {
+          window.sessionStorage.setItem(DRAFT_STORAGE_KEY, pastedText.slice(0, 60_000));
+        } else {
+          window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage restrictions
       }
-    } catch {
-      // Ignore storage restrictions
-    }
+    }, 500);
+    return () => clearTimeout(timer);
   }, [pastedText]);
 
   const isAuthenticated = Boolean(quota?.authenticated);
@@ -497,9 +565,11 @@ export function PlagiarismCheckerSection({
   );
   const activeMode: "paste" | "file" =
     isPortalSurface && isAuthenticated ? inputMode : "paste";
-  const pastedIsVietnamese = pastedText.trim()
-    ? isVietnameseDocumentText(pastedText)
-    : false;
+  const pastedIsVietnamese = useMemo(() => {
+    if (!pastedText) return false;
+    const sample = pastedText.length > 4000 ? pastedText.slice(0, 4000) : pastedText;
+    return sample.trim() ? isVietnameseDocumentText(sample) : false;
+  }, [pastedText]);
 
   const generateInlineTopupQr = useCallback(
     async (amountVnd: number) => {
@@ -810,26 +880,10 @@ export function PlagiarismCheckerSection({
       });
 
       const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
-      const [simBlob, aiBlob] = await Promise.all([
-        generateBrowserTurnitinSimPdfBlob({
-          type: "similarity",
-          result: scanResult,
-          author: authorLabel,
-        }),
-        generateBrowserTurnitinSimPdfBlob({
-          type: "ai",
-          result: scanResult,
-          author: authorLabel,
-        }),
-      ]);
-      const simUrl = URL.createObjectURL(simBlob);
-      const aiUrl = URL.createObjectURL(aiBlob);
-      blobUrlsRef.current.push(simUrl, aiUrl);
-      setBlobSimPdfUrl(simUrl);
-      setBlobAiPdfUrl(aiUrl);
       setResult(scanResult);
       setIsEditing(false);
       setHighlightFilter("all");
+      buildPdfsInBackground(scanResult, authorLabel);
       void fetchQuota();
     } catch (err) {
       setErrorMsg(
@@ -974,29 +1028,10 @@ export function PlagiarismCheckerSection({
           });
 
           const authorLabel = quota?.user?.displayAlias || "Thành viên AssignMart";
-          const simBlob = await generateBrowserTurnitinSimPdfBlob({
-            type: "similarity",
-            result: scanResult,
-            author: authorLabel,
-          });
-          const simUrl = URL.createObjectURL(simBlob);
-          blobUrlsRef.current.push(simUrl);
-          setBlobSimPdfUrl(simUrl);
-
-          if (!scanResult.aiBlockedForVietnameseFile) {
-            const aiBlob = await generateBrowserTurnitinSimPdfBlob({
-              type: "ai",
-              result: scanResult,
-              author: authorLabel,
-            });
-            const aiUrl = URL.createObjectURL(aiBlob);
-            blobUrlsRef.current.push(aiUrl);
-            setBlobAiPdfUrl(aiUrl);
-          }
-
           setResult(scanResult);
           setIsEditing(false);
           setHighlightFilter("all");
+          buildPdfsInBackground(scanResult, authorLabel);
           void fetchQuota();
         }
       }
@@ -1020,10 +1055,9 @@ export function PlagiarismCheckerSection({
     }
   };
 
+  const pastedWordCount = useMemo(() => countWordsClient(pastedText), [pastedText]);
   const wordCount =
-    activeMode === "file"
-      ? pickedFileInfo?.wordCount ?? 0
-      : countWordsClient(pastedText);
+    activeMode === "file" ? pickedFileInfo?.wordCount ?? 0 : pastedWordCount;
   const wordLimitPct = Math.min(
     100,
     Math.round((wordCount / GUEST_PREVIEW_WORD_LIMIT) * 100)
@@ -1321,13 +1355,25 @@ export function PlagiarismCheckerSection({
                     </span>
                   </div>
 
-                  {/* Readable Document Surface */}
+                  {/* Readable Document Surface (Progressively windowed for 10k–30k word smooth scrolling) */}
                   <div
                     ref={highlightScrollRef}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      if (
+                        result &&
+                        visibleSegCount < result.annotatedSegments.length &&
+                        el.scrollTop + el.clientHeight >= el.scrollHeight - 280
+                      ) {
+                        setVisibleSegCount((prev) =>
+                          Math.min(result.annotatedSegments.length, prev + 240)
+                        );
+                      }
+                    }}
                     className="ts-scroll max-h-[500px] flex-1 overflow-y-auto px-5 py-5 text-[15px] leading-[1.85] text-[#111827] sm:px-6"
                   >
                     <div className="whitespace-pre-wrap">
-                      {result.annotatedSegments.map((seg, idx) => {
+                      {result.annotatedSegments.slice(0, visibleSegCount).map((seg, idx) => {
                         if (seg.highlight === "none") {
                           return <span key={idx}>{seg.text}</span>;
                         }
@@ -1396,6 +1442,33 @@ export function PlagiarismCheckerSection({
                         );
                       })}
                     </div>
+
+                    {visibleSegCount < result.annotatedSegments.length && (
+                      <div className="mt-4 flex items-center justify-center gap-2 border-t border-[#F3F4F6] pt-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleSegCount((prev) =>
+                              Math.min(result.annotatedSegments.length, prev + 360)
+                            )
+                          }
+                          className="ts-press rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] hover:bg-[#F3F4F6]"
+                        >
+                          Hiện thêm nội dung (đang hiển thị{" "}
+                          {Math.round(
+                            (visibleSegCount / result.annotatedSegments.length) * 100
+                          )}
+                          %)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVisibleSegCount(result.annotatedSegments.length)}
+                          className="ts-press rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                        >
+                          Hiện toàn bộ
+                        </button>
+                      </div>
+                    )}
 
                     {/* 250-Word Preview Cutoff Overlay */}
                     {result.isTruncatedTo500 && result.blurredOverflowText && (
@@ -2295,7 +2368,12 @@ export function PlagiarismCheckerSection({
 
                 {/* 4. Report Export / Payment Footer */}
                 <div className="mt-auto p-5">
-                  {isPortalSurface && result.canDownloadPdfs && effectiveSimDownloadUrl ? (
+                  {isPortalSurface && result.canDownloadPdfs && buildingPdfs && !effectiveSimDownloadUrl ? (
+                    <div className="flex items-center justify-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-3 text-xs font-medium text-[#374151]">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
+                      <span>Đang hoàn thiện tệp báo cáo PDF chuẩn Turnitin...</span>
+                    </div>
+                  ) : isPortalSurface && result.canDownloadPdfs && effectiveSimDownloadUrl ? (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-[#111827]">Tệp báo cáo PDF</span>
